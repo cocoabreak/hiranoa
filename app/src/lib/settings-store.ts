@@ -65,6 +65,9 @@ export async function loadSettings(): Promise<void> {
       if (["light", "dark", "system"].includes(saved.theme as string)) {
         settingsStore.setTheme(saved.theme as "light" | "dark" | "system");
       }
+      if (saved.mermaidLayout === "elk" || saved.mermaidLayout === "dagre") {
+        settingsStore.setMermaidLayout(saved.mermaidLayout);
+      }
       if (typeof saved.codeTheme === "string") {
         settingsStore.setCodeTheme(saved.codeTheme);
       }

@@ -652,6 +652,22 @@
                     />
                   </label>
                 {/each}
+                <label class="flex items-center justify-between gap-4 py-1.5 text-sm">
+                  {m.settings.mermaidLayout}
+                  <select
+                    value={settingsStore.settings.mermaidLayout}
+                    onchange={(e) =>
+                      toggle(() =>
+                        settingsStore.setMermaidLayout(
+                          e.currentTarget.value === "dagre" ? "dagre" : "elk"
+                        )
+                      )}
+                    class="rounded border bg-background px-2 py-1"
+                  >
+                    <option value="elk">ELK</option>
+                    <option value="dagre">Dagre</option>
+                  </select>
+                </label>
               </div>
             </details>
           {/if}

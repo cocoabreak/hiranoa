@@ -35,6 +35,11 @@ export interface FileEntry {
 }
 
 export type RenderMode = "full" | "safe";
+export type MermaidLayout = "elk" | "dagre";
+export interface MermaidLayoutPolicy {
+  layout: MermaidLayout;
+  forced: boolean;
+}
 export type ViewMode = "rendered" | "source";
 
 export interface SafeOutlineHeading extends TocHeading {
@@ -52,6 +57,7 @@ export interface Tab {
   pinned?: boolean;
   renderMode?: RenderMode;
   viewMode?: ViewMode;
+  mermaidLayout?: MermaidLayout;
 }
 
 export interface TocHeading {

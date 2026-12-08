@@ -203,6 +203,72 @@ try {
     assert.equal(labelMetrics.paragraphLineHeight, "28px");
   });
 
+  await test("Mermaid の配置は図・設定・ペイン別の優先順位で印刷にも反映する", async () => {
+    const file = path.join(workDir, "fixtures", "layout.md");
+    const graph = "flowchart TD\nA[申請] --> B[審査] --> C[承認]\nB --> D[差し戻し] --> A";
+    const fence = (config) => ["```mermaid", config + graph, "```"].join("\n");
+    writeFileSync(
+      file,
+      [
+        "# Layout",
+        fence(""),
+        fence("---\nconfig:\n  layout: dagre\n---\n"),
+        fence("").replace("flowchart TD", "flowchart-elk TD"),
+      ].join("\n\n")
+    );
+    await open("openMarkdownFile", file);
+    const boxes = () =>
+      driver.evaluate(`(async () => {
+      const { printDocument } = await import("/src/lib/actions/export-actions.ts");
+      let boxes;
+      const original = window.print;
+      window.print = () => { boxes = [...document.querySelectorAll(".print-target .mermaid-rendered > svg")].map(s => s.getAttribute("viewBox")); };
+      try { await printDocument(); } finally { window.print = original; }
+      return boxes;
+    })()`);
+    const choose = async (value) => {
+      await driver.evaluate(`(() => {
+        const select = document.querySelector("footer select");
+        select.value = ${JSON.stringify(value)};
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      })()`);
+      await driver.waitFor("document.querySelector('.markdown-body .mermaid-rendered > svg')");
+    };
+    await driver.waitFor(
+      "document.querySelectorAll('.markdown-body .viewer-plugin--mermaid').length === 3"
+    );
+    const [elk, dagre] = await boxes();
+    assert.ok(elk && dagre && elk !== dagre);
+    await driver.evaluate(
+      'import("/src/lib/actions/workspace-actions.ts").then(m => m.splitView())'
+    );
+    await driver.waitFor(
+      "document.querySelectorAll('.markdown-body .viewer-plugin--mermaid').length === 6"
+    );
+    await choose("elk");
+    assert.deepEqual(await boxes(), [elk, elk, elk]);
+    await driver.evaluate(
+      'import("/src/lib/actions/workspace-actions.ts").then(m => m.focusOtherPane())'
+    );
+    assert.deepEqual(await boxes(), [elk, dagre, elk]);
+    await choose("dagre");
+    assert.deepEqual(await boxes(), [dagre, dagre, dagre]);
+    const setDefault = (layout) =>
+      driver.evaluate(
+        `import("/src/lib/stores/settings.svelte.ts").then(m => m.settingsStore.setMermaidLayout(${JSON.stringify(layout)}))`
+      );
+    await setDefault("dagre");
+    await choose("auto");
+    assert.deepEqual(await boxes(), [dagre, dagre, elk]);
+    await setDefault("elk");
+    await driver.waitFor("document.querySelector('.markdown-body .mermaid-rendered > svg')");
+
+    assert.deepEqual(await boxes(), [elk, dagre, elk]);
+    await driver.evaluate(
+      'import("/src/lib/actions/workspace-actions.ts").then(m => m.unsplitView())'
+    );
+  });
+
   await test("Mermaid の拡大表示はリンクを無効にし、拡大・移動・終了できる", async () => {
     const file = path.join(workDir, "fixtures", "lightbox-mermaid.md");
     writeFileSync(

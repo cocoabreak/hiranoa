@@ -43,18 +43,34 @@ export async function printDocument(container = workspaceStore.root(), expectedT
   const tabs = tabStore.forPane(pane?.dataset.paneId ?? workspaceStore.activePaneId);
   const activeTab = tabs.tabs.find((t) => t.id === tabs.activeTabId);
   if (!activeTab?.path || !container || (expectedTabId && activeTab.id !== expectedTabId)) return;
+  const firstElement = container.firstElementChild;
+  if (container.getAttribute("aria-busy") === "true") return;
 
+  const layout = activeTab.mermaidLayout ?? settingsStore.settings.mermaidLayout;
+  const imagePermission = () =>
+    mayLoadExternalImages(settingsStore.settings.externalImagePolicy, activeTab.path);
+  const allowImages = imagePermission();
+  const isPrintCurrent = () =>
+    container.isConnected &&
+    container.firstElementChild === firstElement &&
+    container.getAttribute("aria-busy") !== "true" &&
+    tabs.activeTabId === activeTab.id &&
+    tabs.tabs.find((t) => t.id === activeTab.id) === activeTab &&
+    (activeTab.mermaidLayout ?? settingsStore.settings.mermaidLayout) === layout &&
+    (!allowImages || imagePermission());
   const context: PostRenderContext = {
+    isPrintCurrent,
+    mermaidLayout: {
+      layout,
+      forced: !!activeTab.mermaidLayout,
+    },
     document: activeTab.document ?? null,
     source: activeTab.source ?? null,
     filePath: activeTab.path,
     rootPath: explorerStore.rootPath,
     respectGitignore: settingsStore.settings.respectGitignore,
     locale: i18n.locale,
-    externalImagesAllowed: mayLoadExternalImages(
-      settingsStore.settings.externalImagePolicy,
-      activeTab.path
-    ),
+    externalImagesAllowed: allowImages,
   };
   for (const plugin of viewerPlugins) {
     if (!plugin.beforePrint) continue;
@@ -65,7 +81,7 @@ export async function printDocument(container = workspaceStore.root(), expectedT
     }
   }
   await waitForLocalFonts();
-  if (!container.isConnected || tabs.activeTabId !== activeTab.id) return;
+  if (!isPrintCurrent()) return;
 
   // ダークテーマのまま印刷すると白背景に薄色文字で読めなくなるため、
   // 印刷プレビューの間だけライトテーマへ切り替える（window.print()は
@@ -94,7 +110,7 @@ function escapeHtml(text: string): string {
 }
 
 export async function saveAsHtml(
-  tab: Pick<Tab, "title" | "path" | "document" | "source">,
+  tab: Pick<Tab, "title" | "path" | "document" | "source" | "mermaidLayout">,
   renderedHtml: string
 ) {
   try {
@@ -122,9 +138,17 @@ export async function saveAsHtml(
         forExport: true,
       }).done;
     }
-    const imageSources = mayLoadExternalImages(settingsStore.settings.externalImagePolicy, tab.path)
-      ? "data: https:"
-      : "data:";
+    const imagePermission = () =>
+      mayLoadExternalImages(settingsStore.settings.externalImagePolicy, tab.path);
+    const initiallyAllowed = imagePermission();
+    if (settingsStore.settings.renderers.mermaid && content.querySelector(".mermaid-pending")) {
+      const { renderForExport } = await import("$lib/plugins/mermaid/bulk");
+      await renderForExport(content, i18n.locale, () => initiallyAllowed && imagePermission(), {
+        layout: tab.mermaidLayout ?? settingsStore.settings.mermaidLayout,
+        forced: !!tab.mermaidLayout,
+      });
+    }
+    const imageSources = initiallyAllowed && imagePermission() ? "data: https:" : "data:";
     const policy = `default-src 'none'; img-src ${imageSources}; media-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`;
     const htmlContent = `<!DOCTYPE html>
 <html lang="ja">
@@ -146,6 +170,8 @@ export async function saveAsHtml(
     img, svg {
       max-width: 100%;
     }
+    .mermaid-rendered { text-align: center; }
+    .mermaid-rendered .nodeLabel p { margin: 0; line-height: 1.5; }
     pre {
       background-color: #f6f8fa;
       padding: 16px;

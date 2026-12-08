@@ -54,7 +54,10 @@ export async function reopenRecentlyClosedTab(): Promise<boolean> {
     if (!(await reopenSourceDocument(entry, target))) return false;
     const restored = tabs.tabs.find((tab) => tab.id === tabs.activeTabId);
     if (restored && !existingIds.has(restored.id)) {
-      tabs.updateTab(restored.id, { viewMode: entry.tab.viewMode });
+      tabs.updateTab(restored.id, {
+        viewMode: entry.tab.viewMode,
+        mermaidLayout: entry.tab.mermaidLayout,
+      });
       sessionUiStateStore.restoreScrollPositions(restored.id, entry.scrollPositions);
       tabs.moveToIndex(restored.id, entry.index);
     }

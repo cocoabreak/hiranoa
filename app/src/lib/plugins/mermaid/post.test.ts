@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EXTERNAL_IMAGES_BLOCKED_EVENT } from "$lib/markdown/external-images";
-import { renderAllPending, setupLazyMermaid } from "./post";
+import { setupLazyMermaid } from "./post";
+import { renderAllPending } from "./bulk";
 
 const { initializeMock, renderMock } = vi.hoisted(() => ({
   initializeMock: vi.fn(),
@@ -46,7 +47,15 @@ describe("Mermaid post renderer", () => {
 
     const renderId = renderMock.mock.calls[0][0] as string;
     expect(initializeMock).toHaveBeenCalledWith(
-      expect.objectContaining({ securityLevel: "strict", suppressErrorRendering: true })
+      expect.objectContaining({
+        securityLevel: "strict",
+        suppressErrorRendering: true,
+        layout: "elk",
+        theme: "default",
+        look: "classic",
+        flowchart: { minNodeWidth: 0, wrappingWidth: 200 },
+        state: { minNodeWidth: 0, wrappingWidth: 200 },
+      })
     );
     expect(initializeMock.mock.calls[0][0].secure).toEqual(
       expect.arrayContaining([
@@ -64,6 +73,25 @@ describe("Mermaid post renderer", () => {
     expect(diagram.querySelector("svg")).toHaveAttribute("id", renderId);
     expect(diagram.querySelector("svg")).toHaveTextContent("Diagram");
     expect(diagram.querySelector(".lightbox-trigger-button")).toBeInTheDocument();
+  });
+
+  it("印刷は開始済みの描画を重複実行せず、SVG が揃うまで待つ", async () => {
+    const container = document.createElement("main");
+    container.innerHTML = '<div class="mermaid-pending" data-code="graph%20LR%3B%20A--%3EB"></div>';
+    let finish!: (value: { svg: string }) => void;
+    renderMock.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+    const first = renderAllPending(container, "ja");
+    await vi.waitFor(() => expect(renderMock).toHaveBeenCalledOnce());
+    let printed = false;
+    const second = renderAllPending(container, "ja").then(() => {
+      printed = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(printed).toBe(false);
+    finish({ svg: "<svg><text>Diagram</text></svg>" });
+    await Promise.all([first, second]);
+    expect(container.querySelector(".mermaid-rendered > svg")).toHaveTextContent("Diagram");
+    expect(renderMock).toHaveBeenCalledOnce();
   });
 
   it("構文エラー時にMermaidの一時DOMを本文外へ残さない", async () => {
@@ -134,7 +162,30 @@ describe("Mermaid post renderer", () => {
     expect(blocked).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ detail: 1 }));
   });
 
-  it("位置復元等で購読を作り直しても処理中の図を再試行し、旧結果で上書きしない", async () => {
+  it("配置の描画待ちに許可が取り消されたら、次の外部画像付きの図を開始しない", async () => {
+    let allowed = true;
+    let finish!: (value: { svg: string }) => void;
+    renderMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    const container = document.createElement("main");
+    const code = encodeURIComponent(
+      'flowchart LR\nA@{ img: "https://example.invalid/diagram.png" }'
+    );
+    container.innerHTML = `<div class="mermaid-pending" data-code="${code}"></div>`.repeat(2);
+    const drawing = renderAllPending(container, "ja", () => allowed);
+    await vi.waitFor(() => expect(renderMock).toHaveBeenCalledOnce());
+    allowed = false;
+    finish({ svg: "<svg></svg>" });
+    await drawing;
+    expect(renderMock).toHaveBeenCalledOnce();
+    expect(container.lastElementChild).toHaveClass("mermaid-blocked");
+  });
+
+  it.each([true, false])("購読解除中の印刷を完了する（再購読 %s）", async (observeAgain) => {
     type ObserverCallback = (entries: { target: Element; isIntersecting: boolean }[]) => void;
     let intersect!: ObserverCallback;
     class Observer {
@@ -162,18 +213,20 @@ describe("Mermaid post renderer", () => {
       const stop = setupLazyMermaid(container, "ja");
       enter();
       await vi.waitFor(() => expect(renderMock).toHaveBeenCalledOnce());
+      const printing = renderAllPending(container, "ja");
       stop();
       expect(diagram).toHaveClass("mermaid-pending");
       renderMock.mockResolvedValueOnce({ svg: "<svg><text>New</text></svg>" });
-      const stopNext = setupLazyMermaid(container, "ja");
-      enter();
-      await vi.waitFor(() => expect(diagram).toHaveClass("mermaid-rendered"));
+      const stopNext = observeAgain ? setupLazyMermaid(container, "ja") : undefined;
+      if (observeAgain) {
+        enter();
+        await vi.waitFor(() => expect(diagram).toHaveClass("mermaid-processing"));
+      }
       finish({ svg: "<svg><text>Old</text></svg>" });
-      await Promise.resolve();
-      await Promise.resolve();
+      await printing;
       expect(diagram).toHaveTextContent("New");
       expect(diagram).not.toHaveTextContent("Old");
-      stopNext();
+      stopNext?.();
     } finally {
       vi.unstubAllGlobals();
     }

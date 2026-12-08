@@ -4,6 +4,7 @@ export type RendererSettings = Record<string, boolean>;
 export type AppTheme = "light" | "dark" | "system";
 export type ExternalImagePolicy = "block" | "ask" | "allow";
 
+import type { MermaidLayout } from "$lib/types";
 import { defaultRendererSettings } from "$lib/plugins";
 import { i18n, resolveLocale, type LanguageSetting } from "$lib/i18n/index.svelte";
 import { validateMetadataFields, type MetadataDisplayField } from "$lib/metadata-settings";
@@ -19,6 +20,7 @@ export interface Settings {
   tocRatio: number;
   contentZoom: number;
   renderers: RendererSettings;
+  mermaidLayout: MermaidLayout;
   theme: AppTheme;
   codeTheme: string;
   showLineNumbers: boolean;
@@ -67,6 +69,7 @@ const defaults: Settings = {
   tocRatio: DEFAULT_TOC_RATIO,
   contentZoom: DEFAULT_CONTENT_ZOOM,
   renderers: defaultRendererSettings(),
+  mermaidLayout: "elk",
   theme: "system",
   codeTheme: "dark-plus",
   showLineNumbers: false,
@@ -131,6 +134,9 @@ function createSettingsStore() {
         ...settings,
         renderers: { ...settings.renderers, [name]: !settings.renderers[name] },
       };
+    },
+    setMermaidLayout(mermaidLayout: MermaidLayout) {
+      settings = { ...settings, mermaidLayout };
     },
     setTheme(theme: AppTheme) {
       settings = { ...settings, theme };

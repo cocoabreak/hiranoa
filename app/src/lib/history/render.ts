@@ -5,6 +5,7 @@ import { interceptPreviewLink, PREVIEW_LINK_SELECTOR } from "$lib/markdown/previ
 import { buildToc, scrollToAnchor } from "$lib/markdown/toc-dom";
 import { namespaceViewDom } from "$lib/markdown/view-dom";
 import { viewerPlugins } from "$lib/plugins";
+import type { MermaidLayout } from "$lib/types";
 import type { Locale } from "$lib/i18n/index.svelte";
 import type { MarkdownBlock } from "./compare";
 
@@ -67,7 +68,8 @@ export function createHistoryRenderer() {
     sessionId: string,
     revision: string,
     options: RenderOptions,
-    locale: Locale
+    locale: Locale,
+    layout: MermaidLayout = "elk"
   ): Promise<Map<number, HTMLElement>> {
     clear();
     const current = generation;
@@ -133,6 +135,7 @@ export function createHistoryRenderer() {
           locale,
           externalImagesAllowed: false,
           blockLocalResources: true,
+          mermaidLayout: { layout, forced: false },
         });
         if (dispose) cleanup.push(dispose);
       } catch (error) {

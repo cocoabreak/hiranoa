@@ -47,6 +47,27 @@
     >
       {isSourceView ? m.statusBar.sourceView : m.statusBar.renderedView}
     </button>
+    {#if !isSourceView && settingsStore.settings.renderers.mermaid}
+      <label class="mr-3 inline-flex items-center gap-1">
+        Mermaid
+        <select
+          aria-label={m.statusBar.mermaidLayout}
+          class="bg-background"
+          value={activeTab.mermaidLayout ?? "auto"}
+          onchange={(e) => {
+            const value = e.currentTarget.value;
+            if (activeTab)
+              tabStore.updateTab(activeTab.id, {
+                mermaidLayout: value === "elk" || value === "dagre" ? value : undefined,
+              });
+          }}
+        >
+          <option value="auto">{m.statusBar.autoLayout}</option>
+          <option value="elk">ELK</option>
+          <option value="dagre">Dagre</option>
+        </select>
+      </label>
+    {/if}
   {/if}
 
   {#if readingLabel}

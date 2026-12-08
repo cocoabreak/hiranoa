@@ -164,6 +164,8 @@
   // 値変更検知（不変なら再通知しない性質）を挟んで依存範囲を絞る。renderersオブジェクトは
   // トグル時のみ新しい参照になるため、参照の同一性がそのまま変更検知として機能する。
   const rendererSettings = $derived(settingsStore.settings.renderers);
+  const layoutOverride = $derived(activeTab?.mermaidLayout);
+  const layout = $derived(layoutOverride ?? settingsStore.settings.mermaidLayout);
   const codeTheme = $derived(settingsStore.settings.codeTheme);
   const showLineNumbers = $derived(settingsStore.settings.showLineNumbers);
   const externalImagePolicy = $derived(settingsStore.settings.externalImagePolicy);
@@ -283,6 +285,9 @@
       return;
     }
 
+    // Changing a tab's layout regenerates its placeholders and cancels the old post-render.
+    void layout;
+    void layoutOverride;
     isLoading = true;
     renderMarkdown(raw, renderOptions)
       .then((result) => {
@@ -396,6 +401,7 @@
     // コンテキストはuntrackで読み、このエフェクトに不要な依存（設定変更での再実行）を足さない
     const postRenderGeneration = renderGeneration;
     const postRenderContext = untrack(() => ({
+      mermaidLayout: { layout, forced: !!layoutOverride },
       document: tab?.document ?? null,
       source: tab?.source ?? null,
       filePath: tab?.path ?? null,
@@ -755,6 +761,7 @@
           tab.document && tab.source ? nativeDocumentPath(tab.source, tab.document) : null,
         canOpenExternalEditor: !!tab.source?.capabilities.externalEditor,
         title: tab.title,
+        mermaidLayout: tab.mermaidLayout,
         document: tab.document,
         source: tab.source,
       },
@@ -831,6 +838,7 @@
   <div
     bind:this={contentEl}
     data-view-scope={paneId}
+    aria-busy={isLoading}
     tabindex="-1"
     role="main"
     class="print-expand document-content markdown-body flex-1 overflow-y-auto px-8 py-6"

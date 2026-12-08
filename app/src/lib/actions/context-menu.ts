@@ -1,7 +1,14 @@
 import { openOtherPaneLabel } from "$lib/pane-labels";
 import { logicalElementId } from "$lib/markdown/view-dom";
 import { i18n } from "$lib/i18n/index.svelte";
-import type { DocumentRef, DocumentSourceInfo, RenderMode, TocHeading, ViewMode } from "$lib/types";
+import type {
+  MermaidLayout,
+  DocumentRef,
+  DocumentSourceInfo,
+  RenderMode,
+  TocHeading,
+  ViewMode,
+} from "$lib/types";
 import { createReferenceSubmenu } from "$lib/actions/reference-menu";
 
 interface ViewerContextMenuParams {
@@ -14,6 +21,7 @@ interface ViewerContextMenuParams {
     path: string;
     nativePath?: string | null;
     canOpenExternalEditor: boolean;
+    mermaidLayout?: MermaidLayout;
     title: string;
     document?: DocumentRef;
     source?: DocumentSourceInfo;
