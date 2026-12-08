@@ -115,6 +115,8 @@ jobs:
           New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
           Copy-Item -LiteralPath $binary -Destination (Join-Path $portableDir 'Hiranoa.exe')
           Copy-Item -LiteralPath LICENSE, README.md, README.ja.md -Destination $portableDir
+          $portableDocs = New-Item -ItemType Directory -Path (Join-Path $portableDir 'docs')
+          Copy-Item -LiteralPath 'docs/manual' -Destination $portableDocs.FullName -Recurse
           Compress-Archive -Path (Join-Path $portableDir '*') -DestinationPath $archivePath
           & ./app/perf/check-windows-size.ps1 -ReleaseDir (Split-Path $binary) -Version $version -PortableZip $archivePath
 

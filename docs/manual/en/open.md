@@ -4,7 +4,7 @@
 
 ## Read this manual in Hiranoa
 
-1. Start Hiranoa and press `Ctrl+Shift+O` to choose a folder. If you have a local copy of the repository, choose `docs/manual`.
+1. Start Hiranoa and press `Ctrl+Shift+O` to choose a folder. If you extracted the portable ZIP, open the `docs` folder beside `Hiranoa.exe` and select `manual`. In a local copy of the repository, select `docs/manual` as well.
 2. In Explorer on the left, expand `en` and open `index.md`.
 3. Click a chapter link. Press `Alt+Left` to go back.
 
