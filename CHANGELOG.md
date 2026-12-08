@@ -2,6 +2,14 @@
 
 All notable changes to Hiranoa (formerly FeatherMD) are documented in this file.
 
+## [0.3.9] - 2026-12-08
+
+### Security
+
+- Updated DOMPurify to 3.5.1 to fix a template-sanitization bypass.
+- Updated two development dependencies. cross-spawn 7.1.2 fixes Windows command and argument injection, and minimatch 11.0.11 includes the fix for a bypass of matcher cache limits.
+- Updated serde_json to 1.0.157 to fix validation, stack overflow, and invalid UTF-8 issues in JSON deserialization.
+
 ## [0.3.8] - 2026-11-25
 
 ### Added
