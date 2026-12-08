@@ -808,7 +808,7 @@ try {
     const original = path.join(workDir, "guide.md");
     const copy = path.join(workDir, "copy.md");
     const raw =
-      "# 設定の適用\n\n設定は翌日から反映されます。\n\n変更内容は履歴から確認できます。\n";
+      "# 本番\n\n## 設定\n\n設定は翌日から反映されます。\n\n変更内容は履歴から確認できます。\n\n# 検証\n\n## 設定\n\n設定は即時に反映されます。\n";
     writeFileSync(original, raw);
     writeFileSync(copy, raw);
     const button = (selector) => `document.querySelector('.annotations ${selector}')`;
@@ -877,6 +877,20 @@ try {
       await driver.waitFor(`${button("[data-pick=yellow][aria-pressed=true]")}`);
       await driver.screenshot(path.join(artifactsDir, "annotation-colors-dark.png"));
       await driver.click(".annotations [data-save]");
+      // Reopen a note written before heading paths were saved, while its original revision exists.
+      const storedNotes = `const { documentLocation } = await import('/src/lib/annotations.ts');
+        const { readBook, changeBook } = await import('/src/lib/annotation-library.svelte.ts');
+        const key = await documentLocation({kind:'native',nativePath:${js(original)}},{path:''});
+        const book = await readBook(key);`;
+      await driver.evaluate(`(async()=>{${storedNotes}
+        await changeBook(book, notes => notes.map(note => {
+          if (note.color !== 'yellow') return note;
+          const old = {...note}; delete old.sectionKey; return old;
+        }));
+      })()`);
+      await driver.waitFor(
+        `(async()=>{${storedNotes} return !!book.annotations.find(n => n.color === 'yellow')?.sectionKey;})()`
+      );
       await open("openMarkdownFile", copy);
       await driver.waitFor(button("[data-match]"));
       assert.equal(await driver.evaluate(highlight + " ?? 0"), 0);
@@ -896,13 +910,14 @@ try {
       await open("openMarkdownFile", copy);
       await driver.waitFor(button("[data-match]"));
       assert.equal(await driver.evaluate(highlight + " ?? 0"), 0);
-      writeFileSync(original, raw.replace("翌日", "当日"));
       await open("openMarkdownFile", original);
+      await driver.waitFor(`${highlight} === 1`);
+      writeFileSync(original, raw.replace("翌日", "当日").replace("即時に", "翌日から"));
       await driver.waitFor(
         `document.querySelector('.markdown-body p')?.textContent === '設定は当日から反映されます。' && !(${highlight})`
       );
       await driver.waitFor(
-        `${button("article strong")} && ${button("article[data-color=yellow] q")}?.textContent === '設定は翌日から反映されます。' && ${button("article p")}?.textContent === '運用チームに確認する'`
+        `${button("article[data-color=yellow] strong")}?.textContent === '位置を確認' && ${button("article[data-color=yellow] q")}?.textContent === '設定は翌日から反映されます。' && ${button("article[data-color=yellow] p")}?.textContent === '運用チームに確認する'`
       );
       await driver.evaluate(`(() => {
       const range = document.createRange();

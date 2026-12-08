@@ -13,6 +13,7 @@
     maxFileBytes,
     parseExport,
     serializeExport,
+    upgradeLegacyNote,
     type Anchor,
     type Annotation,
     type Color,
@@ -24,6 +25,7 @@
     otherBooks,
     readBook,
     rememberRevision,
+    upgradeBookSections,
     type OpenBook,
   } from "$lib/annotation-library.svelte";
   import { annotationViews } from "$lib/stores/annotation-views";
@@ -141,6 +143,7 @@
       return;
     }
     let index: ReturnType<typeof indexText> | undefined;
+    let upgradeRequested = false;
     let previous: { name: string; range: Range }[] = [];
     function clearPaint() {
       for (const { name, range } of previous) {
@@ -169,6 +172,16 @@
         previous.push({ name, range });
       }
       ranges = found;
+      if (
+        !upgradeRequested &&
+        index &&
+        entries.some((n) => upgradeLegacyNote(index!, n, book!.revision) !== n)
+      ) {
+        upgradeRequested = true;
+        void upgradeBookSections(book!, index).catch(() => {
+          if (mounted && current === book) failed = "reader";
+        });
+      }
     }
     function capture() {
       const selection = window.getSelection();
