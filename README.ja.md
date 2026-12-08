@@ -4,7 +4,7 @@
   <img src="docs/images/hiranoa-logo-rounded.svg" alt="Hiranoaロゴ" width="180">
 </p>
 
-[English](README.md)
+[English](README.md) · [操作マニュアル](docs/manual/ja/index.md)
 
 Hiranoaは、ローカルMarkdownファイルとZIPアーカイブ内のMarkdownを対象にした高速な読み取り専用ビューワーです。Tauri v2・RustバックエンドとSvelte 5のUIを組み合わせ、編集機能を持たせず、Markdownの快適な閲覧に集中しています。
 

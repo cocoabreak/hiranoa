@@ -154,7 +154,8 @@
           sessionId,
           leftRevision,
           options,
-          i18n.locale
+          i18n.locale,
+          settings.mermaidLayout
         ),
         rightRenderer.render(
           rightRoot,
@@ -163,7 +164,8 @@
           sessionId,
           rightRevision,
           options,
-          i18n.locale
+          i18n.locale,
+          settings.mermaidLayout
         ),
       ]);
       if (current !== generation || disposed) return;

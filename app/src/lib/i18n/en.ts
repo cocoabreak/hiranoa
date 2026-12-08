@@ -400,6 +400,8 @@ export const en: typeof ja = {
     openReleases: "Open Releases",
   },
   statusBar: {
+    mermaidLayout: "Mermaid layout for this tab",
+    autoLayout: "Auto",
     ready: "Ready",
     charCount: (n: string) => `${n} chars`,
     wordCount: (n: string) => `${n} words`,
@@ -435,6 +437,7 @@ export const en: typeof ja = {
     themeSystem: "System",
     themeLight: "Light",
     themeDark: "Dark",
+    mermaidLayout: "Default Mermaid layout",
     codeTheme: "Code theme",
     showLineNumbers: "Show line numbers (code)",
     language: "Language",

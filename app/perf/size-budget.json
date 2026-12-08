@@ -70,19 +70,34 @@
           }
         },
         "reason": "セキュリティ修正のためビルド基盤を更新。同じNodeとアプリコードで更新前後を比較し、更新後2回の初期ロードサイズが一致した。必要な依存更新の増加を基準へ反映し、増加許容率5%を維持する。"
+      },
+      {
+        "issue": "https://github.com/cocoabreak/hiranoa/issues/44",
+        "comparisonCommit": "c7fe147674582536afa6ad73a3aad3c9d45cff06",
+        "mermaidVersions": ["11.17.2", "12.4.1"],
+        "reason": "Windows x64 の同一コードで Mermaid 更新のみを比較。全体 raw と Mermaid グループには更新後の実測を使用。初期 Brotli の増加は 151 B のため上限を 67,200 B に抑える。Windows 配布物は十進バイトで管理する。"
       }
     ]
   },
   "maxIncreasePercent": 5,
+  "windowsX64": {
+    "executableTargetBytes": 10000000,
+    "limits": {
+      "executable": 10400000,
+      "portableZip": 6300000,
+      "msi": 6500000,
+      "nsis": 5500000
+    }
+  },
   "baselines": {
-    "build.total.rawBytes": 8734210,
+    "build.total.rawBytes": 10050337,
     "build.total.brotliBytes": 2379635,
     "build.initial.rawBytes": 215765,
-    "build.initial.brotliBytes": 63711,
+    "build.initial.brotliBytes": 64000,
     "build.featureGroups.katex.rawBytes": 1908215,
     "build.featureGroups.katex.brotliBytes": 1054897,
-    "build.featureGroups.mermaid.rawBytes": 3450733,
-    "build.featureGroups.mermaid.brotliBytes": 823514,
+    "build.featureGroups.mermaid.rawBytes": 5225805,
+    "build.featureGroups.mermaid.brotliBytes": 1251970,
     "build.featureGroups.shiki.rawBytes": 2579904,
     "build.featureGroups.shiki.brotliBytes": 230118
   }

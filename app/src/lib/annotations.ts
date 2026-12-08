@@ -4,6 +4,9 @@ import type { DocumentRef, DocumentSourceInfo } from "$lib/types";
 export const colors = ["yellow", "blue", "pink"] as const;
 export type Color = (typeof colors)[number];
 const contextLength = 32;
+const maxHeadingLength = 128;
+// Six heading levels, including JSON escaping of control characters.
+const maxSectionKeyLength = 6 * (maxHeadingLength * 6 + 3) + 1;
 export const maxQuote = 8192;
 export const maxNotes = 1000;
 export const maxFileBytes = 8 * 1024 * 1024;
@@ -12,6 +15,7 @@ export interface Anchor {
   before: string;
   after: string;
   heading: string;
+  sectionKey?: string;
   unique: boolean;
   start: number;
   revision: string;
@@ -43,10 +47,26 @@ export function documentLocation(source: DocumentSourceInfo, document: DocumentR
 // are explicit so inline formatting changes do not break a quote.
 const excluded = "button,svg,math,script,style,.katex,[hidden],[aria-hidden=true],textarea,select";
 const blocks = "p,li,h1,h2,h3,h4,h5,h6,pre,td,th,blockquote,div";
+interface SectionIdentity {
+  key?: string;
+  parent?: SectionIdentity;
+  repeated: boolean;
+}
+
+function uniqueSection(identity: SectionIdentity): boolean {
+  return !identity.repeated && (!identity.parent || uniqueSection(identity.parent));
+}
+
 export function indexText(root: HTMLElement) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const entries: { node: Text; start: number; end: number }[] = [];
-  const headings: { start: number; name: string }[] = [];
+  const preamble = { name: "", legacyName: "", identity: { key: "[]", repeated: false } };
+  type Heading = { name: string; legacyName: string; identity: SectionIdentity };
+  const headings: { start: number; section: Heading }[] = [];
+  const sections = new Map<string, SectionIdentity>();
+  const ancestors: { level: number; identity: SectionIdentity }[] = [];
+  const path: (string | false)[] = [];
+  const headingBlocks: { start: number; end: number; block: Element }[] = [];
   let text = "";
   let previousBlock: Element | null = null;
   for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
@@ -55,13 +75,40 @@ export function indexText(root: HTMLElement) {
     const block = parent.closest(blocks);
     if (!node.data.trim() && (parent === root || block !== previousBlock)) continue;
     if (previousBlock && block !== previousBlock) text += "\n";
-    if (block !== previousBlock && block?.matches("h1,h2,h3,h4,h5,h6")) {
-      headings.push({ start: text.length, name: (block.textContent ?? "").trim().slice(0, 128) });
+    if (block?.matches("h1,h2,h3,h4,h5,h6")) {
+      if (block !== previousBlock)
+        headingBlocks.push({ start: text.length, end: text.length, block });
+      headingBlocks[headingBlocks.length - 1].end = text.length + node.length;
     }
     const start = text.length;
     text += node.data;
     entries.push({ node, start, end: text.length });
     previousBlock = block;
+  }
+  for (const { start, end, block } of headingBlocks) {
+    const name = text.slice(start, end).trim();
+    const level = Number(block.tagName.slice(1));
+    while (ancestors.length && ancestors[ancestors.length - 1].level >= level) ancestors.pop();
+    const parent = ancestors.at(-1)?.identity;
+    path.length = level;
+    path[level - 1] = name.length <= maxHeadingLength ? name : false;
+    // Missing levels serialize to null. Never use truncated names to recover a section.
+    const key = path.includes(false) ? undefined : JSON.stringify(path);
+    let identity = key === undefined ? undefined : sections.get(key);
+    if (identity) identity.repeated = true;
+    else {
+      identity = { key, parent, repeated: false };
+      if (key !== undefined) sections.set(key, identity);
+    }
+    ancestors.push({ level, identity });
+    headings.push({
+      start,
+      section: {
+        name: name.slice(0, maxHeadingLength),
+        legacyName: (block.textContent ?? "").trim().slice(0, maxHeadingLength),
+        identity,
+      },
+    });
   }
   function headingAt(start: number) {
     let low = 0,
@@ -71,7 +118,7 @@ export function indexText(root: HTMLElement) {
       if (headings[mid].start <= start) low = mid + 1;
       else high = mid;
     }
-    return headings[low - 1]?.name ?? "";
+    return headings[low - 1]?.section ?? preamble;
   }
   function entryAt(offset: number) {
     let low = 0,
@@ -97,10 +144,12 @@ export function indexText(root: HTMLElement) {
         last.start + (range.endContainer === last.node ? range.endOffset : last.node.length);
       const quote = text.slice(start, end);
       if (!quote.trim() || quote.length > maxQuote) return null;
+      const section = headingAt(start);
       const anchor = {
         quote,
         unique: true,
-        heading: headingAt(start),
+        heading: section.name,
+        sectionKey: section.identity.key,
         before:
           text
             .slice(Math.max(0, start - contextLength), start)
@@ -141,19 +190,31 @@ export function locate(
   const { text, headingAt } = index;
   const { quote, before, after, start } = anchor;
   const needle = before + quote + after;
-  const matches = (i: number) => {
+  const matches = (i: number, exactRevision = false) => {
     const left = i - before.length,
       right = i + quote.length + after.length;
+    const section = headingAt(i);
     return (
       left >= 0 &&
-      headingAt(i) === anchor.heading &&
+      (section.name === anchor.heading ||
+        (exactRevision &&
+          anchor.sectionKey === undefined &&
+          section.legacyName === anchor.heading)) &&
+      (anchor.sectionKey === undefined || anchor.sectionKey === section.identity.key) &&
+      (exactRevision || uniqueSection(section.identity)) &&
       text.startsWith(needle, left) &&
       (before.length === contextLength || left === 0 || text[left - 1] === "\n") &&
       (after.length === contextLength || right === text.length || text[right] === "\n")
     );
   };
-  if (anchor.revision === revision && matches(start)) return start;
-  if (!anchor.unique || budget.characters < text.length || budget.candidates <= 0) return null;
+  if (anchor.revision === revision && matches(start, true)) return start;
+  if (
+    !anchor.unique ||
+    anchor.sectionKey === undefined ||
+    budget.characters < text.length ||
+    budget.candidates <= 0
+  )
+    return null;
   budget.characters -= text.length;
   let found: number | null = null;
   for (let offset = text.indexOf(needle); offset >= 0; offset = text.indexOf(needle, offset + 1)) {
@@ -167,6 +228,24 @@ export function locate(
 }
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+// A legacy anchor can learn its path only while the original revision and offset are available.
+export function upgradeLegacyNote(
+  index: ReturnType<typeof indexText>,
+  note: Annotation,
+  revision: string
+): Annotation {
+  if (
+    note.sectionKey !== undefined ||
+    !note.unique ||
+    note.revision !== revision ||
+    locate(index, note, revision) !== note.start
+  )
+    return note;
+  const { name, identity } = index.headingAt(note.start);
+  if (identity.key === undefined || !uniqueSection(identity)) return note;
+  return { ...note, heading: name, sectionKey: identity.key };
+}
+
 function parseNote(value: unknown): Annotation {
   if (!value || typeof value !== "object") throw Error("annotation");
   const n = value as Annotation;
@@ -182,7 +261,9 @@ function parseNote(value: unknown): Annotation {
     typeof n.after !== "string" ||
     n.after.length > contextLength ||
     typeof n.heading !== "string" ||
-    n.heading.length > 128 ||
+    n.heading.length > maxHeadingLength ||
+    (n.sectionKey !== undefined &&
+      (typeof n.sectionKey !== "string" || n.sectionKey.length > maxSectionKeyLength)) ||
     typeof n.unique !== "boolean" ||
     !Number.isSafeInteger(n.start) ||
     n.start < 0 ||
@@ -196,7 +277,20 @@ function parseNote(value: unknown): Annotation {
   )
     throw Error("annotation");
   const { id, quote, before, after, heading, unique, start, revision, color, memo, created } = n;
-  return { id, quote, before, after, heading, unique, start, revision, color, memo, created };
+  return {
+    id,
+    quote,
+    before,
+    after,
+    heading,
+    ...(n.sectionKey === undefined ? {} : { sectionKey: n.sectionKey }),
+    unique,
+    start,
+    revision,
+    color,
+    memo,
+    created,
+  };
 }
 
 export function parseExport(json: string): Annotation[] {

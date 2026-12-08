@@ -1,0 +1,27 @@
+# Open a document
+
+[Contents](index.md) · [日本語](../ja/open.md)
+
+## Read this manual in Hiranoa
+
+1. Start Hiranoa and press `Ctrl+Shift+O` to choose a folder. If you extracted the portable ZIP, open the `docs` folder beside `Hiranoa.exe` and select `manual`. In a local copy of the repository, select `docs/manual` as well.
+2. In Explorer on the left, expand `en` and open `index.md`.
+3. Click a chapter link. Press `Alt+Left` to go back.
+
+Opening the whole manual folder puts the Japanese chapters and the annotation screenshots within the same browsing root.
+
+## Open your own files
+
+| What to open | How to open it |
+| --- | --- |
+| One Markdown file | Press `Ctrl+O` and select a `.md` or `.markdown` file. |
+| A folder of documents | Press `Ctrl+Shift+O`, choose the folder, and open a document from Explorer on the left. Press `Ctrl+B` to show or hide Explorer. |
+| A ZIP archive | Open the title-bar menu, choose **File → Open Archive...**, then select a document inside the archive in Explorer. You can read it without extracting the ZIP. |
+
+You can also drop a file, folder, or ZIP onto the window. If Hiranoa asks you to trust a folder, check that it contains the documents you intend to read.
+
+Documents from 5 MiB through 10 MiB open in safe mode. You can read the plain text and use the outline to jump to a heading. Choose **Switch to full rendering** when you need to see diagrams or formatting.
+
+## Change the interface language
+
+Press `Ctrl+,` to open Settings. Under **View → Application → Language**, choose English or Japanese. To switch the language of the manual itself, follow the link at the top of the chapter. You can also change the theme and reading fonts. [View settings](settings.md#view)

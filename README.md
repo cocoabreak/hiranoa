@@ -4,7 +4,7 @@
   <img src="docs/images/hiranoa-logo-rounded.svg" alt="Hiranoa logo" width="180">
 </p>
 
-[日本語](README.ja.md)
+[日本語](README.ja.md) · [User manual](docs/manual/en/index.md)
 
 Hiranoa is a fast, read-only viewer for local Markdown files and Markdown documents stored in ZIP archives. It combines a Tauri v2 and Rust backend with a Svelte 5 interface, providing rich rendering without turning the viewer into an editor.
 

@@ -1,5 +1,4 @@
 import type { PostRenderContext, ViewerPlugin } from "../types";
-import { renderAllPending, setupLazyMermaid } from "./post";
 
 /**
  * Mermaid図のレンダリングプラグイン。
@@ -23,22 +22,39 @@ const mermaidPlugin: ViewerPlugin = {
   },
 
   postRender(container: HTMLElement, context: PostRenderContext): () => void {
-    return setupLazyMermaid(
-      container,
-      context.locale,
-      context.externalImagesAllowed,
-      context.onExternalImagesBlocked,
-      context.blockLocalResources
-    );
+    if (!container.querySelector(".mermaid-pending")) return () => {};
+    let disposed = false;
+    let cleanup: (() => void) | undefined;
+    void import("./post")
+      .then(({ setupLazyMermaid }) => {
+        if (!disposed)
+          cleanup = setupLazyMermaid(
+            container,
+            context.locale,
+            context.externalImagesAllowed,
+            context.onExternalImagesBlocked,
+            context.blockLocalResources,
+            context.mermaidLayout
+          );
+      })
+      .catch((error) => console.warn("Mermaid post-render unavailable", error));
+    return () => {
+      disposed = true;
+      cleanup?.();
+    };
   },
 
   async beforePrint(container: HTMLElement, context: PostRenderContext): Promise<void> {
+    if (!container.querySelector(".mermaid-pending, .mermaid-processing")) return;
+    const { renderAllPending } = await import("./bulk");
     await renderAllPending(
       container,
       context.locale,
       context.externalImagesAllowed,
       context.onExternalImagesBlocked,
-      context.blockLocalResources
+      context.blockLocalResources,
+      context.mermaidLayout,
+      context.isPrintCurrent
     );
   },
 };

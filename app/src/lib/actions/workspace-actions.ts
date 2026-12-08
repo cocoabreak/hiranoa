@@ -90,7 +90,11 @@ export function moveTabToOther(paneId: string, tabId: string): void {
   const duplicate = target.tabs.find((candidate) => representsSameDocument(candidate, tab));
   source.detach(tabId);
   if (duplicate) {
-    target.updateTab(duplicate.id, { viewMode: tab.viewMode, renderMode: tab.renderMode });
+    target.updateTab(duplicate.id, {
+      mermaidLayout: tab.mermaidLayout,
+      viewMode: tab.viewMode,
+      renderMode: tab.renderMode,
+    });
     if (tab.pinned && !duplicate.pinned) target.togglePin(duplicate.id);
     sessionUiStateStore.restoreScrollPositions(duplicate.id, sessionUiStateStore.snapshot(tabId));
     sessionUiStateStore.deleteTab(tabId);

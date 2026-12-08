@@ -2,6 +2,20 @@
 
 All notable changes to Hiranoa (formerly FeatherMD) are documented in this file.
 
+## [0.4.0] - 2026-12-08
+
+### Changed
+
+- Updated Mermaid to 12.4.1. Flowcharts use ELK by default. Choose Dagre in Settings for the previous layout, or switch layouts for one tab in the status bar. Printing and HTML export use the selected layout.
+
+### Added
+
+- Added user manuals in [English](docs/manual/en/index.md) and [Japanese](docs/manual/ja/index.md), including illustrated guides to annotations, diagram layouts, and settings. Both manuals are included in the Windows portable ZIP.
+
+### Fixed
+
+- Annotations now use the full heading hierarchy to locate a quote after edits. If a matching quote belongs to a different section, the original quote and note stay available for manual review.
+
 ## [0.3.9] - 2026-12-08
 
 ### Security

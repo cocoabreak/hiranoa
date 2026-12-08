@@ -403,6 +403,8 @@ export const ja = {
     openReleases: "リリースページを開く",
   },
   statusBar: {
+    mermaidLayout: "Mermaid の表示レイアウト",
+    autoLayout: "自動",
     ready: "準備完了",
     charCount: (n: string) => `${n}字`,
     wordCount: (n: string) => `${n} words`,
@@ -439,6 +441,7 @@ export const ja = {
     themeSystem: "システム連携",
     themeLight: "ライト",
     themeDark: "ダーク",
+    mermaidLayout: "Mermaid の既定レイアウト",
     codeTheme: "コードのテーマ",
     showLineNumbers: "行番号を表示 (コード)",
     language: "言語",

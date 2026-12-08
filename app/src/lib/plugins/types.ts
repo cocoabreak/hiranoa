@@ -1,6 +1,6 @@
 import type { MarkdownIt } from "markdown-it";
 import type { Locale } from "$lib/i18n/index.svelte";
-import type { DocumentRef, DocumentSourceInfo } from "$lib/types";
+import type { MermaidLayoutPolicy, DocumentRef, DocumentSourceInfo } from "$lib/types";
 
 /**
  * 言語別の表示文字列。プラグインの表示名・説明や実行時文言に使う。
@@ -28,6 +28,9 @@ export interface PostRenderContext {
   locale: Locale;
   /** 遅延生成される外部画像を読み込んでよいか */
   externalImagesAllowed?: boolean;
+  mermaidLayout?: MermaidLayoutPolicy;
+  /** 印刷要求元のビューと権限が現在も有効か。 */
+  isPrintCurrent?: () => boolean;
   /** Snapshot previews cannot load relative resources from the current working tree. */
   blockLocalResources?: boolean;
   /** 遅延生成された外部画像をブロックした件数の通知先 */

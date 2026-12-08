@@ -1,4 +1,10 @@
-import { maxNotes, serializeExport, type Annotation } from "./annotations";
+import {
+  maxNotes,
+  serializeExport,
+  upgradeLegacyNote,
+  type indexText,
+  type Annotation,
+} from "./annotations";
 
 interface Book {
   id: string;
@@ -147,6 +153,19 @@ export function changeBook(current: OpenBook, change: (notes: Annotation[]) => A
         annotations,
         count: annotations.length,
       });
+  });
+}
+
+export function upgradeBookSections(current: OpenBook, index: ReturnType<typeof indexText>) {
+  return write(async (store) => {
+    const saved: Book | undefined = await result(store.get(current.location));
+    if (!saved || saved.revision !== current.revision) return;
+    const annotations = saved.annotations.map((note) =>
+      upgradeLegacyNote(index, note, current.revision)
+    );
+    if (annotations.every((note, i) => note === saved.annotations[i])) return;
+    serializeExport(annotations);
+    store.put({ ...saved, annotations });
   });
 }
 

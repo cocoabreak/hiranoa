@@ -2,14 +2,27 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ message: vi.fn() }));
+vi.mock("$lib/local-fonts/local-fonts.svelte", () => ({ waitForLocalFonts: async () => {} }));
+vi.mock("$lib/plugins/mermaid/renderer", () => ({ renderMermaid: vi.fn() }));
+vi.mock("$lib/plugins/mermaid/restricted", () => ({
+  getRestrictedRenderer: async () => async () => "<svg><text>受付</text></svg>",
+}));
 
 import { invoke } from "@tauri-apps/api/core";
+import { tabStore } from "$lib/stores/tab.svelte";
+import { renderMermaid } from "$lib/plugins/mermaid/renderer";
 import { settingsStore, type ExternalImagePolicy } from "$lib/stores/settings.svelte";
 import {
   approveExternalImagesForDocument,
   clearExternalImageApprovals,
 } from "$lib/stores/external-image-permission";
-import { MAX_PNG_DIMENSION, saveAsHtml, saveAsSvg, validatePngDimensions } from "./export-actions";
+import {
+  MAX_PNG_DIMENSION,
+  printDocument,
+  saveAsHtml,
+  saveAsSvg,
+  validatePngDimensions,
+} from "./export-actions";
 
 const mockedInvoke = vi.mocked(invoke);
 
@@ -21,6 +34,81 @@ beforeEach(() => {
 });
 
 describe("native export commands", () => {
+  it.each(["tab", "layout"])("印刷準備中に対象を変更したら印刷を中止する (%s)", async (change) => {
+    const container = document.createElement("main");
+    const pending = '<div class="mermaid-pending" data-code="graph%20LR%3B%20A--%3EB"></div>';
+    container.innerHTML = pending;
+    document.body.append(container);
+    const print = vi.spyOn(window, "print").mockImplementation(() => {});
+    const a = { id: "print-a", path: "a.md", title: "A" };
+    const b = { id: "print-b", path: "b.md", title: "B" };
+    try {
+      approveExternalImagesForDocument(a.path);
+      tabStore.addOrActivate(a);
+      vi.mocked(renderMermaid).mockClear();
+      const printing = printDocument(container);
+      if (change === "tab") {
+        tabStore.addOrActivate(b);
+        container.innerHTML = pending;
+      } else {
+        tabStore.updateTab(a.id, { mermaidLayout: "dagre" });
+      }
+      await printing;
+      expect(container.firstElementChild).toHaveClass("mermaid-pending");
+      expect(renderMermaid).not.toHaveBeenCalled();
+      expect(print).not.toHaveBeenCalled();
+    } finally {
+      print.mockRestore();
+      container.remove();
+      tabStore.close(a.id);
+      tabStore.close(b.id);
+    }
+  });
+  it("保存する HTML には保留中の図を静的 SVG として含め、外部画像制限を保つ", async () => {
+    const diagram = (code: string) =>
+      `<div class="mermaid-pending" data-code="${encodeURIComponent(code)}"></div>`;
+    await saveAsHtml(
+      { title: "図", path: "notes.md" },
+      diagram("flowchart LR; A[受付]") +
+        diagram('flowchart LR; A@{ img: "https://example.invalid/logo.png" }')
+    );
+    const { contents } = mockedInvoke.mock.calls[0][1] as { contents: string };
+    const html = new DOMParser().parseFromString(contents, "text/html");
+    expect(html.querySelector(".mermaid-rendered > svg")?.textContent).toBe("受付");
+    expect(html.querySelector(".mermaid-blocked")).toBeTruthy();
+    expect(
+      html.querySelector("script, .mermaid-pending, .lightbox-trigger-button, svg image")
+    ).toBeNull();
+  });
+
+  it("一括描画の上限を超えた図はソースのまま保存する", async () => {
+    const diagram = '<div class="mermaid-pending" data-code="graph%20LR%3B%20A--%3EB"></div>';
+    await saveAsHtml({ title: "図", path: "notes.md" }, diagram.repeat(101));
+    const { contents } = mockedInvoke.mock.calls[0][1] as { contents: string };
+    const html = new DOMParser().parseFromString(contents, "text/html");
+    expect(html.querySelectorAll(".mermaid-rendered > svg")).toHaveLength(100);
+    expect(html.querySelector("pre")?.textContent).toBe("graph LR; A-->B");
+    expect(html.querySelector(".mermaid-pending")).toBeNull();
+  });
+
+  it("保存中に画像の許可を取り消したら、残りの図にも制限を適用する", async () => {
+    settingsStore.setExternalImagePolicy("allow");
+    vi.mocked(renderMermaid).mockImplementation(async () => {
+      settingsStore.setExternalImagePolicy("block");
+      return "<svg></svg>";
+    });
+    const code = encodeURIComponent('flowchart LR; A@{ img: "https://example.invalid/logo.png" }');
+    const diagram = `<div class="mermaid-pending" data-code="${code}"></div>`;
+    await saveAsHtml({ title: "図", path: "notes.md" }, diagram.repeat(3));
+    const { contents } = mockedInvoke.mock.calls[0][1] as { contents: string };
+    const html = new DOMParser().parseFromString(contents, "text/html");
+    expect(renderMermaid).toHaveBeenCalledTimes(2);
+    expect(html.querySelectorAll(".mermaid-blocked")).toHaveLength(1);
+    expect(html.querySelector("meta[http-equiv]")?.getAttribute("content")).toContain(
+      "img-src data:;"
+    );
+  });
+
   it("HTML内容だけをRustへ渡し、保存先パスをWebViewで扱わない", async () => {
     await saveAsHtml(
       { title: '</title><script>alert("x")</script>', path: "notes.md" },

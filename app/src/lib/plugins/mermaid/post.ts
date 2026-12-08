@@ -1,3 +1,4 @@
+import type { MermaidLayoutPolicy } from "$lib/types";
 import type { Locale } from "$lib/i18n/index.svelte";
 import { EXTERNAL_IMAGES_BLOCKED_EVENT } from "$lib/markdown/external-images";
 
@@ -14,30 +15,55 @@ const MESSAGES = {
 } satisfies Record<Locale, { renderFailed: string; resourcesBlocked: string }>;
 
 const RENDER_TIMEOUT_MS = 8000;
-const MAX_PRINT_DIAGRAMS = 100;
-const PRINT_RENDER_CONCURRENCY = 2;
+const activeRenders = new WeakMap<HTMLElement, Promise<void>>();
+
+// A print request may outlive the lazy observer that started a render.
+export async function renderOne(...args: Parameters<typeof drawDiagram>): Promise<void> {
+  const [element] = args;
+  while (element.classList.contains("mermaid-processing")) {
+    const active = activeRenders.get(element);
+    if (!active) return;
+    await active;
+  }
+  if (!element.classList.contains("mermaid-pending")) return;
+  const rendering = drawDiagram(...args);
+  activeRenders.set(element, rendering);
+  try {
+    await rendering;
+  } finally {
+    if (activeRenders.get(element) === rendering) {
+      activeRenders.delete(element);
+      element.classList.replace("mermaid-processing", "mermaid-pending");
+    }
+  }
+}
 
 /** 単一のMermaid要素を描画する（タイムアウト付き） */
-async function renderOne(
+async function drawDiagram(
   el: HTMLElement,
   locale: Locale,
-  externalImagesAllowed = false,
+  externalImagesAllowed: boolean | (() => boolean) = false,
   onExternalImagesBlocked?: (count: number) => void,
   isCurrent: () => boolean = () => true,
   viewRoot?: HTMLElement,
-  blockLocalResources = false
+  blockLocalResources = false,
+  layout?: MermaidLayoutPolicy
 ): Promise<void> {
   if (!isCurrent()) return;
   if (!el.classList.contains("mermaid-pending")) return;
 
-  const code = decodeURIComponent(el.dataset.code ?? "");
-  if (!code) return;
+  const encoded = el.dataset.code;
+  if (!encoded) return;
+  let code = encoded;
 
   el.classList.replace("mermaid-pending", "mermaid-processing");
 
   const renderId = `mermaid-${crypto.randomUUID()}`;
-  const restricted = !externalImagesAllowed || blockLocalResources;
+  const mayLoadImages = () =>
+    typeof externalImagesAllowed === "function" ? externalImagesAllowed() : externalImagesAllowed;
+  const restricted = !mayLoadImages() || blockLocalResources;
   let timeout: ReturnType<typeof setTimeout> | undefined;
+  let finished = false;
   const blockDiagram = () => {
     if (blockLocalResources)
       throw new Error("Resource references are not supported in history diagrams");
@@ -50,6 +76,7 @@ async function renderOne(
       );
   };
   try {
+    code = decodeURIComponent(encoded);
     const resources = restricted ? await import("./resources") : null;
     if (!isCurrent()) return;
     const hasResources = blockLocalResources
@@ -66,7 +93,12 @@ async function renderOne(
 
     // タイムアウト付きで描画（hangするダイアグラムへの対策）
     const svg = await Promise.race([
-      render(renderId, code),
+      render(
+        renderId,
+        code,
+        layout,
+        () => !finished && isCurrent() && (restricted || mayLoadImages())
+      ),
       new Promise<never>((_, reject) => {
         timeout = setTimeout(
           () => reject(new Error(`Mermaid render timed out (${RENDER_TIMEOUT_MS}ms)`)),
@@ -82,16 +114,19 @@ async function renderOne(
     }
     const scope = viewRoot?.dataset.viewScope;
     const svgTools = scope ? await import("$lib/markdown/view-svg") : null;
-    const { addMermaidExpandButton } = await import("./lightbox");
+    const lightbox = viewRoot ? await import("./lightbox") : null;
     if (!isCurrent()) return;
     el.innerHTML = svg;
     if (svgTools && scope) svgTools.namespaceGeneratedSvg(el, `view-${scope}`, viewRoot);
     el.classList.replace("mermaid-processing", "mermaid-rendered");
-    addMermaidExpandButton(el);
+    lightbox?.addMermaidExpandButton(el);
   } catch (e) {
     if (!isCurrent()) return;
+    if (!restricted && !mayLoadImages()) {
+      blockDiagram();
+      return;
+    }
     console.warn("Mermaid render error:", e);
-    const rawCode = el.dataset.code ? decodeURIComponent(el.dataset.code) : "";
     el.innerHTML = `
       <details class="mermaid-error-container" style="border:1px solid #f87171;border-radius:4px;padding:0.5rem;margin:0.5rem 0">
         <summary style="cursor:pointer;font-size:0.75rem;color:#f87171">
@@ -99,54 +134,16 @@ async function renderOne(
         </summary>
         <pre style="font-size:0.75rem;margin-top:0.5rem;overflow-x:auto"></pre>
       </details>`;
-    // rawCodeは攻撃者制御の文字列のためinnerHTMLに直接埋め込まず、textContentで挿入する
-    el.querySelector("pre")!.textContent = rawCode;
+    // Keep the original diagram as text even when its encoding is malformed.
+    el.querySelector("pre")!.textContent = code;
     el.classList.replace("mermaid-processing", "mermaid-error-container");
   } finally {
+    finished = true;
     clearTimeout(timeout);
     if (!restricted) {
       // The in-document renderer may still be measuring after the timeout.
       document.getElementById(`${renderId}-render-host`)?.remove();
     }
-  }
-}
-
-/**
- * コンテナ内の未レンダリングのMermaid図をすべて即時レンダリングする。
- * 印刷（PDF出力）前に、画面外で遅延中の図が空のまま出力されるのを防ぐために使う。
- */
-export async function renderAllPending(
-  container: HTMLElement,
-  locale: Locale,
-  externalImagesAllowed = false,
-  onExternalImagesBlocked?: (count: number) => void,
-  blockLocalResources = false
-): Promise<void> {
-  const pending = [...container.querySelectorAll<HTMLElement>(".mermaid-pending")];
-  const jobs = pending.slice(0, MAX_PRINT_DIAGRAMS);
-  let nextIndex = 0;
-  async function worker(): Promise<void> {
-    while (true) {
-      const element = jobs[nextIndex++];
-      if (!element) return;
-      await renderOne(
-        element,
-        locale,
-        externalImagesAllowed,
-        onExternalImagesBlocked,
-        () => container.contains(element),
-        container,
-        blockLocalResources
-      );
-    }
-  }
-  await Promise.all(
-    Array.from({ length: Math.min(PRINT_RENDER_CONCURRENCY, jobs.length) }, () => worker())
-  );
-  if (pending.length > MAX_PRINT_DIAGRAMS) {
-    console.warn(
-      `Mermaid print rendering was limited to ${MAX_PRINT_DIAGRAMS} of ${pending.length} diagrams`
-    );
   }
 }
 
@@ -161,12 +158,14 @@ export function setupLazyMermaid(
   locale: Locale,
   externalImagesAllowed = false,
   onExternalImagesBlocked?: (count: number) => void,
-  blockLocalResources = false
+  blockLocalResources = false,
+  layout?: MermaidLayoutPolicy
 ): () => void {
   const pending = container.querySelectorAll<HTMLElement>(".mermaid-pending");
   if (pending.length === 0) return () => {};
 
   let disposed = false;
+  const started = new Set<HTMLElement>();
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const observer = new IntersectionObserver(
     (entries) => {
@@ -176,15 +175,19 @@ export function setupLazyMermaid(
           // イベントループを解放してからレンダリング
           const timer = setTimeout(() => {
             timers.delete(timer);
+            const element = entry.target as HTMLElement;
+            if (!element.classList.contains("mermaid-pending")) return;
+            started.add(element);
             void renderOne(
-              entry.target as HTMLElement,
+              element,
               locale,
               externalImagesAllowed,
               onExternalImagesBlocked,
               () => !disposed && container.contains(entry.target),
               container,
-              blockLocalResources
-            );
+              blockLocalResources,
+              layout
+            ).finally(() => started.delete(element));
           }, 0);
           timers.add(timer);
         }
@@ -200,7 +203,7 @@ export function setupLazyMermaid(
     observer.disconnect();
     for (const timer of timers) clearTimeout(timer);
     timers.clear();
-    for (const element of pending) {
+    for (const element of started) {
       if (container.contains(element))
         element.classList.replace("mermaid-processing", "mermaid-pending");
     }
