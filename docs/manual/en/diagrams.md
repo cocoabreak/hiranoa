@@ -1,3 +1,9 @@
+---
+description: Enlarge a Mermaid diagram, compare its Dagre and ELK layouts, and display a blocked external image.
+lang: en
+tags: [mermaid, images]
+---
+
 # View diagrams and images
 
 [Contents](index.md) · [日本語](../ja/diagrams.md)
