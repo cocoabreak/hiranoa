@@ -12,7 +12,8 @@ Tauri v2 + Svelte 5 + SvelteKit製のWindowsデスクトップアプリ（`app/`
 
 ## 前提
 
-- **本スキルはWindows専用**（WebView2のCDPポート・`taskkill`前提。LinuxのWebKitGTK / macOSのWKWebViewはCDP非対応のため流用不可。CI等での自動E2Eが必要になった場合はtauri-driver等を別途検討する — `.kiro/backlog.md`「E2Eテスト基盤」参照）
+- **本スキルはWindows専用**（WebView2のCDPポートと`taskkill`を使用）。実画面のスモークテストは、対話可能なローカルWindowsの `app/` で `npm run e2e:smoke` を実行する。
+- [Windows CI](../../../.github/workflows/ci.yml) では本番フロントエンドとTauriアプリをビルドし、本番フロントエンドに開発用E2Eフックが含まれていないことを確認する。
 - Node.js（組み込み`fetch`/`WebSocket`を使うため v22 以降推奨。確認済み: v22.22.3）
 - Rust/cargo（`app/src-tauri`のビルドに必要。確認済み: cargo 1.96.0）
 - Windows + WebView2ランタイム（Windows 11は標準搭載）
