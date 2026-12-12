@@ -4,4 +4,4 @@
 - Tests: Vitest + Testing Library; Rust built-in tests.
 - Rich Markdown: markdown-it, Shiki, Mermaid, KaTeX, DOMPurify.
 - Package manager: npm in `app/`.
-- Notable Rust pin: `time >=0.3.0,<0.3.52` due to cookie incompatibility.
+- Rust dependency constraints are in [Cargo.toml](../../app/src-tauri/Cargo.toml) and resolved versions are in [Cargo.lock](../../app/src-tauri/Cargo.lock).

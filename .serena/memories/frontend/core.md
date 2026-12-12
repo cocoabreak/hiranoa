@@ -7,4 +7,4 @@
 - `app/src/lib/plugins`: renderer/Markdown extensions.
 - `app/src/lib/commands`: command registry, built-ins, keyboard mapping.
 - Prefer shared actions over duplicating operation flows in components.
-- `openMarkdownFile` intentionally does not register trust; explicit user-action callers must use `registerRoot` first where appropriate.
+- For file-open authorization, follow [ADR-009](../../../docs/decisions/ADR-009-20260708-ファイルアクセスの信頼境界をRust側に置く.md).
