@@ -12,6 +12,23 @@ export const viewerPlugins: ViewerPlugin[] = Object.keys(modules)
   .sort()
   .map((path) => modules[path].default);
 
+/** 通常表示と履歴比較で、本文に適用する構文規則を揃える。 */
+export function markdownPlugins(
+  content: string,
+  renderers: Record<string, boolean>
+): ViewerPlugin[] {
+  return viewerPlugins.filter((plugin) => {
+    if (!(renderers[plugin.name] ?? plugin.defaultEnabled)) return false;
+    try {
+      return plugin.mayApplyToMarkdown?.(content) ?? true;
+    } catch (error) {
+      // 事前判定に失敗した場合も、通常の構文解析を試す。
+      console.warn(`plugin mayApplyToMarkdown error (${plugin.name}):`, error);
+      return true;
+    }
+  });
+}
+
 /** プラグインの defaultEnabled から settings.renderers の初期値を導出する */
 export function defaultRendererSettings(): Record<string, boolean> {
   return Object.fromEntries(viewerPlugins.map((p) => [p.name, p.defaultEnabled]));

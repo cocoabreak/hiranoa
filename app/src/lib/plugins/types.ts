@@ -60,6 +60,9 @@ export interface ViewerPlugin {
   /** 初回起動時のON/OFF初期値 */
   defaultEnabled: boolean;
 
+  /** 本文に対象構文が現れ得ない場合だけ false を返し、構文拡張の準備を省く。 */
+  mayApplyToMarkdown?(content: string): boolean;
+
   /**
    * 構文拡張型の介入（KaTeXの $...$ など）。md構築時にawaitされる。
    * 重いライブラリはこの中で動的importし、チャンク分割・遅延ロードを保つこと。

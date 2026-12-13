@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import katex from "$lib/plugins/katex";
 import {
   changedRange,
   compareSequences,
@@ -41,6 +42,19 @@ describe("history correspondence", () => {
     expect(blocks[3].raw).toContain("graph TD");
     await expect(markdownBlocks("a\n".repeat(4001))).rejects.toThrow();
     await expect(markdownBlocks(`---\n${"# comment\n".repeat(4001)}---\ntext`)).rejects.toThrow();
+  });
+  it("prepares math syntax for history only when enabled and present in the body", async () => {
+    const extend = vi.spyOn(katex, "extendMarkdownIt");
+    try {
+      await markdownBlocks("---\ntitle: '$x$'\n---\nPrice: $10");
+      await markdownBlocks("$$\nx\n$$", { katex: false });
+      expect(extend).not.toHaveBeenCalled();
+      const blocks = await markdownBlocks("$$\nx\n$$");
+      expect(blocks[0].kind).toBe("math_block");
+      expect(extend).toHaveBeenCalledTimes(1);
+    } finally {
+      extend.mockRestore();
+    }
   });
   it("keeps dialect blocks and otherwise invisible reference definitions", async () => {
     const blocks = await markdownBlocks(

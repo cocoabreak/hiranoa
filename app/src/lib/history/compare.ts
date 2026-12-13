@@ -1,6 +1,6 @@
 import MarkdownIt from "markdown-it";
 import { extractFrontmatter } from "$lib/markdown/frontmatter";
-import { viewerPlugins } from "$lib/plugins";
+import { markdownPlugins } from "$lib/plugins";
 
 export interface MarkdownBlock {
   raw: string;
@@ -21,15 +21,6 @@ export async function markdownBlocks(
   raw: string,
   renderers: Record<string, boolean> = {}
 ): Promise<MarkdownBlock[]> {
-  const parser = new MarkdownIt({ html: true });
-  for (const plugin of viewerPlugins)
-    if (renderers[plugin.name] ?? plugin.defaultEnabled) {
-      try {
-        await plugin.extendMarkdownIt?.(parser);
-      } catch (error) {
-        console.warn("History syntax extension failed", error);
-      }
-    }
   const normalized = raw.replace(/\r\n?/g, "\n");
   const { content } = extractFrontmatter(normalized);
   const prefix = normalized.slice(0, normalized.length - content.length);
@@ -39,6 +30,14 @@ export async function markdownBlocks(
     ? [{ raw: prefix, start: 0, end: offset, kind: "frontmatter" }]
     : [];
   if (lines.length + offset > MAX_LINES) throw new Error("Comparison exceeds 4000 lines");
+  const parser = new MarkdownIt({ html: true });
+  for (const plugin of markdownPlugins(content, renderers)) {
+    try {
+      await plugin.extendMarkdownIt?.(parser);
+    } catch (error) {
+      console.warn("History syntax extension failed", error);
+    }
+  }
   const covered = new Set<number>();
   let inFootnotes = false;
   for (const token of parser.parse(content, {})) {

@@ -28,7 +28,6 @@
   import { flushSettings, loadSettings } from "$lib/settings-store";
   import { flushRecent, loadRecent } from "$lib/recent-store";
   import { flushTabs, loadTabsOnStartup, saveAndFlushTabs, saveTabs } from "$lib/tabs-store";
-  import { warmupHighlighter } from "$lib/markdown/engine";
   import { isMarkdownPath } from "$lib/markdown/extensions";
   import { normalizePath } from "$lib/utils";
   import {
@@ -154,6 +153,14 @@
     window.location.reload();
   }
 
+  // ファイル選択を待つ間に本体だけを先読みする。文法・テーマの準備は本文解析後。
+  function preloadHighlighterWhenIdle() {
+    window.requestIdleCallback?.(() => {
+      if (destroyed || tabStore.allTabs.length) return;
+      void import("$lib/markdown/highlighter").catch(() => {});
+    });
+  }
+
   // DnDとCLI引数の共通処理。CLI listenerを起動初期化より先に登録できるよう、
   // onMountの外に置いている。
   async function processPaths(paths: string[]) {
@@ -169,6 +176,7 @@
         if (!stat) continue;
 
         if (stat.is_dir && !folderOpened) {
+          preloadHighlighterWhenIdle();
           const { openFolder } = await import("$lib/actions/dialog-actions");
           if (!(await openFolder(path))) continue;
           sessionRestorePromptStore.hide();
@@ -292,9 +300,6 @@
       void scheduleCliDrain();
     });
 
-    // ファイル/フォルダ選択でユーザーが数秒操作している間にshikiの初期化を
-    // 終わらせておくため、待たずに開始する（初回レンダリングの体感待ちを削減）
-    warmupHighlighter();
     const [cliUnlisten, , , sessionResult] = await Promise.all([
       cliListener,
       loadSettings(),
@@ -336,6 +341,8 @@
     // 初回引数と、listener登録前/初期化中に保留されたCLI引数をまとめて処理する。
     cliProcessingReady = true;
     await scheduleCliDrain();
+
+    if (!tabStore.allTabs.length && !explorerStore.rootPath) preloadHighlighterWhenIdle();
 
     if (import.meta.env.DEV) {
       (
