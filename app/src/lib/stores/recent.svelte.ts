@@ -16,6 +16,28 @@ function pushRecent(list: RecentEntry[], path: string): RecentEntry[] {
   return [toEntry(path), ...filtered].slice(0, MAX_RECENT);
 }
 
+function readEntries(value: unknown): RecentEntry[] {
+  if (!Array.isArray(value)) return [];
+  const entries: RecentEntry[] = [];
+  const paths = new Set<string>();
+  for (const item of value.slice(0, MAX_RECENT)) {
+    if (typeof item !== "object" || item === null) continue;
+    const { path, title } = item as Partial<RecentEntry>;
+    if (
+      typeof path !== "string" ||
+      !path.trim() ||
+      path.includes("\0") ||
+      paths.has(path) ||
+      typeof title !== "string" ||
+      !title.trim()
+    )
+      continue;
+    entries.push({ path, title });
+    paths.add(path);
+  }
+  return entries;
+}
+
 function createRecentStore() {
   let files = $state<RecentEntry[]>([]);
   let folders = $state<RecentEntry[]>([]);
@@ -49,10 +71,10 @@ function createRecentStore() {
     removeArchive(path: string) {
       archives = archives.filter((entry) => entry.path !== path);
     },
-    setAll(data: { files: RecentEntry[]; folders: RecentEntry[]; archives?: RecentEntry[] }) {
-      files = data.files;
-      folders = data.folders;
-      archives = data.archives ?? [];
+    setAll(data: { files?: unknown; folders?: unknown; archives?: unknown } | null) {
+      files = readEntries(data?.files);
+      folders = readEntries(data?.folders);
+      archives = readEntries(data?.archives);
     },
   };
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { buildSearchResults } from "./search-results";
-import { MAX_SEARCH_MATCHES } from "./search-highlight";
+import { renderMarkdown } from "./engine";
+import { buildSearchResults, mergeSearchResults, searchPage } from "./search-results";
+import { applyHighlights, MAX_SEARCH_MATCHES } from "./search-highlight";
 
 describe("buildSearchResults", () => {
   it("Markdownソースから行番号と前後文を生成する", async () => {
@@ -19,5 +20,182 @@ describe("buildSearchResults", () => {
     const result = await buildSearchResults(raw, "match", false);
     expect(result.items).toHaveLength(MAX_SEARCH_MATCHES);
     expect(result.truncated).toBe(true);
+  });
+});
+
+describe("mergeSearchResults", () => {
+  it("同じ行の装飾・通常の一致を重複なく表示し、原文だけの結果も残す", async () => {
+    const raw =
+      "<!-- mixed words -->\n\nA Mixed **words** B mixed words C Mixed _words_\n\nMixed **words**";
+    const el = document.createElement("div");
+    el.innerHTML =
+      '<p data-source-line="3">A Mixed <strong>words</strong> B mixed words C Mixed <i>words</i></p><p data-source-line="5">Mixed <b>words</b></p>';
+    const query = "mixed words";
+    const source = await buildSearchResults(raw, query, false);
+    const { hits } = await applyHighlights(el, query, false);
+    const rows = mergeSearchResults(source, hits).items;
+    expect(rows.map((r) => [r.line, r.match, r.markIndex])).toEqual([
+      [1, "mixed words", undefined],
+      [3, "Mixed words", 0],
+      [3, "mixed words", 1],
+      [3, "Mixed words", 2],
+      [5, "Mixed words", 3],
+    ]);
+    expect(rows[2].before).toBe("A Mixed words B ");
+  });
+  it("通常の一致では前後の Markdown 記法を一覧に残す", async () => {
+    const source = await buildSearchResults("**ABC** [ABC](next.md)", "ABC", false);
+    const root = document.createElement("div");
+    root.innerHTML = '<p data-source-line="1"><b>ABC</b> <a href="next.md">ABC</a></p>';
+    const { hits } = await applyHighlights(root, "ABC", false);
+    const items = mergeSearchResults(source, hits).items;
+    expect(items.map((item) => item.before)).toEqual(["**", "**ABC** ["]);
+    expect(items.map((item) => item.markIndex)).toEqual([0, 1]);
+  });
+  it("同じ行で装飾をまたぐ本文とリンク先だけの一致を取り違えない", async () => {
+    const source = await buildSearchResults("A**BC** [説明](XYZ)", "ABC|XYZ", true);
+    const root = document.createElement("div");
+    root.innerHTML = '<p data-source-line="1">A<b>BC</b> <a href="XYZ">説明</a></p>';
+    const { hits } = await applyHighlights(root, "ABC|XYZ", true);
+    const result = mergeSearchResults(source, hits);
+    expect(result.items.map((i) => [i.match, i.markIndex])).toEqual([
+      ["ABC", 0],
+      ["XYZ", undefined],
+    ]);
+  });
+  it("装飾にまたがる正規表現に改行位置と前後文を付ける", async () => {
+    const el = document.createElement("div");
+    el.innerHTML = '<p data-source-line="1">最初の行\n本文で <strong>AB</strong>123 を探す</p>';
+    const { hits } = await applyHighlights(el, "AB\\d+", true);
+    expect(mergeSearchResults({ items: [], error: null, truncated: false }, hits).items).toEqual([
+      {
+        line: 2,
+        match: "AB123",
+        before: "最初の行\n本文で ",
+        after: " を探す",
+        markIndex: 0,
+        crossesMarkup: true,
+      },
+    ]);
+  });
+});
+
+describe("searchPage", () => {
+  async function renderedSearch(raw: string, query: string) {
+    const { html } = await renderMarkdown(raw, {
+      renderers: {},
+      codeTheme: "dark-plus",
+      showLineNumbers: false,
+    });
+    const root = document.createElement("div");
+    root.innerHTML = html;
+    return searchPage(root, raw, query, false, false, new AbortController().signal);
+  }
+  it("強制改行と直後の改行を重複して数えない", async () => {
+    const result = await renderedSearch("one  \ntwo  \nthree", "two");
+    expect(result.lines).toEqual([2]);
+    expect(result.results.items.map((item) => item.line)).toEqual([2]);
+    expect((await renderedSearch("one  \ntwo  \nthree", "three")).lines).toEqual([3]);
+  });
+  it("装飾をまたぐ語と同じ行のリンク先にある同じ語を区別する", async () => {
+    const result = await renderedSearch("A**BC** [説明](ABC)", "ABC");
+    expect(result.results.items.map((row) => [row.before, row.markIndex])).toEqual([
+      ["", 0],
+      ["A**BC** [説明](", undefined],
+    ]);
+    expect(result.marks).toHaveLength(1);
+  });
+  it.each([
+    "A**BC** [説明](ABC) \\(ABC\\)",
+    "A**BC** [説明](ABC) **(ABC)**",
+    "A**BC** [説明](ABC) ABC",
+    "A**BC** ABC [説明](ABC)",
+    "ABC [説明](ABC) ABC",
+  ])("同じ単語が装飾・リンク先・本文に現れてもリンク先の前後文を残す %s", async (raw) => {
+    const result = await renderedSearch(raw, "ABC");
+    expect(result.marks).toHaveLength(2);
+    expect(result.results.items.map((hit) => hit.markIndex)).toEqual([0, 1, undefined]);
+    expect(result.results.items[2].before).toMatch(/\[説明\]\($/);
+  });
+  it("強調の断片上限に達しても先行する原文だけの一致を残す", async () => {
+    const raw = "---\ntitle: ABC\n---\n\n" + "A**B**C*D*E\n\n".repeat(410);
+    const { html } = await renderMarkdown(raw, {
+      renderers: {},
+      codeTheme: "dark-plus",
+      showLineNumbers: false,
+    });
+    const root = document.createElement("div");
+    root.innerHTML = html;
+    const result = await searchPage(
+      root,
+      raw,
+      "ABCDE|ABC",
+      true,
+      false,
+      new AbortController().signal
+    );
+    expect(result.fragmentLimited).toBe(true);
+    expect(result.marks).toHaveLength(409);
+    expect(result.results.items).toHaveLength(410);
+    expect(result.results.items[0]).toEqual({
+      line: 2,
+      match: "ABC",
+      before: "title: ",
+      after: "",
+    });
+  });
+  it.each(["", "javascript"])(
+    "本文に表示専用の一致があってもコードフェンスの行番号を維持する %s",
+    async (language) => {
+      const result = await renderedSearch("A**BC**\n\n~~~" + language + "\nABC\nABC\n~~~", "ABC");
+      expect(result.lines).toEqual([1, 4, 5]);
+      expect(result.results.items.map((row) => [row.line, row.markIndex])).toEqual([
+        [1, 0],
+        [4, 1],
+        [5, 2],
+      ]);
+    }
+  );
+  it("Shiki による色分けは原文の同じ語と重ねて数えない", async () => {
+    const result = await renderedSearch("~~~javascript\nconst value = 42;\n~~~", "const value");
+    expect(result.results.items).toHaveLength(1);
+    expect(result.results.items[0]).toMatchObject({ line: 2, markIndex: 0 });
+  });
+  it("ソースは行ごとに正規表現を評価し、CRLFと見出しアンカーを挟んでも位置がずれない", async () => {
+    const raw = "# Source\r\nABC\r\n## Next\r\nABC";
+    const root = document.createElement("code");
+    const anchor = document.createElement("span");
+    anchor.id = "next";
+    root.append("# Source\r\nABC\r\n", anchor, "## Next\r\nABC");
+    const result = await searchPage(root, raw, "^ABC$", true, true, new AbortController().signal);
+    expect(result.lines).toEqual([2, 4]);
+    expect(result.results.items.map((item) => item.markIndex)).toEqual([0, 1]);
+    expect(result.marks.map((mark) => mark.textContent)).toEqual(["ABC", "ABC"]);
+    expect(root.textContent).toBe(raw);
+    expect(root.querySelector("#next")).toBe(anchor);
+  });
+  it("フロントマターの後にある装飾の行番号と検索一覧を対応付ける", async () => {
+    const raw = "---\ntitle: Sample\n---\n\n湖の**朝**です";
+    const root = document.createElement("div");
+    root.innerHTML = '<p data-source-line="2">湖の<strong>朝</strong>です</p>';
+    const result = await searchPage(
+      root,
+      raw,
+      "の朝です",
+      false,
+      false,
+      new AbortController().signal
+    );
+    expect(result.lines).toEqual([5]);
+    expect(result.results.items[0]).toMatchObject({ match: "の朝です", line: 5, markIndex: 0 });
+  });
+  it("入力を取り消したときに前のソースへハイライトを書き込まない", async () => {
+    const root = document.createElement("code");
+    root.textContent = "read me";
+    const controller = new AbortController();
+    const result = searchPage(root, "read me", "me", false, true, controller.signal);
+    controller.abort();
+    expect((await result).marks).toEqual([]);
+    expect(root.innerHTML).toBe("read me");
   });
 });

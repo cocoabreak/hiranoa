@@ -78,7 +78,7 @@ export function createTabStore(paneId?: string) {
     closingIds.add(id);
     const index = tabs.findIndex((candidate) => candidate.id === id);
     try {
-      rememberClosed(tab, index);
+      if (!tab.sample) rememberClosed(tab, index);
       if (!closeTab(id)) return;
       if (!allTabs().some((candidate) => candidate.path === tab.path))
         contentStore.delete(tab.path);

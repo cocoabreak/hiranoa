@@ -103,22 +103,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $version = (Get-Content app/package.json | ConvertFrom-Json).version
-          $binary = 'app/src-tauri/target/release/hiranoa.exe'
-          if (-not (Test-Path -LiteralPath $binary)) {
-            throw "Portable binary not found: $binary"
-          }
-
-          $portableName = "Hiranoa_${version}_x64-portable"
-          $portableDir = Join-Path '${{ runner.temp }}' $portableName
-          $archivePath = Join-Path '${{ runner.temp }}' "$portableName.zip"
-          New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
-          Copy-Item -LiteralPath $binary -Destination (Join-Path $portableDir 'Hiranoa.exe')
-          Copy-Item -LiteralPath LICENSE, README.md, README.ja.md -Destination $portableDir
-          $portableDocs = New-Item -ItemType Directory -Path (Join-Path $portableDir 'docs')
-          Copy-Item -LiteralPath 'docs/manual' -Destination $portableDocs.FullName -Recurse
-          Compress-Archive -Path (Join-Path $portableDir '*') -DestinationPath $archivePath
-          & ./app/perf/check-windows-size.ps1 -ReleaseDir (Split-Path $binary) -Version $version -PortableZip $archivePath
+          $package = & ./app/scripts/package-windows-portable.ps1 -OutputDirectory $env:RUNNER_TEMP
+          $version = $package.Version
+          $archivePath = $package.Path
 
           $releaseJson = gh release view "v$version" --json isDraft
           if ($LASTEXITCODE -ne 0) {

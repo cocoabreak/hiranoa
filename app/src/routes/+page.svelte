@@ -3,17 +3,17 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
+  import ActivityBar from "$lib/components/ActivityBar.svelte";
+  import { panels } from "$lib/actions/panels.svelte";
+  import { focusTrap } from "$lib/actions/focus-trap";
   import Sidebar from "$lib/components/Sidebar.svelte";
   import TocPanel from "$lib/components/TocPanel.svelte";
   import Titlebar from "$lib/components/Titlebar.svelte";
   import WorkspaceView from "$lib/components/WorkspaceView.svelte";
   import { workspaceStore } from "$lib/stores/workspace.svelte";
   import StatusBar from "$lib/components/StatusBar.svelte";
-  import SettingsPanel from "$lib/components/SettingsPanel.svelte";
   import Lightbox from "$lib/components/Lightbox.svelte";
   import SessionRestoreToast from "$lib/components/SessionRestoreToast.svelte";
-  import AboutDialog from "$lib/components/AboutDialog.svelte";
-  import WorkspaceLayoutsDialog from "$lib/components/WorkspaceLayoutsDialog.svelte";
   import UpdateNotification from "$lib/components/UpdateNotification.svelte";
   import QuickOpen from "$lib/components/QuickOpen.svelte";
   import CommandPalette from "$lib/components/CommandPalette.svelte";
@@ -86,18 +86,29 @@
   let cliProcessingReady = false;
   let cliWakePending = false;
   let cliDrainChain = Promise.resolve();
-  let compactToc = $state(false);
+  let startupComplete = $state(false);
   let mediaCompactToc = $state(false);
   let contentWidth = $state(0);
-  $effect(() => {
-    compactToc =
-      mediaCompactToc ||
-      (workspaceStore.paneIds.length === 2 &&
-        contentWidth > 0 &&
+  // 目次を開いた場合の本文幅で判断する。表示・非表示の切り替え自体では配置を変えない。
+  const compactToc = $derived(
+    mediaCompactToc ||
+      (contentWidth > 0 &&
         contentWidth -
-          (settingsStore.settings.sidebarVisible ? settingsStore.settings.sidebarWidth : 0) -
-          (settingsStore.settings.tocVisible ? settingsStore.settings.tocWidth : 0) <
-          850);
+          (panels.visible && !panels.compact ? settingsStore.settings.sidebarWidth : 0) -
+          settingsStore.settings.tocWidth <
+          (workspaceStore.paneIds.length === 2 ? 850 : 340))
+  );
+  $effect(() => {
+    panels.layout(
+      contentWidth > 0 && contentWidth < Math.max(640, settingsStore.settings.sidebarWidth + 380),
+      compactToc
+    );
+  });
+  $effect(() => {
+    // 選択した文書をすぐ読めるように、一時表示中の一覧を閉じる。
+    void tabStore.activeTabId;
+    panels.dismissTemporary();
+    if (!tabStore.activeTabId) panels.closeTocDrawer();
   });
   let tocMediaQuery: MediaQueryList | undefined;
 
@@ -341,6 +352,7 @@
     // 初回引数と、listener登録前/初期化中に保留されたCLI引数をまとめて処理する。
     cliProcessingReady = true;
     await scheduleCliDrain();
+    startupComplete = true;
 
     if (!tabStore.allTabs.length && !explorerStore.rootPath) preloadHighlighterWhenIdle();
 
@@ -463,7 +475,7 @@
     for (const id of workspaceStore.paneIds) {
       const tabs = tabStore.forPane(id);
       const active = tabs.tabs.find((t) => t.id === tabs.activeTabId);
-      if (active) untrack(() => historyStore.forPane(id).record(active.path));
+      if (active && !active.sample) untrack(() => historyStore.forPane(id).record(active.path));
     }
   });
 
@@ -503,7 +515,7 @@
 
   $effect(() => {
     function handleKeydown(e: KeyboardEvent) {
-      if (uiStore.layoutsOpen || uiStore.gitHistory) {
+      if (uiStore.layoutsOpen || uiStore.gitHistory || sessionRestorePromptStore.restoring) {
         if (uiStore.gitHistory && keymap[comboFromEvent(e) ?? ""]) e.preventDefault();
         if (e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r"))
           e.preventDefault();
@@ -650,29 +662,59 @@
 
 <div class="print-expand flex h-screen flex-col overflow-hidden bg-background text-foreground">
   <Titlebar />
-  <div bind:clientWidth={contentWidth} class="print-expand relative flex min-h-0 flex-1">
-    {#if settingsStore.settings.sidebarVisible}
-      <Sidebar />
-    {/if}
-
-    <WorkspaceView />
-
-    <TocPanel compact={compactToc} />
+  <div class="print-expand flex min-h-0 flex-1" inert={sessionRestorePromptStore.restoring}>
+    <ActivityBar />
+    <div bind:clientWidth={contentWidth} class="print-expand relative flex min-w-0 flex-1">
+      {#if panels.visible}
+        {#if panels.compact}
+          {#key uiStore.sidebarActiveTab}
+            <div
+              class="absolute inset-0 z-40 bg-black/30 print:hidden"
+              role="presentation"
+              onclick={(event) => {
+                if (event.target === event.currentTarget) panels.dismissTemporary();
+              }}
+            >
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label={i18n.m.commands.toggleSidebar}
+                class="flex h-full w-fit max-w-[90%] shadow-xl"
+                tabindex="-1"
+                use:focusTrap={{ onEscape: panels.dismissTemporary }}
+              >
+                <Sidebar />
+              </div>
+            </div>
+          {/key}
+        {:else}
+          <Sidebar />
+        {/if}
+      {/if}
+      <WorkspaceView ready={startupComplete} />
+      {#if tabStore.activeTabId}<TocPanel compact={compactToc} />{/if}
+    </div>
   </div>
 
   <StatusBar />
 </div>
 
 {#if uiStore.settingsPanelOpen}
-  <SettingsPanel onclose={() => uiStore.closeSettings()} />
+  {#await import("$lib/components/SettingsPanel.svelte") then dialog}
+    <dialog.default onclose={() => uiStore.closeSettings()} />
+  {/await}
 {/if}
 
 {#if uiStore.aboutDialogOpen}
-  <AboutDialog onclose={() => uiStore.closeAbout()} />
+  {#await import("$lib/components/AboutDialog.svelte") then dialog}
+    <dialog.default onclose={() => uiStore.closeAbout()} />
+  {/await}
 {/if}
 
 {#if uiStore.layoutsOpen}
-  <WorkspaceLayoutsDialog onclose={() => uiStore.closeLayouts()} />
+  {#await import("$lib/components/WorkspaceLayoutsDialog.svelte") then dialog}
+    <dialog.default onclose={() => uiStore.closeLayouts()} />
+  {/await}
 {/if}
 
 {#if uiStore.gitHistory}

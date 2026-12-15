@@ -10,6 +10,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { tabStore } from "$lib/stores/tab.svelte";
 import { contentStore } from "$lib/stores/content.svelte";
+import { uiStore } from "$lib/stores/ui.svelte";
 import { recentStore } from "$lib/stores/recent.svelte";
 import { settingsStore } from "$lib/stores/settings.svelte";
 import { saveRecent } from "$lib/recent-store";
@@ -186,11 +187,13 @@ export async function openSourceMarkdown(
       recentStore.addFile(displayPath);
       void saveRecent();
     }
-    return (
+    const opened =
       target.valid() &&
       workspaceStore.hasPane(paneId) &&
-      tabs.tabs.some((tab) => tab.id === tabs.activeTabId && tab.path === tabKey)
-    );
+      tabs.tabs.some((tab) => tab.id === tabs.activeTabId && tab.path === tabKey);
+    // 同じ文書の全文検索結果を選んでもタブ ID は変わらない。
+    if (opened) uiStore.temporarySidebar = false;
+    return opened;
   } finally {
     release?.();
     if (watch) await releaseUnusedWatch(watch, tabsInUse);

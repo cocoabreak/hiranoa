@@ -1,27 +1,50 @@
+@media screen {
+  .document-content.markdown-body {
+    padding-block: clamp(22px, 5.5cqw, 38px) max(15vh, 80px);
+    padding-inline: max(clamp(18px, 7cqw, 55px), (100% - 790px) / 2);
+  }
+}
+
+.markdown-body {
+  font-family: "Segoe UI", "Yu Gothic", Meiryo, sans-serif;
+  line-height: 1.9;
+  line-break: strict;
+}
+
+.document-content.markdown-body {
+  overflow-wrap: break-word;
+}
+
+.markdown-body > :first-child {
+  margin-top: 0;
+}
+
 .markdown-body h1,
 .markdown-body h2,
 .markdown-body h3,
 .markdown-body h4,
 .markdown-body h5,
 .markdown-body h6 {
-  font-weight: 600;
-  line-height: 1.25;
-  margin-top: 1.5rem;
-  margin-bottom: 0.75rem;
+  font-weight: 680;
+  line-height: 1.45;
+  letter-spacing: -0.018em;
+  color: hsl(var(--heading));
+  margin: 1.65em 0 0.64em;
+  scroll-margin-top: 24px;
 }
 
 .markdown-body h1 {
-  font-size: 2em;
-  border-bottom: 1px solid hsl(var(--border));
-  padding-bottom: 0.3em;
+  font-size: 1.98em;
+  letter-spacing: -0.035em;
+  margin-bottom: 0.8em;
 }
 .markdown-body h2 {
-  font-size: 1.5em;
+  font-size: 1.43em;
   border-bottom: 1px solid hsl(var(--border));
   padding-bottom: 0.3em;
 }
 .markdown-body h3 {
-  font-size: 1.25em;
+  font-size: 1.2em;
 }
 .markdown-body h4 {
   font-size: 1em;
@@ -37,12 +60,14 @@
 }
 
 .markdown-body a {
-  color: hsl(221, 83%, 53%);
+  color: hsl(var(--primary));
   text-decoration: underline;
+  text-underline-offset: 0.19em;
+  text-decoration-color: hsl(var(--primary) / 0.55);
   cursor: pointer;
 }
 .markdown-body a:hover {
-  opacity: 0.8;
+  text-decoration-color: currentColor;
 }
 
 .markdown-body ul,
@@ -64,14 +89,17 @@
 }
 .markdown-body li {
   margin-bottom: 0.25rem;
-  line-height: 1.75;
 }
 
 .markdown-body blockquote {
-  border-left: 4px solid hsl(var(--border));
-  padding-left: 1rem;
-  margin: 1rem 0;
+  border-left: 3px solid hsl(var(--primary));
+  padding: 0.45em 1.1em;
+  margin: 1.3em 0;
   color: hsl(var(--muted-foreground));
+}
+
+.markdown-body blockquote > :last-child {
+  margin-bottom: 0;
 }
 
 .markdown-body code:not(pre code) {
@@ -234,11 +262,14 @@
   opacity: 1;
 }
 
-.markdown-body mark.search-match {
-  background-color: hsl(48, 96%, 68%);
-  color: inherit;
+.markdown-body mark.search-match,
+.markdown-body span.search-match-part {
+  background-color: #ffe29a;
+  color: #302611;
   border-radius: 2px;
 }
-.markdown-body mark.search-match-current {
-  background-color: hsl(24, 94%, 58%);
+.markdown-body mark.search-match-current,
+.markdown-body span.search-match-current {
+  background-color: #ffab59;
+  color: #341800;
 }

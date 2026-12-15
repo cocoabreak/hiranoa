@@ -16,15 +16,11 @@ const recentSaveQueue = new LatestSaveQueue<RecentSnapshot>(
 /** 最近開いたファイル・フォルダーの一覧をディスクから読み込んでストアに反映する */
 export async function loadRecent(): Promise<void> {
   try {
-    const saved = await invoke<{
-      files?: RecentEntry[];
-      folders?: RecentEntry[];
-      archives?: RecentEntry[];
-    }>("load_app_state", { kind: "recent" });
-    const files = saved.files ?? [];
-    const folders = saved.folders ?? [];
-    const archives = saved.archives ?? [];
-    recentStore.setAll({ files, folders, archives });
+    const saved = await invoke<Partial<Record<keyof RecentSnapshot, unknown>> | null>(
+      "load_app_state",
+      { kind: "recent" }
+    );
+    recentStore.setAll(saved);
   } catch (e) {
     console.warn("最近開いた一覧の読み込みに失敗しました:", e);
   }

@@ -15,7 +15,7 @@ import { tabStore } from "$lib/stores/tab.svelte";
 import { settingsStore } from "$lib/stores/settings.svelte";
 import { uiStore } from "$lib/stores/ui.svelte";
 import { searchStore } from "$lib/stores/search.svelte";
-import { globalSearchStore } from "$lib/stores/global-search.svelte";
+import { panels } from "$lib/actions/panels.svelte";
 import { saveSettings } from "$lib/settings-store";
 import { closeFolder } from "$lib/actions/explorer-actions";
 import { toggleActiveSourceView } from "$lib/actions/view-actions";
@@ -193,12 +193,12 @@ registerCommand({
 registerCommand({
   id: "panel.toggleSidebar",
   label: () => i18n.m.commands.toggleSidebar,
-  run: () => settingsStore.toggleSidebar(),
+  run: () => panels.toggleSidebar(),
 });
 registerCommand({
   id: "panel.toggleToc",
   label: () => i18n.m.commands.toggleToc,
-  run: () => settingsStore.toggleToc(),
+  run: () => panels.toggleToc(),
 });
 registerCommand({
   id: "view.toggleSource",
@@ -227,16 +227,7 @@ registerCommand({
 registerCommand({
   id: "globalSearch.open",
   label: () => i18n.m.commands.searchInExplorer,
-  run: () => {
-    // サイドバーが非表示なら表示する
-    if (!settingsStore.settings.sidebarVisible) {
-      settingsStore.setSidebarVisible(true);
-    }
-    // 検索タブに切り替える
-    uiStore.setSidebarActiveTab("search");
-    // 検索入力欄にフォーカスを当てる
-    globalSearchStore.openSearch();
-  },
+  run: () => panels.show("search"),
 });
 
 registerCommand({

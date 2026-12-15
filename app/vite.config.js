@@ -92,8 +92,8 @@ const config = async () => ({
         }
       : undefined,
     watch: {
-      // 3. tell Vite to ignore watching `src-tauri`
-      ignored: ["**/src-tauri/**"],
+      // ビルドや実機テストで生成する Rust の中間ファイルと WebView2 のプロファイルは監視しない。
+      ignored: ["**/src-tauri/**", "**/perf/artifacts/**", "**/e2e/artifacts/**"],
     },
   },
 

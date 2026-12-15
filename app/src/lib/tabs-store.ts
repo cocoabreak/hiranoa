@@ -230,8 +230,10 @@ export function captureSessionSnapshot(): PersistedSession {
     workspace: {
       panes: workspaceStore.paneIds.map((id) => {
         const tabs = tabStore.forPane(id);
+        const saved = tabs.tabs.filter((tab) => !tab.sample);
+        const activeIndex = saved.findIndex((tab) => tab.id === tabs.activeTabId);
         return {
-          tabs: tabs.tabs.map((t) => ({
+          tabs: saved.map((t) => ({
             path: t.displayPath ?? t.path,
             pinned: !!t.pinned,
             source: t.source ? { kind: t.source.kind, nativePath: t.source.nativePath } : undefined,
@@ -239,8 +241,11 @@ export function captureSessionSnapshot(): PersistedSession {
             scrollPositions: sessionUiStateStore.snapshot(t.id),
             viewMode: t.viewMode ?? "rendered",
           })),
-          activeIndex: tabs.tabs.findIndex((t) => t.id === tabs.activeTabId),
-          search: searchStore.forPane(id).sessionState,
+          activeIndex: activeIndex < 0 ? null : activeIndex,
+          search:
+            activeIndex < 0 && tabs.tabs.some((tab) => tab.sample)
+              ? undefined
+              : searchStore.forPane(id).sessionState,
         };
       }),
       activePaneIndex: workspaceStore.paneIds.indexOf(workspaceStore.activePaneId),

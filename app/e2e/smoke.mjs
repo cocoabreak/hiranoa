@@ -10,6 +10,7 @@ import {
   terminateProcessTree,
 } from "../scripts/webview2-driver.mjs";
 import { createFixtures } from "./fixtures.mjs";
+import { verifyReadingHome, verifyDecoratedSearch, verifyNarrowSearch } from "./reading-shell.mjs";
 import { verifyAnnotationMigration } from "./annotation-migration.mjs";
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -58,8 +59,17 @@ try {
   diagnostics = await driver.observeDiagnostics();
   await driver.waitFor("window.__e2e?.getState().hydrated", { timeoutMs: 30_000 });
 
+  await test("ホームから機能を切り替え、内蔵サンプルを履歴に残さずに閉じる", () =>
+    verifyReadingHome(driver));
+
   await test("旧形式の注釈を保持し、最後の削除と候補検索の失敗を個別に表示する", () =>
     verifyAnnotationMigration(driver, workDir));
+
+  await test("装飾をまたぐ長文の検索・結果選択・リンク保持", () =>
+    verifyDecoratedSearch(driver, workDir));
+
+  await test("狭幅の全文検索で同一タブを選択すると本文の検索に戻る", () =>
+    verifyNarrowSearch(driver, fixtures.archive));
 
   await test("Markdownを開いて表示できる", async () => {
     await open("openMarkdownFile", fixtures.basic);

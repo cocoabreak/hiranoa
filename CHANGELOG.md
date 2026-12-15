@@ -2,6 +2,20 @@
 
 All notable changes to Hiranoa (formerly FeatherMD) are documented in this file.
 
+## [0.5.0] - 2026-12-15
+
+### Added
+
+- Open a built-in sample from the new home screen. The sample stays out of recent files and restored sessions.
+- Switch between Explorer, full-text search, links, and recent items from the left icon bar. Open workspace layouts, commands, themes, and settings from the same bar.
+
+### Changed
+
+- Find in page now treats a phrase split by bold, italic, code, or link formatting as a single match. Each result highlights the full phrase and navigates to its position.
+- Long documents made up of text, headings, lists, links, and tables can render faster. Documents with raw HTML, images, diagrams, or other unsupported elements still use the standard renderer. The 5 MiB safe-mode threshold is unchanged.
+- Load syntax highlighting grammars and math support according to document content. History comparisons use the same math detection.
+- Updated the application icon, light and dark themes, tabs, panels, and the English and Japanese user guides.
+
 ## [0.4.0] - 2026-12-08
 
 ### Changed

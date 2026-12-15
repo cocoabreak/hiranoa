@@ -11,6 +11,7 @@ const MAX_PERSISTED_QUERY_LENGTH = 10_000;
 
 function createSearchStore() {
   let open = $state(false);
+  let focusTick = $state(0);
   let query = $state("");
   let useRegex = $state(false);
   let scrollOnChange = $state(true);
@@ -20,6 +21,7 @@ function createSearchStore() {
   let truncated = $state(false);
   let results = $state<SearchResultItem[]>([]);
   let resultsTruncated = $state(false);
+  let fragmentLimited = $state(false);
   let selectedResultIndex = $state(-1);
   let resultSelectionVersion = $state(0);
   let selectedResultLine = $state<number | null>(null);
@@ -58,6 +60,9 @@ function createSearchStore() {
     get results() {
       return results;
     },
+    get fragmentLimited() {
+      return fragmentLimited;
+    },
     get resultsTruncated() {
       return resultsTruncated;
     },
@@ -79,7 +84,11 @@ function createSearchStore() {
     get sessionState(): PersistedSearchState {
       return { open, query, useRegex };
     },
+    get focusTick() {
+      return focusTick;
+    },
     openSearch() {
+      focusTick++;
       scrollOnChange = true;
       open = true;
     },
@@ -93,6 +102,7 @@ function createSearchStore() {
       truncated = false;
       results = [];
       resultsTruncated = false;
+      fragmentLimited = false;
       selectedResultIndex = -1;
       selectedResultLine = null;
       targetLine = null;
@@ -140,6 +150,7 @@ function createSearchStore() {
       truncated = false;
       results = [];
       resultsTruncated = false;
+      fragmentLimited = false;
       selectedResultIndex = -1;
       selectedResultLine = null;
       targetLine = null;
@@ -150,7 +161,8 @@ function createSearchStore() {
       truncated = wasTruncated;
       currentIndex = count > 0 ? 0 : -1;
     },
-    setResults(items: SearchResultItem[], wasTruncated: boolean) {
+    setResults(items: SearchResultItem[], wasTruncated: boolean, limitedByFragments = false) {
+      fragmentLimited = limitedByFragments;
       results = items;
       resultsTruncated = wasTruncated;
       selectedResultIndex = -1;

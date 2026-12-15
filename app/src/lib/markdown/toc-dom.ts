@@ -9,6 +9,8 @@ import {
 } from "$lib/markdown/heading-anchor";
 
 function headingAnchorText(element: Element): string {
+  if (!element.querySelector(".footnote-ref, .katex, code"))
+    return element.textContent?.trim() ?? "";
   const clone = element.cloneNode(true) as Element;
   for (const footnote of clone.querySelectorAll(".footnote-ref")) {
     footnote.remove();

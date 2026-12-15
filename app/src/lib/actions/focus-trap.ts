@@ -60,7 +60,12 @@ export function focusTrap(node: HTMLElement, initial: FocusTrapOptions) {
     },
     destroy() {
       node.removeEventListener("keydown", handleKeydown);
-      if (previousFocus?.isConnected) previousFocus.focus();
+      // A different trigger can take focus while replacing one drawer with another.
+      if (
+        previousFocus?.isConnected &&
+        (node.contains(document.activeElement) || document.activeElement === document.body)
+      )
+        previousFocus.focus();
     },
   };
 }

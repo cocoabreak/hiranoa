@@ -146,19 +146,19 @@
     justify-content: center;
     align-items: flex-start;
     padding-top: min(14vh, 7rem);
-    background: hsl(0 0% 0% / 0.22);
+    background: hsl(166 40% 5% / 0.32);
   }
   .picker-dialog {
     width: min(42rem, calc(100vw - 2rem));
     overflow: hidden;
     border: 1px solid hsl(var(--border));
-    border-radius: 0.5rem;
+    border-radius: 14px;
     background: hsl(var(--popover));
     color: hsl(var(--popover-foreground));
-    box-shadow: 0 1rem 3rem hsl(0 0% 0% / 0.28);
+    box-shadow: var(--dialog-shadow);
   }
   header {
-    padding: 0.625rem 0.75rem 0.25rem;
+    padding: 1rem 1.125rem 0.375rem;
     color: hsl(var(--muted-foreground));
     font-size: 0.75rem;
     font-weight: 600;
@@ -167,7 +167,7 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    margin: 0.375rem 0.5rem 0.5rem;
+    margin: 0.375rem 0.875rem 0.875rem;
     border: 1px solid hsl(var(--ring));
     border-radius: 0.375rem;
     padding: 0 0.625rem;
@@ -190,7 +190,7 @@
     max-height: min(24rem, 55vh);
     overflow-y: auto;
     border-top: 1px solid hsl(var(--border));
-    padding: 0.375rem;
+    padding: 0.625rem;
   }
   .picker-result {
     display: flex;
@@ -198,7 +198,7 @@
     align-items: center;
     gap: 0.75rem;
     border-radius: 0.3rem;
-    padding: 0.45rem 0.55rem;
+    padding: 0.625rem;
     text-align: left;
   }
   .picker-result:hover,

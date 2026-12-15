@@ -1,3 +1,4 @@
+import { panels } from "./panels.svelte";
 import { captureOpenTarget } from "./workspace-actions";
 import { workspaceStore } from "$lib/stores/workspace.svelte";
 import { withRegisteredArchive, releaseArchive, ensureWatch } from "$lib/document-resources";
@@ -45,9 +46,7 @@ export async function openFolder(path: string): Promise<boolean> {
   await releaseArchive(previousSource, () => tabStore.allTabs);
   // 表示中レベル（この時点ではルートのみ）のファイル増減監視を張り直す
   await syncDirWatches();
-  if (!settingsStore.settings.sidebarVisible) {
-    settingsStore.toggleSidebar();
-  }
+  if (!sessionRestorePromptStore.restoring) panels.show("explorer");
   recentStore.addFolder(path);
   void saveRecent();
   return true;
@@ -78,7 +77,7 @@ export async function openArchive(path: string): Promise<boolean> {
   );
   if (!opened) return false;
   await syncDirWatches();
-  if (!settingsStore.settings.sidebarVisible) settingsStore.toggleSidebar();
+  if (!sessionRestorePromptStore.restoring) panels.show("explorer");
   sessionRestorePromptStore.hide();
   recentStore.addArchive(path);
   void saveRecent();

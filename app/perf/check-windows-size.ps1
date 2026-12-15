@@ -1,7 +1,8 @@
 param(
   [Parameter(Mandatory)][string]$ReleaseDir,
   [Parameter(Mandatory)][string]$Version,
-  [Parameter(Mandatory)][string]$PortableZip
+  [Parameter(Mandatory)][string]$PortableZip,
+  [switch]$PortableOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -13,6 +14,7 @@ $paths = [ordered]@{
   portableZip = $PortableZip
 }
 foreach ($kind in $paths.Keys) {
+  if ($PortableOnly -and $kind -in 'msi', 'nsis') { continue }
   $file = Get-Item -LiteralPath $paths[$kind]
   $limit = $budget.limits.$kind
   Write-Output "$($file.Name)  $($file.Length) B / $limit B"

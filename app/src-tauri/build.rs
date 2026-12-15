@@ -1,4 +1,7 @@
 fn main() {
+    // ICOだけを差し替えたときもWindowsの埋め込みリソースを再生成する。
+    println!("cargo:rerun-if-changed=icons/icon.ico");
+
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
             "open_git_history",

@@ -25,12 +25,11 @@ self.onmessage = (event: MessageEvent<RegexSearchRequest>) => {
           regex.lastIndex++;
           continue;
         }
-        if (total >= maxMatches) {
+        found.push({ index: match.index, length: match[0].length });
+        if (++total >= maxMatches) {
           response.truncated = true;
           break;
         }
-        found.push({ index: match.index, length: match[0].length });
-        total++;
       }
       response.matches.push(found);
       if (response.truncated) break;
