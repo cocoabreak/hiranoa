@@ -34,7 +34,7 @@
   }
 </script>
 
-<div class="flex-1 overflow-y-auto py-1">
+<div class="flex-1 overflow-y-auto px-2 py-2.5">
   {#if frontmatterStore.data && Object.keys(frontmatterStore.data).length > 0}
     <details class="border-b px-3 py-2">
       <summary class="cursor-pointer text-xs font-semibold text-muted-foreground">
@@ -49,11 +49,14 @@
   {:else}
     {#each tocStore.headings as heading (heading.id)}
       <button
-        class="block w-full truncate py-0.5 text-left text-xs transition-colors hover:text-foreground"
+        class="outline-entry relative block w-full truncate rounded-md py-1.5 text-left text-[13px] hover:bg-muted hover:text-heading"
+        title={heading.text}
+        aria-current={heading.id === tocStore.activeId ? "location" : undefined}
+        class:bg-accent={heading.id === tocStore.activeId}
         class:text-foreground={heading.id === tocStore.activeId}
         class:font-medium={heading.id === tocStore.activeId}
         class:text-muted-foreground={heading.id !== tocStore.activeId}
-        style="padding-left: {(heading.level - 1) * 10 + 8}px; padding-right: 8px"
+        style="padding-left: {(heading.level - 1) * 14 + 14}px; padding-right: 8px"
         onclick={() => scrollTo(heading.id)}
         oncontextmenu={(event) => showReferenceMenu(event, heading)}
       >
@@ -65,3 +68,14 @@
     {/if}
   {/if}
 </div>
+
+<style>
+  .outline-entry[aria-current]::before {
+    content: "";
+    position: absolute;
+    inset: 24% auto 24% 4px;
+    width: 2px;
+    background: hsl(var(--primary));
+    border-radius: 4px;
+  }
+</style>

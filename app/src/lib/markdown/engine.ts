@@ -8,6 +8,7 @@ import taskLists from "markdown-it-task-lists";
 import { full as emojiPlugin } from "markdown-it-emoji";
 import { markdownPlugins, type ViewerPlugin } from "$lib/plugins";
 import { sanitizeHtml } from "./sanitize";
+import { LONG_DOCUMENT_LENGTH, renderSimpleDocument } from "./long-document";
 import { extractFrontmatter } from "./frontmatter";
 import { collectEmbeddedLanguages } from "./embedded-languages";
 
@@ -20,6 +21,8 @@ export interface RenderOptions {
 
 export interface RenderResult {
   html: string;
+  /** Only fixed structural tags, escaped text and validated links. */
+  simple?: true;
   frontmatter: Record<string, unknown> | null;
 }
 
@@ -92,18 +95,18 @@ async function buildMarkdownIt(
     const html = pluginHtml.get(token);
     if (html !== undefined) return html;
 
+    // A fenced block starts with a delimiter. Its first visible line is the next one.
+    const sourceLine = token.map ? ' data-source-line="' + (token.map[0] + 2) + '"' : "";
     if (highlight) {
       const lang = fenceLanguage(token);
       try {
-        const code = highlight(token.content, lang);
-        return showLineNumbers
-          ? code.replace('<pre class="shiki', '<pre class="shiki line-numbers')
-          : code;
+        const code = highlight(token.content, lang).replace("<pre", "<pre" + sourceLine);
+        return showLineNumbers ? code.replace('class="shiki', 'class="shiki line-numbers') : code;
       } catch (e) {
         console.warn(`shiki highlight error (lang=${lang}):`, e);
       }
     }
-    return `<pre><code>${md.utils.escapeHtml(token.content)}</code></pre>\n`;
+    return `<pre${sourceLine}><code>${md.utils.escapeHtml(token.content)}</code></pre>\n`;
   };
   return md;
 }
@@ -161,6 +164,13 @@ export function createMarkdownRenderSession() {
     try {
       const env: RenderEnv = { pluginHtml: new Map(), showLineNumbers: options.showLineNumbers };
       const tokens = md.parse(content, env);
+      // Only the closed, resource-free token set in long-document.ts avoids
+      // parsing the entire HTML twice. Raw HTML, resources, and custom renderers
+      // still require the normal sanitization and external-image policy below.
+      if (content.length >= LONG_DOCUMENT_LENGTH) {
+        const html = renderSimpleDocument(tokens);
+        if (html !== null) return { html, frontmatter, simple: true };
+      }
       const languages = collectLanguages(tokens, plugins, env);
       if (languages.size > 0) {
         try {

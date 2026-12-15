@@ -1,6 +1,7 @@
 <script lang="ts">
   import { moveOtherPaneLabel } from "$lib/pane-labels";
 
+  import { Columns2, ArrowRightLeft, X, History } from "@lucide/svelte";
   import { onMount } from "svelte";
   import { workspaceStore } from "$lib/stores/workspace.svelte";
   import { tabStore } from "$lib/stores/tab.svelte";
@@ -10,6 +11,7 @@
   import TabBar from "./TabBar.svelte";
   import MarkdownViewer from "./MarkdownViewer.svelte";
 
+  let { ready }: { ready: boolean } = $props();
   let element: HTMLElement;
   let width = $state(0);
   const split = $derived(workspaceStore.paneIds.length === 2);
@@ -72,44 +74,53 @@
         onpointerdown={() => workspaceStore.activate(paneId)}
         onfocusin={() => workspaceStore.activate(paneId)}
       >
-        <div class="flex min-w-0 border-b print:hidden">
-          <div class="min-w-0 flex-1"><TabBar {paneId} /></div>
-          <div class="flex shrink-0 items-center gap-0.5 px-1">
-            {#if active?.source?.kind === "native" && active.document}
-              <button
-                type="button"
-                class="rounded px-2 py-1 text-xs hover:bg-muted"
-                title={i18n.m.gitHistory.open}
-                onclick={() => uiStore.openGitHistory(active.document!, active.title)}
-                >{i18n.m.gitHistory.history}</button
-              >
-            {/if}
-            {#if split}
-              <button
-                title={moveOtherPaneLabel(paneId)}
-                aria-label={moveOtherPaneLabel(paneId)}
-                class="rounded px-1.5 py-1 text-xs hover:bg-muted"
-                disabled={!tabStore.forPane(paneId).activeTabId}
-                onclick={() => moveTabToOther(paneId, tabStore.forPane(paneId).activeTabId!)}
-                >↔</button
-              >
-              <button
-                title={m.unsplit}
-                aria-label={m.unsplit}
-                class="rounded px-1.5 py-1 text-xs hover:bg-muted"
-                onclick={unsplitView}>×</button
-              >
-            {:else}
-              <button
-                title={`${m.split} (Ctrl+\\)`}
-                aria-label={m.split}
-                class="rounded px-2 py-1 text-base hover:bg-muted"
-                disabled={!tabStore.activeTabId}
-                onclick={splitView}>◫</button
-              >
-            {/if}
+        {#if active || split}
+          <div class="panel-header min-w-0 bg-chrome print:hidden">
+            <div class="min-w-0 flex-1"><TabBar {paneId} /></div>
+            <div class="flex shrink-0 items-center gap-0.5 px-1">
+              {#if active?.source?.kind === "native" && active.document}
+                <button
+                  type="button"
+                  class="flex h-7 items-center gap-1 rounded px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-heading"
+                  aria-label={i18n.m.gitHistory.open}
+                  title={i18n.m.gitHistory.open}
+                  onclick={() => uiStore.openGitHistory(active.document!, active.title)}
+                  ><History size={15} />{#if !split && width >= 490}<span
+                      >{i18n.m.gitHistory.history}</span
+                    >{/if}</button
+                >
+              {/if}
+              {#if split}
+                <button
+                  title={moveOtherPaneLabel(paneId)}
+                  aria-label={moveOtherPaneLabel(paneId)}
+                  class="icon-button"
+                  disabled={!tabStore.forPane(paneId).activeTabId}
+                  onclick={() => moveTabToOther(paneId, tabStore.forPane(paneId).activeTabId!)}
+                  ><ArrowRightLeft size={15} /></button
+                >
+                <button
+                  title={m.unsplit}
+                  aria-label={m.unsplit}
+                  class="icon-button"
+                  onclick={unsplitView}><X size={15} /></button
+                >
+              {:else}
+                <button
+                  title={`${m.split} (Ctrl+\\)`}
+                  aria-label={m.split}
+                  class="icon-button"
+                  disabled={!tabStore.activeTabId}
+                  onclick={splitView}><Columns2 size={15} /></button
+                >
+              {/if}
+            </div>
           </div>
-        </div>
+        {:else if ready}
+          {#await import("./Welcome.svelte") then welcome}
+            <welcome.default />
+          {/await}
+        {/if}
         <MarkdownViewer {paneId} />
       </section>
       {#if split && index === 0 && !narrow}
@@ -142,6 +153,7 @@
 <style>
   .viewer-pane {
     position: relative;
+    container-type: inline-size;
   }
   .pane-active::before {
     content: "";

@@ -1,11 +1,14 @@
 import type { DocumentRef } from "$lib/types";
 
+export type SidebarTab = "explorer" | "search" | "links" | "recent";
+
 function createUiStore() {
   let gitHistory = $state<{ document: DocumentRef; title: string } | null>(null);
   let settingsPanelOpen = $state(false);
   let aboutDialogOpen = $state(false);
   let layoutsOpen = $state(false);
-  let sidebarActiveTab = $state<"explorer" | "search" | "links">("explorer");
+  let temporarySidebar = $state(false);
+  let sidebarActiveTab = $state<SidebarTab>("explorer");
 
   return {
     get gitHistory() {
@@ -32,6 +35,12 @@ function createUiStore() {
     get aboutDialogOpen() {
       return aboutDialogOpen;
     },
+    get temporarySidebar() {
+      return temporarySidebar;
+    },
+    set temporarySidebar(open: boolean) {
+      temporarySidebar = open;
+    },
     get sidebarActiveTab() {
       return sidebarActiveTab;
     },
@@ -47,7 +56,7 @@ function createUiStore() {
     closeAbout() {
       aboutDialogOpen = false;
     },
-    setSidebarActiveTab(tab: "explorer" | "search" | "links") {
+    setSidebarActiveTab(tab: SidebarTab) {
       sidebarActiveTab = tab;
     },
   };

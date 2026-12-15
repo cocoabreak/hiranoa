@@ -1,5 +1,11 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { applyHighlights, clearHighlights, findTextMatches } from "./search-highlight";
+import {
+  applyHighlights,
+  MAX_HIGHLIGHT_FRAGMENTS,
+  clearHighlights,
+  findTextMatches,
+  setCurrentMatch,
+} from "./search-highlight";
 
 describe("applyHighlights", () => {
   let container: HTMLElement;
@@ -49,6 +55,16 @@ describe("applyHighlights", () => {
     expect(error).not.toBeNull();
   });
 
+  it("大文字小文字の変換で長さが変わる文字があっても元の位置を強調する", async () => {
+    container.innerHTML = "<p>İ🌲a<strong>.B</strong>🌳</p>";
+    const result = await applyHighlights(container, "A.b", false);
+    expect(result.hits[0].match).toBe("a.B");
+    expect(result.marks[0].textContent).toBe("a");
+    expect(container.querySelector("strong .search-match-part")?.textContent).toBe(".B");
+    clearHighlights(container);
+    expect(container.innerHTML).toBe("<p>İ🌲a<strong>.B</strong>🌳</p>");
+  });
+
   it("空文字マッチのパターンで無限ループしない", async () => {
     container.innerHTML = "<p>abc</p>";
     const { marks } = await applyHighlights(container, "x*", true);
@@ -79,6 +95,18 @@ describe("clearHighlights", () => {
 
     expect(container.querySelectorAll("mark.search-match")).toHaveLength(0);
     expect(container.textContent).toBe("hello world");
+  });
+
+  it("同じクラス名の文書側の装飾は解除しない", async () => {
+    const el = document.createElement("div");
+    const markup =
+      '<p>A<span class="search-match-part"><a href="#b">BC</a></span><mark class="search-match"><i>D</i></mark></p>';
+    el.innerHTML = markup;
+    const link = el.querySelector("a");
+    await applyHighlights(el, "ABC", false);
+    clearHighlights(el);
+    expect(el.innerHTML).toBe(markup);
+    expect(el.querySelector("a")).toBe(link);
   });
 
   it("再度applyHighlightsしても正しく動作する", async () => {
@@ -119,5 +147,93 @@ describe("per-view regex cancellation", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("装飾をまたぐ本文検索", () => {
+  it("1 件の全断片を強調し、検索終了時はマークアップとリンクを保つ", async () => {
+    const el = document.createElement("div");
+    const markup =
+      '<p data-source-line="2">湖の<strong>ほとり<em>で</em></strong><a href="notes.md">野鳥</a>を見る</p>';
+    el.innerHTML = markup;
+    const link = el.querySelector("a");
+    const { marks, hits } = await applyHighlights(
+      el,
+      "のほとりで野鳥を",
+      false,
+      undefined,
+      undefined,
+      3
+    );
+    expect(marks).toHaveLength(1);
+    expect(hits).toEqual([
+      { line: 5, before: "湖", match: "のほとりで野鳥を", after: "見る", crossesMarkup: true },
+    ]);
+    setCurrentMatch(marks[0], true);
+    expect(
+      [...el.querySelectorAll(".search-match-current")].map((e) => e.textContent).join("")
+    ).toBe("のほとりで野鳥を");
+    setCurrentMatch(marks[0], false);
+    expect(el.querySelector(".search-match-current")).toBeNull();
+    clearHighlights(el);
+    expect(el.innerHTML).toBe(markup);
+    expect(el.querySelector("a")).toBe(link);
+  });
+  it("同じテキストノードで前の一致が終わり、次の一致が始まっても分けて移動できる", async () => {
+    const el = document.createElement("div");
+    el.innerHTML = '<p data-source-line="3"><i>AB</i>C abc A<code>b</code>C</p>';
+    const { marks, hits } = await applyHighlights(el, "a[b]c", true);
+    expect(hits.map((hit) => hit.match)).toEqual(["ABC", "abc", "AbC"]);
+    expect(marks).toHaveLength(3);
+    setCurrentMatch(marks[2], true);
+    expect(el.querySelectorAll(".search-match-current")).toHaveLength(3);
+    expect(el.querySelector("i .search-match-current")).toBeNull();
+    clearHighlights(el);
+    expect(el.innerHTML).toBe('<p data-source-line="3"><i>AB</i>C abc A<code>b</code>C</p>');
+  });
+  it("段落と表のセル、明示的な改行、画像、非表示要素、操作部品を境に分ける", async () => {
+    const el = document.createElement("div");
+    el.innerHTML =
+      '<p>a</p><p>b</p><table><tbody><tr><td>a</td><td>b</td></tr></tbody></table><p>a<br>b a<img>b a<span hidden>ab</span>b a<button>ab</button>b a<span aria-hidden="true">ab</span>b</p>';
+    expect((await applyHighlights(el, "ab", false)).marks).toHaveLength(0);
+  });
+  it("多数の断片を含む一致は途中まで描画せず、先行する完全な一致だけを残す", async () => {
+    const el = document.createElement("div");
+    const markup = "<p>ABC</p><p>" + "<i>A</i>".repeat(MAX_HIGHLIGHT_FRAGMENTS) + "</p><p>ABC</p>";
+    el.innerHTML = markup;
+    const result = await applyHighlights(el, ".+", true);
+    expect(result.fragmentLimited).toBe(true);
+    expect(result.truncated).toBe(true);
+    expect(result.hits.map((item) => item.match)).toEqual(["ABC"]);
+    expect(result.marks).toHaveLength(1);
+    expect(el.querySelectorAll(".search-match-part")).toHaveLength(0);
+    clearHighlights(el, true);
+    expect(el.innerHTML).toBe(markup);
+  });
+  it("同じ段落内の最初の一致が断片の上限を超えても、未完成のマークを作らない", async () => {
+    const el = document.createElement("div");
+    el.innerHTML = "<p>" + "<b>A</b>".repeat(MAX_HIGHLIGHT_FRAGMENTS + 1) + "</p>";
+    const result = await applyHighlights(el, "A+", true);
+    expect(result.fragmentLimited).toBe(true);
+    expect(result.marks).toHaveLength(0);
+    expect(el.querySelector("mark,span")).toBeNull();
+  });
+  it("500 件で打ち切り、装飾部分を別の件数に加えない", async () => {
+    const el = document.createElement("div");
+    el.innerHTML = "<p>" + "a<strong>b</strong> ".repeat(501) + "</p>";
+    const result = await applyHighlights(el, "ab", false);
+    expect(result.truncated).toBe(true);
+    expect(result.marks).toHaveLength(500);
+    expect(el.querySelectorAll("mark")).toHaveLength(500);
+    expect(el.textContent).toBe("ab ".repeat(501));
+  });
+  it("非同期検索が中断された場合は元の DOM を変更しない", async () => {
+    const el = document.createElement("div");
+    el.innerHTML = "<p>a<strong>b</strong></p>";
+    const controller = new AbortController();
+    const task = applyHighlights(el, "ab", false, undefined, controller.signal);
+    controller.abort();
+    expect((await task).marks).toHaveLength(0);
+    expect(el.innerHTML).toBe("<p>a<strong>b</strong></p>");
   });
 });

@@ -1,5 +1,9 @@
+import { searchSnippet, textRuns, type SearchResultItem } from "./search-text";
+
 export interface HighlightResult {
   marks: HTMLElement[];
+  hits: SearchResultItem[];
+  fragmentLimited: boolean;
   error: string | null;
   truncated: boolean;
 }
@@ -16,15 +20,27 @@ export interface TextSearchResponse {
 }
 
 export const MAX_SEARCH_MATCHES = 500;
+// One regex hit can cross every inline token in a document. Bound the DOM
+// work independently of the logical match count and the worker timeout.
+export const MAX_HIGHLIGHT_FRAGMENTS = 2048;
 const REGEX_TIMEOUT_MS = 500;
 
+const generatedFragments = new WeakSet<Element>();
+
 /** 既存のハイライトmark要素を取り除きテキストノードに戻す。親ごとに1回だけnormalizeする。 */
-export function clearHighlights(container: HTMLElement): void {
+export function clearHighlights(container: HTMLElement, generatedOnly = false): void {
   const parents = new Set<Node>();
-  container.querySelectorAll("mark.search-match").forEach((mark) => {
+  container.querySelectorAll("mark.search-match, span.search-match-part").forEach((mark) => {
     const parent = mark.parentNode;
     if (!parent) return;
-    parent.replaceChild(document.createTextNode(mark.textContent ?? ""), mark);
+    // Preserve author markup (including nested links) that happens to use
+    // the same classes. Also accept the legacy single-text mark format.
+    if (
+      !generatedFragments.has(mark) &&
+      (generatedOnly || mark.tagName !== "MARK" || mark.childElementCount)
+    )
+      return;
+    mark.replaceWith(...mark.childNodes);
     parents.add(parent);
   });
   parents.forEach((parent) => parent.normalize());
@@ -35,30 +51,10 @@ function findLiteralMatches(
   query: string,
   maxMatches: number
 ): TextSearchResponse {
-  const needle = query.toLocaleLowerCase();
-  const matches: MatchRange[][] = [];
-  let total = 0;
-  let truncated = false;
-
-  for (const text of texts) {
-    const haystack = text.toLocaleLowerCase();
-    const found: MatchRange[] = [];
-    let from = 0;
-    while (from <= haystack.length - needle.length) {
-      const index = haystack.indexOf(needle, from);
-      if (index < 0) break;
-      if (total >= maxMatches) {
-        truncated = true;
-        break;
-      }
-      found.push({ index, length: query.length });
-      total++;
-      from = index + Math.max(query.length, 1);
-    }
-    matches.push(found);
-    if (truncated) break;
-  }
-  return { matches, error: null, truncated };
+  // Case folding can change a string's UTF-16 length (for example İ).
+  // Escaping the query keeps it literal and returns offsets in the original text.
+  const literal = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return findRegexMatchesSync(texts, literal, maxMatches);
 }
 
 function findRegexMatchesSync(
@@ -80,12 +76,11 @@ function findRegexMatchesSync(
           regex.lastIndex++;
           continue;
         }
-        if (total >= maxMatches) {
+        found.push({ index: match.index, length: match[0].length });
+        if (++total >= maxMatches) {
           truncated = true;
           break;
         }
-        found.push({ index: match.index, length: match[0].length });
-        total++;
       }
       matches.push(found);
       if (truncated) break;
@@ -154,54 +149,149 @@ export function findTextMatches(
   maxMatches = MAX_SEARCH_MATCHES,
   signal?: AbortSignal
 ): Promise<TextSearchResponse> {
-  if (!query) return Promise.resolve({ matches: [], error: null, truncated: false });
+  if (!query || maxMatches <= 0)
+    return Promise.resolve({ matches: [], error: null, truncated: false });
   return useRegex
     ? findRegexMatches(texts, query, maxMatches, signal)
     : Promise.resolve(findLiteralMatches(texts, query, maxMatches));
 }
 
-/** containerのテキストノードを走査し、queryにマッチする箇所を<mark>でラップする。 */
+// A logical match may touch several text nodes. Keep one mark for counting,
+// navigation and scroll anchoring. Continuations stay inside the original
+// elements so links, styles, and event listeners survive a search.
+const continuations = new WeakMap<HTMLElement, HTMLElement[]>();
+
+export function setCurrentMatch(mark: HTMLElement, current: boolean) {
+  mark.classList.toggle("search-match-current", current);
+  for (const part of continuations.get(mark) ?? []) {
+    part.classList.toggle("search-match-current", current);
+  }
+}
+
+interface Piece {
+  start: number;
+  end: number;
+  index: number;
+}
+
+function wrapPieces(node: Text, pieces: Piece[], marks: HTMLElement[]) {
+  const fragment = document.createDocumentFragment();
+  let cursor = 0;
+  for (const piece of pieces) {
+    if (piece.start > cursor) fragment.append(node.data.slice(cursor, piece.start));
+    const anchor = marks[piece.index];
+    const el = document.createElement(anchor ? "span" : "mark");
+    generatedFragments.add(el);
+    el.textContent = node.data.slice(piece.start, piece.end);
+    if (anchor) {
+      el.className = "search-match-part";
+      const parts = continuations.get(anchor) ?? [];
+      parts.push(el);
+      continuations.set(anchor, parts);
+    } else {
+      el.className = "search-match";
+      marks[piece.index] = el;
+    }
+    fragment.append(el);
+    cursor = piece.end;
+  }
+  if (cursor < node.length) fragment.append(node.data.slice(cursor));
+  node.replaceWith(fragment);
+}
+
 export async function applyHighlights(
   container: HTMLElement,
   query: string,
   useRegex: boolean,
   isCancelled: () => boolean = () => false,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  lineOffset = 0
 ): Promise<HighlightResult> {
-  if (!query) return { marks: [], error: null, truncated: false };
-
-  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
-  const textNodes: Text[] = [];
-  let node: Node | null;
-  while ((node = walker.nextNode())) textNodes.push(node as Text);
-
-  const texts = textNodes.map((textNode) => textNode.textContent ?? "");
-  const result = await findTextMatches(texts, query, useRegex, MAX_SEARCH_MATCHES, signal);
-  if (result.error || isCancelled()) {
-    return { marks: [], error: result.error, truncated: result.truncated };
-  }
-
   const marks: HTMLElement[] = [];
-  for (let nodeIndex = 0; nodeIndex < result.matches.length; nodeIndex++) {
-    const found = result.matches[nodeIndex];
-    if (found.length === 0) continue;
-    const textNode = textNodes[nodeIndex];
-    if (!textNode.parentNode || isCancelled()) break;
-    const text = textNode.textContent ?? "";
-    const fragment = document.createDocumentFragment();
-    let cursor = 0;
-    for (const { index, length } of found) {
-      if (index > cursor) fragment.appendChild(document.createTextNode(text.slice(cursor, index)));
-      const mark = document.createElement("mark");
-      mark.className = "search-match";
-      mark.textContent = text.slice(index, index + length);
-      fragment.appendChild(mark);
-      marks.push(mark);
-      cursor = index + length;
-    }
-    if (cursor < text.length) fragment.appendChild(document.createTextNode(text.slice(cursor)));
-    textNode.parentNode?.replaceChild(fragment, textNode);
-  }
+  const hits: SearchResultItem[] = [];
+  const empty = { marks, hits, error: null, truncated: false, fragmentLimited: false };
+  if (!query || signal?.aborted || isCancelled()) return empty;
+  const runs = textRuns(container, lineOffset);
+  const result = await findTextMatches(
+    runs.map((run) => run.text),
+    query,
+    useRegex,
+    MAX_SEARCH_MATCHES,
+    signal
+  );
+  if (result.error || signal?.aborted || isCancelled()) return { ...empty, error: result.error };
 
-  return { marks, error: null, truncated: result.truncated };
+  let remaining = MAX_HIGHLIGHT_FRAGMENTS;
+  for (let i = 0; i < result.matches.length; i++) {
+    const ranges = result.matches[i];
+    if (!ranges.length) continue;
+    const { text, nodes, line } = runs[i];
+    const firstIndex = hits.length;
+    remaining -= highlightRanges(nodes, ranges, marks, remaining);
+    const completed = marks.length - firstIndex;
+    let lineNumber = line;
+    let cursor = 0;
+    for (let j = 0; j < completed; j++) {
+      const { index, length } = ranges[j];
+      if (line) {
+        while (cursor < index) {
+          if (text.charCodeAt(cursor++) === 10) lineNumber++;
+        }
+      }
+      const hit = searchSnippet(text, lineNumber, index, length);
+      const mark = marks[firstIndex + j];
+      if (
+        continuations.get(mark)?.some((el) => el.parentElement !== mark.parentElement) &&
+        !mark.closest("pre")
+      )
+        hit.crossesMarkup = true;
+      hits.push(hit);
+    }
+    if (completed < ranges.length)
+      return { marks, hits, error: null, truncated: true, fragmentLimited: true };
+  }
+  return { marks, hits, error: null, truncated: result.truncated, fragmentLimited: false };
+}
+
+/** Plan complete hits before changing the DOM so that no partial hit is ever inserted. */
+export function highlightRanges(
+  nodes: Text[],
+  ranges: MatchRange[],
+  marks: HTMLElement[],
+  budget = MAX_HIGHLIGHT_FRAGMENTS
+): number {
+  const plan: (Piece & { node: Text })[] = [];
+  let nodeIndex = 0;
+  let start = 0;
+  hits: for (let i = 0; i < ranges.length; i++) {
+    const range = ranges[i];
+    const until = range.index + range.length;
+    const checkpoint = plan.length;
+    while (nodeIndex < nodes.length) {
+      const node = nodes[nodeIndex];
+      const end = start + node.length;
+      if (node.length && range.index < end) {
+        if (plan.length >= budget) {
+          plan.length = checkpoint;
+          break hits;
+        }
+        plan.push({
+          node,
+          start: Math.max(0, range.index - start),
+          end: Math.min(end, until) - start,
+          index: marks.length + i,
+        });
+      }
+      if (until <= end) break;
+      start = end;
+      nodeIndex++;
+    }
+  }
+  for (let i = 0; i < plan.length;) {
+    const node = plan[i].node;
+    const first = i;
+    while (i < plan.length && plan[i].node === node) i++;
+    wrapPieces(node, plan.slice(first, i), marks);
+  }
+  return plan.length;
 }

@@ -1,5 +1,16 @@
 //! Bounded metadata transport; YAML interpretation is shared with the renderer.
-use super::*;
+use super::archive::{ZipEntryKind, MAX_VIRTUAL_PATH_BYTES};
+use super::documents::collect_source_markdown_paths_with_status;
+use super::paths::{is_markdown_virtual_path, normalize_virtual_path, resolve_directory_index};
+use super::preview::{
+    read_native_link_preview, read_zip_link_preview, LinkPreviewReadResponse,
+    MAX_LINK_PREVIEW_BYTES,
+};
+use super::{DocumentRef, SourceBackend, SourceRegistry, MAX_ARCHIVE_ENTRIES};
+use crate::commands::file::{safe_outline::extract_safe_outline, AllowedRoots};
+use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::State;
 
 const MAX_DOCUMENTS: usize = 1_000;
 const MAX_SCAN_BYTES: usize = 16 * 1024 * 1024;
@@ -112,7 +123,7 @@ fn collect_metadata(
             break;
         }
         if let SourceBackend::Zip(zip) = backend {
-            compressed += zip.entries.get(&path).map_or(0, |e| e.compressed_size);
+            compressed += zip.compressed_size(&path);
             if compressed > MAX_SCAN_BYTES as u64 {
                 truncated = true;
                 break;
@@ -254,11 +265,7 @@ fn inspect_target(backend: &SourceBackend, path: String, roots: &AllowedRoots) -
             }
         }
         SourceBackend::Zip(zip) => {
-            if zip
-                .entries
-                .get(&resolved)
-                .is_some_and(|e| e.kind == ZipEntryKind::File)
-            {
+            if zip.entry_kind(&resolved) == Some(ZipEntryKind::File) {
                 result.status = "ready";
                 result.target = Some(resolved);
             } else {
@@ -302,6 +309,8 @@ pub async fn inspect_source_metadata_targets(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::sources::{archive::build_zip_source, NativeSource};
+    use std::fs::File;
     use std::io::Write;
     #[test]
     fn extracts_only_yaml_and_first_h1_with_crlf_and_code_fences() {

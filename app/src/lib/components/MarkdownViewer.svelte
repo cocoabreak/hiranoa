@@ -11,7 +11,6 @@
   import { tocStore as sharedtocStore } from "$lib/stores/toc.svelte";
   import { readingStatsStore as sharedreadingStatsStore } from "$lib/stores/reading-stats.svelte";
   import { frontmatterStore as sharedfrontmatterStore } from "$lib/stores/frontmatter.svelte";
-  import { recentStore } from "$lib/stores/recent.svelte";
   import { createMarkdownRenderSession } from "$lib/markdown/engine";
   import { computeReadingStats } from "$lib/markdown/reading-stats";
   import { viewerPlugins } from "$lib/plugins";
@@ -35,14 +34,10 @@
   } from "$lib/actions/file-actions";
   import { authorizePath } from "$lib/actions/security";
   import { showViewerContextMenu } from "$lib/actions/context-menu";
-  import { sessionRestorePromptStore } from "$lib/stores/session-restore-prompt.svelte";
   import { searchStore as sharedsearchStore } from "$lib/stores/search.svelte";
-  import { applyHighlights, clearHighlights } from "$lib/markdown/search-highlight";
-  import { buildSearchResults } from "$lib/markdown/search-results";
+  import { clearHighlights, setCurrentMatch } from "$lib/markdown/search-highlight";
+  import { searchPage } from "$lib/markdown/search-results";
   import { saveSettings } from "$lib/settings-store";
-  import { saveRecent } from "$lib/recent-store";
-  import { Archive, FilePlus, FolderOpen, X } from "@lucide/svelte";
-  import { runCommand } from "$lib/commands/registry";
   import { referenceCopyFeedbackStore } from "$lib/stores/reference-copy.svelte";
   import SearchBar from "./SearchBar.svelte";
   import SafeModeView from "./SafeModeView.svelte";
@@ -102,10 +97,13 @@
     };
   });
   let renderedHtml = $state("");
+  let simpleDocument = $state(false);
   let renderError = $state<string | null>(null);
   let isLoading = $state(false);
   let currentMarks: HTMLElement[] = []; // 検索ハイライトの現在のmark要素（他のimperativeなDOMハンドルと同様、通常変数）
   let currentMarkedElement: HTMLElement | null = null;
+  let matchLines: number[] = [];
+  let searchScrollTimer: ReturnType<typeof setTimeout> | undefined;
   let searchGeneration = 0;
   let renderGeneration = 0;
   let externalImageCount = $state(0);
@@ -117,6 +115,7 @@
   let prevViewKey: string | null = null;
   let suppressScrollRecording = false;
   let scrollRestoreGeneration = 0;
+  let anchorFrame: number | undefined;
   let handledScrollRestoreVersion = 0;
   let observer: IntersectionObserver | null = null;
   // プラグインのDOM後処理（遅延Mermaid等）のクリーンアップ関数
@@ -142,7 +141,9 @@
     const key = request.key;
     const anchor = decodeHeadingAnchor(request.anchor);
     documentAnchorStore.consume(request.id);
-    requestAnimationFrame(() => {
+    if (anchorFrame !== undefined) cancelAnimationFrame(anchorFrame);
+    anchorFrame = requestAnimationFrame(() => {
+      anchorFrame = undefined;
       if (activeTab?.document && documentKey(activeTab.document) === key)
         scrollToAnchor(
           contentEl,
@@ -222,19 +223,6 @@
     cleanupLocalImages = null;
   }
 
-  async function openRecentFile(path: string) {
-    const openTarget = captureOpenTarget(paneId);
-    try {
-      // 最近開いたファイル＝過去の明示操作なので、親フォルダを信頼ルートに再登録する
-      if (!(await authorizePath(path))) return;
-      await openMarkdownFile(path, openTarget);
-      // 直近履歴から開いたら、前回セッションの復元プロンプトは閉じる
-      sessionRestorePromptStore.hide();
-    } catch (err) {
-      alert(m.dialog.openFileFailed(path, err));
-    }
-  }
-
   async function requestFullRender() {
     if (!activeTab) return;
     const target = { id: activeTab.id, path: activeTab.path };
@@ -292,7 +280,8 @@
     renderMarkdown(raw, renderOptions)
       .then((result) => {
         if (generation !== renderGeneration) return;
-        if (mayLoadExternalImages(imagePolicy, tabPath)) {
+        simpleDocument = !!result.simple;
+        if (result.simple || mayLoadExternalImages(imagePolicy, tabPath)) {
           renderedHtml = result.html;
           externalImageCount = 0;
         } else {
@@ -328,7 +317,7 @@
 
     if (safeMode || sourceMode) {
       cleanupDomEnhancements();
-      clearHighlights(contentEl);
+
       currentMarks = [];
       currentMarkedElement = null;
       namespaceViewDom(contentEl, `view-${paneId}`);
@@ -383,7 +372,7 @@
 
     // 見出しに ID を付与して TOC を構築
     const headings = buildToc(contentEl);
-    namespaceViewDom(contentEl, `view-${paneId}`);
+    namespaceViewDom(contentEl, `view-${paneId}`, { headingsOnly: simpleDocument });
     tocStore.setHeadings(
       headings.map((heading) => ({
         ...heading,
@@ -459,16 +448,18 @@
 
   // 現在地マッチにクラス付けする。scroll=trueのときのみビューを動かす
   function markCurrentMatch(scroll: boolean) {
-    currentMarkedElement?.classList.remove("search-match-current");
+    clearTimeout(searchScrollTimer);
+    if (currentMarkedElement) setCurrentMatch(currentMarkedElement, false);
     const el = currentMarks[searchStore.currentIndex];
     currentMarkedElement = el ?? null;
     if (el) {
-      el.classList.add("search-match-current");
+      setCurrentMatch(el, true);
       if (scroll) {
         // スクロール位置復元の requestAnimationFrame と競合して
         // スクロールがキャンセルされるのを防ぐため、少し遅らせて実行する
-        setTimeout(() => {
-          el.scrollIntoView({ behavior: "smooth", block: "center" });
+        searchScrollTimer = setTimeout(() => {
+          if (currentMarkedElement === el && el.isConnected)
+            el.scrollIntoView({ behavior: "smooth", block: "center" });
         }, 50);
       }
     }
@@ -479,9 +470,8 @@
     let bestIndex = 0;
     let minDiff = Infinity;
     for (let i = 0; i < currentMarks.length; i++) {
-      const sourceEl = currentMarks[i].closest("[data-source-line]");
-      const sourceLine = Number(sourceEl?.getAttribute("data-source-line"));
-      if (!Number.isFinite(sourceLine)) continue;
+      const sourceLine = matchLines[i];
+      if (!sourceLine) continue;
       const diff = Math.abs(sourceLine - line);
       if (diff < minDiff) {
         minDiff = diff;
@@ -492,33 +482,9 @@
   }
 
   function selectMarkForResult(resultIndex: number, line: number): void {
-    const marksWithLine = currentMarks.flatMap((mark, index) => {
-      const sourceLine = Number(
-        mark.closest("[data-source-line]")?.getAttribute("data-source-line")
-      );
-      return Number.isFinite(sourceLine) ? [{ index, line: sourceLine }] : [];
-    });
-    if (marksWithLine.length === 0) {
-      if (currentMarks[resultIndex]) searchStore.setCurrentIndex(resultIndex);
-      return;
-    }
-
-    const anchorLine = marksWithLine.reduce(
-      (best, item) => (Math.abs(item.line - line) < Math.abs(best - line) ? item.line : best),
-      marksWithLine[0].line
-    );
-    const group = marksWithLine.filter((item) => item.line === anchorLine);
-    const nextAnchor = marksWithLine
-      .map((item) => item.line)
-      .filter((sourceLine) => sourceLine > anchorLine)
-      .sort((a, b) => a - b)[0];
-    const sourceResultIndices = searchStore.results.flatMap((result, index) =>
-      result.line >= anchorLine && (nextAnchor === undefined || result.line < nextAnchor)
-        ? [index]
-        : []
-    );
-    const ordinal = Math.max(0, sourceResultIndices.indexOf(resultIndex));
-    searchStore.setCurrentIndex(group[Math.min(ordinal, group.length - 1)].index);
+    const index = searchStore.results[resultIndex]?.markIndex;
+    if (index !== undefined && currentMarks[index]) searchStore.setCurrentIndex(index);
+    else selectClosestMarkToLine(line);
   }
 
   // 前回の検索条件（タブ切り替えだけによる再走査かどうかの判定用。$stateにすると
@@ -551,17 +517,10 @@
     prevUseRegex = useRegex;
     prevSearchOpen = isOpen;
 
-    clearHighlights(contentEl);
     currentMarks = [];
     currentMarkedElement = null;
 
-    if (safeMode) {
-      searchStore.setResult(0, null);
-      searchStore.setResults([], false);
-      return;
-    }
-
-    if (!isOpen || !query) {
+    if (safeMode || !isOpen || !query) {
       searchStore.setResult(0, null);
       searchStore.setResults([], false);
       return;
@@ -572,38 +531,37 @@
       : contentEl;
 
     const controller = new AbortController();
-    void Promise.all([
-      applyHighlights(
-        searchRoot,
-        query,
-        useRegex,
-        () => generation !== searchGeneration,
-        controller.signal
-      ),
-      buildSearchResults(rawForResults, query, useRegex, controller.signal),
-    ]).then(([highlightResult, resultList]) => {
-      if (generation !== searchGeneration) return;
-      currentMarks = highlightResult.marks;
-      searchStore.setResult(
-        highlightResult.marks.length,
-        highlightResult.error,
-        highlightResult.truncated
-      );
-      searchStore.setResults(resultList.items, resultList.truncated);
+    void searchPage(searchRoot, rawForResults, query, useRegex, sourceMode, controller.signal).then(
+      (result) => {
+        if (generation !== searchGeneration) return;
+        currentMarks = result.marks;
+        matchLines = result.lines;
+        searchStore.setResult(currentMarks.length, result.error, result.truncated);
+        searchStore.setResults(
+          result.results.items,
+          result.results.truncated,
+          result.fragmentLimited
+        );
 
-      untrack(() => {
-        if (searchStore.targetLine !== null && highlightResult.marks.length > 0) {
-          selectClosestMarkToLine(searchStore.targetLine);
-          searchStore.setTargetLine(null);
-        }
+        untrack(() => {
+          if (searchStore.targetLine !== null && currentMarks.length > 0) {
+            selectClosestMarkToLine(searchStore.targetLine);
+            searchStore.setTargetLine(null);
+          }
 
-        markCurrentMatch(searchParamsChanged);
-      });
-    });
+          markCurrentMatch(searchParamsChanged);
+        });
+      }
+    );
 
     return () => {
       searchGeneration++;
+      clearTimeout(searchScrollTimer);
       controller.abort();
+      // 片方の Worker だけ先に完了した場合も、古い断片を残さない。
+      clearHighlights(searchRoot, true);
+      currentMarks = [];
+      currentMarkedElement = null;
     };
   });
 
@@ -793,13 +751,20 @@
     stopImageApprovals();
     renderGeneration++;
     searchGeneration++;
+    scrollRestoreGeneration++;
+    if (anchorFrame !== undefined) cancelAnimationFrame(anchorFrame);
     cancelMarkdownRender();
     cleanupDomEnhancements();
     clearTimeout(zoomSaveTimer);
+    clearTimeout(searchScrollTimer);
   });
 </script>
 
-<div class="print-expand relative flex min-h-0 flex-1 flex-col">
+<div
+  class="print-expand relative min-h-0 flex-1 flex-col"
+  class:flex={!!activeTab}
+  class:hidden={!activeTab}
+>
   {#if activeContent && !isLoading && !isSourceMode && !isSafeMode}
     <MetadataSummary raw={activeContent.raw} />
   {/if}
@@ -841,7 +806,7 @@
     aria-busy={isLoading}
     tabindex="-1"
     role="main"
-    class="print-expand document-content markdown-body flex-1 overflow-y-auto px-8 py-6"
+    class="print-expand document-content markdown-body flex-1 overflow-y-auto"
     class:selectable-content={!isLoading && !!activeContent}
     style="scrollbar-gutter: stable; font-size: {settingsStore.settings.contentZoom}%"
     onclick={handleClick}
@@ -861,62 +826,13 @@
         onRequestFull={requestFullRender}
       />
     {:else if isSourceMode && activeContent}
-      <SourceView raw={activeContent.raw} headings={activeContent.safeOutline} />
+      {#key activeContent.raw}
+        <SourceView raw={activeContent.raw} headings={activeContent.safeOutline} />
+      {/key}
     {:else if renderError !== null}
       <pre class="whitespace-pre-wrap p-4 text-destructive" role="alert">{renderError}</pre>
     {:else if activeContent}
       {@html renderedHtml}
-    {:else}
-      <div class="flex h-full items-start justify-center pt-20 text-muted-foreground">
-        <div class="w-full max-w-md px-6 text-sm">
-          <p class="text-center">{m.viewer.openFilePrompt}</p>
-          <div class="my-4 flex justify-center gap-2">
-            <button
-              class="inline-flex items-center gap-1.5 rounded border bg-background px-3 py-2 text-foreground hover:bg-muted"
-              onclick={() => runCommand("file.open")}
-              ><FilePlus size={16} />{m.common.openFile}</button
-            >
-            <button
-              class="inline-flex items-center gap-1.5 rounded border bg-background px-3 py-2 text-foreground hover:bg-muted"
-              onclick={() => runCommand("file.openFolder")}
-              ><FolderOpen size={16} />{m.common.openFolder}</button
-            >
-            <button
-              class="inline-flex items-center gap-1.5 rounded border bg-background px-3 py-2 text-foreground hover:bg-muted"
-              onclick={() => runCommand("file.openArchive")}
-              ><Archive size={16} />{m.common.openArchive}</button
-            >
-          </div>
-          <p class="mb-6 text-center text-xs">{m.viewer.dropPrompt}</p>
-          {#if recentStore.files.length > 0}
-            <p class="mb-2 text-center">{m.viewer.recentFiles}</p>
-            <ul>
-              {#each recentStore.files as file (file.path)}
-                <li class="group relative">
-                  <button
-                    class="absolute right-0 top-1/2 -translate-y-1/2 p-1 opacity-0 hover:text-foreground group-hover:opacity-100"
-                    title={m.common.removeFromHistory}
-                    aria-label={m.common.removeFromHistory}
-                    onclick={() => {
-                      recentStore.removeFile(file.path);
-                      void saveRecent();
-                    }}
-                  >
-                    <X size={14} />
-                  </button>
-                  <button
-                    class="w-full truncate py-1 pl-2 pr-7 text-left hover:bg-accent"
-                    title={file.path}
-                    onclick={() => openRecentFile(file.path)}
-                  >
-                    {file.title}
-                  </button>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-        </div>
-      </div>
     {/if}
   </div>
   {#if activeTab?.document && activeTab.source && activeContent && contentEl}

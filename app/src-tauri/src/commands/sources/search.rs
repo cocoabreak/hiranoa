@@ -1,7 +1,9 @@
+use super::documents::{collect_source_markdown_paths_with_status, read_source_text};
 use super::{
-    collect_source_markdown_paths_with_status, read_source_text, DocumentRef, SourceBackend,
-    SourceRegistry, MAX_ARCHIVE_ENTRIES, MAX_SEARCH_TOTAL_BYTES, MAX_SEARCH_TOTAL_COMPRESSED_BYTES,
+    DocumentRef, SourceBackend, SourceRegistry, MAX_ARCHIVE_ENTRIES, MAX_SEARCH_TOTAL_BYTES,
+    MAX_SEARCH_TOTAL_COMPRESSED_BYTES,
 };
+
 use crate::commands::file::AllowedRoots;
 use regex::RegexBuilder;
 use serde::{Deserialize, Serialize};
@@ -146,12 +148,7 @@ fn search_documents(
     // ZIPは検索全体で同じファイルハンドルと中央ディレクトリを再利用する。
     // エントリごとの再オープンは最大10,000回の中央ディレクトリ再解析になるため避ける。
     let mut zip_archive = match backend {
-        SourceBackend::Zip(source) => Some(
-            source
-                .archive
-                .lock()
-                .map_err(|_| "ZIPアーカイブのロックに失敗しました".to_string())?,
-        ),
+        SourceBackend::Zip(source) => Some(source.lock_archive()?),
         SourceBackend::Native(_) => None,
     };
     for path in paths {
@@ -167,11 +164,7 @@ fn search_documents(
             break;
         }
         if let SourceBackend::Zip(source) = backend {
-            let compressed_size = source
-                .entries
-                .get(&path)
-                .map(|entry| entry.compressed_size)
-                .unwrap_or_default();
+            let compressed_size = source.compressed_size(&path);
             total_compressed_bytes = total_compressed_bytes.saturating_add(compressed_size);
             if total_compressed_bytes > MAX_SEARCH_TOTAL_COMPRESSED_BYTES {
                 truncated = true;

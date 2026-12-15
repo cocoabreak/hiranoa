@@ -192,7 +192,7 @@
     aria-labelledby="settings-dialog-title"
     tabindex="-1"
     use:focusTrap={{ onEscape: onclose }}
-    class="flex h-[min(44rem,calc(100vh-2rem))] w-[min(56rem,calc(100vw-2rem))] flex-col rounded-lg border bg-background shadow-xl"
+    class="flex h-[min(44rem,calc(100vh-2rem))] w-[min(56rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border bg-background shadow-(--dialog-shadow)"
   >
     <div class="flex shrink-0 items-center justify-between border-b px-4 py-3">
       <h2 id="settings-dialog-title" class="text-sm font-semibold">{m.settings.title}</h2>
@@ -208,16 +208,16 @@
     <div class="flex min-h-0 flex-1 flex-col sm:flex-row">
       <nav
         aria-label={m.settings.categoryNavigation}
-        class="flex shrink-0 overflow-x-auto border-b bg-muted/20 p-2 sm:w-44 sm:flex-col sm:overflow-visible sm:border-r sm:border-b-0"
+        class="flex shrink-0 overflow-x-auto border-b bg-panel p-2 sm:w-44 sm:flex-col sm:overflow-visible sm:border-r sm:border-b-0"
       >
         {#each categories as category (category.id)}
           <button
             type="button"
             aria-current={activeCategory === category.id ? "page" : undefined}
             onclick={() => (activeCategory = category.id)}
-            class="shrink-0 border-b-2 px-3 py-2 text-left text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground sm:border-b-0 sm:border-l-2 {activeCategory ===
+            class="my-0.5 shrink-0 rounded-md px-3 py-2 text-left text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground {activeCategory ===
             category.id
-              ? 'border-primary bg-accent text-foreground'
+              ? 'bg-accent text-primary'
               : 'border-transparent text-muted-foreground'}"
           >
             {category.label}

@@ -47,6 +47,8 @@ export interface SafeOutlineHeading extends TocHeading {
 }
 
 export interface Tab {
+  /** 内蔵サンプルはメモリ上だけで開き、ファイル履歴やセッションに残さない。 */
+  sample?: boolean;
   id: string;
   path: string;
   document?: DocumentRef;

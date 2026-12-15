@@ -17,7 +17,11 @@ export function logicalElementId(element: Element): string {
 }
 
 /** Canonical anchors remain available for navigation, reference copy, and user CSS. */
-export function namespaceViewDom(root: HTMLElement, scope: string): void {
+export function namespaceViewDom(
+  root: HTMLElement,
+  scope: string,
+  options: { headingsOnly?: boolean } = {}
+): void {
   const logicalMapping = new Map<string, string>();
   const counts = new Map<string, number>();
   const elements = [...root.querySelectorAll("[id]")];
@@ -42,6 +46,9 @@ export function namespaceViewDom(root: HTMLElement, scope: string): void {
     if (!logicalMapping.has(logical)) logicalMapping.set(logical, id);
     element.id = id;
   }
+  // 固定タグで生成した長文では ID は見出しだけ。リンクの # は本文のクリック処理が解決する。
+  // SVG、ラベル、ARIA、スタイルの参照を全ノードから探す必要はない。
+  if (options.headingsOnly) return;
   const mapping = new Map<string, string>();
   const svgMappings = new Map<Element, Map<string, string>>();
   const svgOwners = new Map<Element, Element>();

@@ -1,7 +1,8 @@
 <script lang="ts">
   import { openOtherPaneLabel, moveOtherPaneLabel } from "$lib/pane-labels";
 
-  import { Pin, PinOff } from "@lucide/svelte";
+  import { runCommand } from "$lib/commands/registry";
+  import { Pin, PinOff, FileText, X, Plus } from "@lucide/svelte";
   import { Menu, MenuItem } from "@tauri-apps/api/menu";
   import { reopenRecentlyClosedTab } from "$lib/actions/tab-actions";
   import { tabStore as sharedtabStore } from "$lib/stores/tab.svelte";
@@ -211,14 +212,13 @@
   }
 </script>
 
-<div
-  class="flex h-9 shrink-0 items-stretch overflow-x-auto border-b bg-muted/30 scrollbar-thin print:hidden"
->
+<div class="flex h-[38px] shrink-0 items-stretch overflow-x-auto print:hidden">
   {#each tabStore.tabs as tab (tab.id)}
     <div
-      class="flex min-w-0 max-w-[200px] shrink-0 items-center border-r"
+      class="group flex min-w-0 max-w-[220px] shrink-0 items-center border-r px-1.5"
+      class:active-tab={tab.id === tabStore.activeTabId}
       class:bg-background={tab.id === tabStore.activeTabId}
-      class:bg-muted={tab.id !== tabStore.activeTabId}
+      class:text-muted-foreground={tab.id !== tabStore.activeTabId}
       class:opacity-50={draggedId === tab.id}
       class:ring-1={dropTargetId === tab.id}
       class:ring-primary={dropTargetId === tab.id}
@@ -236,19 +236,23 @@
       aria-label={tab.title}
     >
       <button
-        class="min-w-0 flex-1 cursor-grab truncate px-3 text-left text-xs"
+        class="flex h-full min-w-0 flex-1 cursor-grab items-center gap-1.5 px-1.5 text-left text-[13px] hover:text-heading"
+        aria-current={tab.id === tabStore.activeTabId ? "page" : undefined}
         class:text-muted-foreground={tab.status === "deleted"}
         data-tab-drag-handle
         onclick={() => activateTab(tab.id)}
         title={tab.displayPath ?? tab.path}
       >
         {#if tab.status === "deleted"}
-          <span class="mr-1 text-destructive">✕</span>
+          <X size={14} class="text-destructive" />
+        {:else}
+          <FileText size={14} class={tab.id === tabStore.activeTabId ? "text-primary" : ""} />
         {/if}
-        {tab.title}
+        <span class="truncate">{tab.title}</span>
       </button>
       <button
-        class="px-2 text-muted-foreground hover:text-foreground"
+        class="icon-button h-5 w-5 group-hover:opacity-100 group-focus-within:opacity-100"
+        class:opacity-0={!tab.pinned}
         onclick={() => tabStore.togglePin(tab.id)}
         aria-label={tab.pinned ? m.tabs.unpin : m.tabs.pin}
         title={tab.pinned ? m.tabs.unpin : m.tabs.pin}
@@ -261,17 +265,31 @@
       </button>
       {#if !tab.pinned}
         <button
-          class="px-2 text-muted-foreground hover:text-foreground"
+          class="icon-button h-5 w-5"
           onclick={() => tabStore.closeAndUnwatch(tab.id)}
           aria-label={m.tabs.close}
         >
-          ✕
+          <X size={14} />
         </button>
       {/if}
     </div>
   {/each}
 
-  {#if tabStore.tabs.length === 0}
-    <div class="flex items-center px-3 text-xs text-muted-foreground">{m.tabs.openFilePrompt}</div>
-  {/if}
+  <button
+    class="icon-button mx-1 self-center"
+    title={m.common.openFile + " (Ctrl+O)"}
+    aria-label={m.common.openFile}
+    onclick={() => {
+      workspaceStore.activate(paneId);
+      runCommand("file.open");
+    }}
+  >
+    <Plus size={16} />
+  </button>
 </div>
+
+<style>
+  .active-tab {
+    box-shadow: inset 0 2px hsl(var(--primary));
+  }
+</style>

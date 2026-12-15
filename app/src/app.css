@@ -1,55 +1,76 @@
-@import "tailwindcss";
+@import "tailwindcss" source("./");
 
-/* shadcn-svelte カラーシステム（HSL値） */
+/* 本文・パネル・操作部に共通の色。ユーザーの Markdown テーマは本文に限定する。 */
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 240 10% 3.9%;
-    --card: 0 0% 100%;
-    --card-foreground: 240 10% 3.9%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 240 10% 3.9%;
-    --primary: 240 5.9% 10%;
-    --primary-foreground: 0 0% 98%;
-    --secondary: 240 4.8% 95.9%;
-    --secondary-foreground: 240 5.9% 10%;
-    --muted: 240 4.8% 95.9%;
-    --muted-foreground: 240 3.8% 46.1%;
-    --accent: 240 4.8% 95.9%;
-    --accent-foreground: 240 5.9% 10%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 240 5.9% 90%;
-    --input: 240 5.9% 90%;
-    --ring: 240 5.9% 10%;
-    --radius: 0.5rem;
+    color-scheme: light;
+    --ui: "Segoe UI Variable Text", "Segoe UI", "Yu Gothic UI", "Meiryo UI", sans-serif;
+    --radius: 7px;
+    --rail-width: 49px;
+    --dialog-shadow: 0 20px 74px #112e2920, 0 3px 16px #162b2618;
+    --background: 48 100% 99%;
+    --foreground: 166 23.1% 17.8%;
+    --chrome: 80 17.6% 96.7%;
+    --panel: 105 16.7% 95.3%;
+    --rail: 170 46.5% 16.9%;
+    --heading: 168 48.2% 16.7%;
+    --hairline: 100 13.6% 91.4%;
+    --primary: 164 73.6% 23.7%;
+    --primary-foreground: 0 0% 100%;
+    --muted: 120 11.8% 93.3%;
+    --muted-foreground: 159 10.2% 38.4%;
+    --accent: 150 29.6% 89.4%;
+    --destructive: 7 51.2% 41%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 120 11.1% 87.6%;
+    --input: 138 14% 81.8%;
+    --card: var(--background);
+    --card-foreground: var(--foreground);
+    --popover: var(--background);
+    --popover-foreground: var(--foreground);
+    --secondary: var(--muted);
+    --secondary-foreground: var(--foreground);
+    --accent-foreground: var(--heading);
+    --ring: var(--primary);
   }
 
   .dark {
-    --background: 240 10% 3.9%;
-    --foreground: 0 0% 98%;
-    --card: 240 10% 3.9%;
-    --card-foreground: 0 0% 98%;
-    --popover: 240 10% 3.9%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 0 0% 98%;
-    --primary-foreground: 240 5.9% 10%;
-    --secondary: 240 3.7% 15.9%;
-    --secondary-foreground: 0 0% 98%;
-    --muted: 240 3.7% 15.9%;
-    --muted-foreground: 240 5% 64.9%;
-    --accent: 240 3.7% 15.9%;
-    --accent-foreground: 0 0% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 240 3.7% 15.9%;
-    --input: 240 3.7% 15.9%;
-    --ring: 240 4.9% 83.9%;
+    color-scheme: dark;
+    --dialog-shadow: 0 16px 56px #02090977, 0 2px 9px #00161045;
+    --background: 175 19.3% 11.2%;
+    --foreground: 154 21.2% 87.1%;
+    --chrome: 175 20.8% 10.4%;
+    --panel: 172 23.1% 12.7%;
+    --rail: 174 48.4% 12.2%;
+    --heading: 120 33.3% 94.7%;
+    --hairline: 167 19.2% 19.4%;
+    --primary: 156 53.9% 67.6%;
+    --primary-foreground: 161 39.3% 11%;
+    --muted: 170 20.9% 16.9%;
+    --muted-foreground: 158 13.1% 67.1%;
+    --accent: 164 30.9% 21.6%;
+    --destructive: 10 100% 77.1%;
+    --destructive-foreground: 161 39.3% 11%;
+    --border: 167 15.8% 22.4%;
+    --input: 163 15.6% 30.2%;
+    --card: var(--background);
+    --card-foreground: var(--foreground);
+    --popover: var(--background);
+    --popover-foreground: var(--foreground);
+    --secondary: var(--muted);
+    --secondary-foreground: var(--foreground);
+    --accent-foreground: var(--heading);
+    --ring: var(--primary);
   }
 }
 
 /* Tailwind v4 テーマ登録 — CSS変数をユーティリティクラスとして使用可能にする */
 @theme inline {
+  --color-chrome: hsl(var(--chrome));
+  --color-panel: hsl(var(--panel));
+  --color-heading: hsl(var(--heading));
+  --color-hairline: hsl(var(--hairline));
+  --font-sans: var(--ui);
   --color-background: hsl(var(--background));
   --color-foreground: hsl(var(--foreground));
   --color-card: hsl(var(--card));
@@ -77,6 +98,7 @@
     border-color: hsl(var(--border));
   }
   body {
+    font-family: var(--ui);
     background-color: hsl(var(--background));
     color: hsl(var(--foreground));
     overflow: hidden;
@@ -93,7 +115,70 @@
   }
 }
 
+@layer base {
+  button:enabled,
+  select:enabled,
+  summary {
+    cursor: pointer;
+  }
+  :is(button, a, [tabindex], input, textarea, select):focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: -2px;
+  }
+  :is(button, select, input):disabled {
+    cursor: default;
+  }
+  svg.lucide {
+    flex-shrink: 0;
+    stroke-width: 1.7;
+  }
+}
+@layer components {
+  .icon-button {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border-radius: var(--radius);
+    color: hsl(var(--muted-foreground));
+  }
+  .icon-button:hover:enabled {
+    background-color: hsl(var(--accent));
+    color: hsl(var(--heading));
+  }
+  .icon-button[aria-pressed="true"] {
+    color: hsl(var(--primary));
+  }
+  .icon-button:disabled {
+    opacity: 0.38;
+  }
+  .key-hint {
+    white-space: nowrap;
+    border-radius: 4px;
+    border: 1px solid hsl(var(--border));
+    background: hsl(var(--chrome));
+    color: hsl(var(--muted-foreground));
+    padding: 1px 5px;
+    font: 11px/16px var(--ui);
+  }
+  .panel-header {
+    min-height: 39px;
+    border-bottom: 1px solid hsl(var(--border));
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    font-size: 13px;
+    color: hsl(var(--heading));
+  }
+}
+
 @media screen {
+  * {
+    scrollbar-color: hsl(var(--muted-foreground) / 0.35) transparent;
+    scrollbar-width: thin;
+  }
   /* 本文を固定位置指定の基準にし、描画をアプリの操作 UI から分離する。 */
   .document-content {
     contain: paint;

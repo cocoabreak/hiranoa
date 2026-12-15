@@ -25,6 +25,7 @@ import { authorizePath } from "$lib/actions/security";
 import { openMarkdownFile } from "$lib/actions/file-actions";
 import { restoreExpandedDirectories } from "$lib/actions/explorer-actions";
 import {
+  captureSessionSnapshot,
   loadTabsOnStartup,
   discardSavedTabs,
   flushTabs,
@@ -33,6 +34,10 @@ import {
   saveAndFlushTabs,
   saveTabs,
 } from "$lib/tabs-store";
+import { sessionRestorePromptStore } from "$lib/stores/session-restore-prompt.svelte";
+import { openSample } from "$lib/actions/sample";
+import { contentStore } from "$lib/stores/content.svelte";
+import { i18n } from "$lib/i18n/index.svelte";
 import { workspaceStore } from "$lib/stores/workspace.svelte";
 import { tabStore } from "$lib/stores/tab.svelte";
 import { explorerStore } from "$lib/stores/explorer.svelte";
@@ -54,6 +59,50 @@ beforeEach(() => {
   sessionUiStateStore.clear();
   searchStore.restoreSessionState(null);
   mockedInvoke.mockResolvedValue(undefined);
+});
+
+describe("内蔵サンプル", () => {
+  it("復元の確認中や処理中にサンプルがペインやタブの枠を占有しない", () => {
+    sessionRestorePromptStore.show();
+    openSample();
+    expect(tabStore.allTabs).toHaveLength(0);
+    sessionRestorePromptStore.hide();
+    sessionRestorePromptStore.beginRestore();
+    openSample();
+    sessionRestorePromptStore.endRestore();
+    expect(tabStore.allTabs).toHaveLength(0);
+  });
+  it.each(["ja", "en"] as const)(
+    "%s のサンプルは実ファイルや復元用パスとして扱わない",
+    async (locale) => {
+      i18n.setLocale(locale);
+      tabStore.clearRecentlyClosed();
+      openSample();
+      const tab = tabStore.tabs[0];
+      expect(tab.sample).toBe(true);
+      expect(tab.document).toBeUndefined();
+      expect(contentStore.get(tab.path)?.raw).toContain(
+        locale === "ja" ? "**朝の光**が" : "**morning light** crossed"
+      );
+      searchStore.setQuery("sample query");
+      const snapshot = captureSessionSnapshot();
+      expect(snapshot.workspace?.panes[0].tabs).toEqual([]);
+      expect(JSON.stringify(snapshot)).not.toContain("sample query");
+      expect(mockedInvoke).not.toHaveBeenCalled();
+      await tabStore.closeAndUnwatch(tab.id);
+      expect(contentStore.get(tab.path)).toBeUndefined();
+      expect(tabStore.canReopenClosedTab).toBe(false);
+    }
+  );
+
+  it("サンプルの後で開いた文書を保存するときは除外後の位置を選択する", () => {
+    openSample();
+    tabStore.addOrActivate({ id: "a", path: "/notes/a.md", title: "a.md" });
+    tabStore.addOrActivate({ id: "b", path: "/notes/b.md", title: "b.md" });
+    const first = captureSessionSnapshot().workspace?.panes[0];
+    expect(first?.tabs.map((t) => t.path)).toEqual(["/notes/a.md", "/notes/b.md"]);
+    expect(first?.activeIndex).toBe(1);
+  });
 });
 
 describe("restoredActiveTabId", () => {

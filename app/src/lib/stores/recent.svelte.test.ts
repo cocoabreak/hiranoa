@@ -65,6 +65,26 @@ describe("recentStore", () => {
     expect(recentStore.folders.map((f) => f.path)).toEqual(["/y"]);
   });
 
+  it("保存形式が壊れた履歴はグループごとに検証し、型違い・重複・上限超過を除外する", () => {
+    const valid = { path: "/a.md", title: "a.md" };
+    recentStore.setAll({
+      files: [
+        null,
+        { path: 3, title: "x" },
+        { path: "/broken.md", title: 0 },
+        valid,
+        { ...valid, title: "duplicate" },
+      ],
+      folders: Array.from({ length: 25 }, (_, i) => ({ path: "/dir/" + i, title: String(i) })),
+      archives: "broken",
+    });
+    expect(recentStore.files).toEqual([valid]);
+    expect(recentStore.archives).toEqual([]);
+    expect(recentStore.folders).toHaveLength(10);
+    recentStore.setAll(null);
+    expect(recentStore.files).toEqual([]);
+  });
+
   it("removeFile は指定したファイルだけを削除する", () => {
     recentStore.addFile("/a.md");
     recentStore.addFile("/b.md");
