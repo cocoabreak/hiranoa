@@ -34,7 +34,7 @@ const myPlugin: ViewerPlugin = {
   engine: { displayName: "MyEngine", packageName: "my-engine" },
 
   // 以下のフックは必要なものだけ実装する
-  extendMarkdownIt?, fence?, postRender?, beforePrint?,
+  mayApplyToMarkdown?, extendMarkdownIt?, fence?, postRender?, beforePrint?,
 };
 
 export default myPlugin;
@@ -47,10 +47,15 @@ markdown-itのfenceルールは**同期関数**のため、非同期・DOM必須
 
 | フック                            | 用途                                                 | 実例                                           |
 | --------------------------------- | ---------------------------------------------------- | ---------------------------------------------- |
+| `mayApplyToMarkdown(content)`     | 本文に対象の構文が現れ得るかを同期的に判定する       | KaTeX（本文の `$` が2個未満なら省略）          |
 | `extendMarkdownIt(md)`            | 構文拡張（markdown-itプラグインの適用）。非同期可    | KaTeX（`$...$`）、Wikiリンク                   |
 | `fence.render(code, lang)`        | コードブロックの引き受け。**同期**でHTML文字列を返す | Mermaid（プレースホルダー生成）                |
 | `postRender(container, context)`  | DOM挿入後の後処理。cleanup関数を返す                 | Mermaid（遅延SVG化）、Wikiリンク（リンク解決） |
 | `beforePrint(container, context)` | 印刷（PDF出力）直前に遅延レンダリング等を完了させる  | Mermaid（未描画の図の即時レンダリング）        |
+
+`mayApplyToMarkdown` はフロントマターを除いた本文を受け取る。通常表示と履歴比較の両方で、
+`false` を返したプラグインの構文拡張とフェンス処理を省く。どちらも不要と断定できる場合だけ
+`false` を返すこと。判定を省略した場合や判定中に例外が発生した場合は通常どおり処理する。
 
 `postRender` / `beforePrint` の第2引数 `PostRenderContext` には表示中ファイルのパス・
 エクスプローラーのルート・.gitignore考慮設定・現在の表示言語（`locale`）が入る（`types.ts` 参照）。

@@ -2,6 +2,14 @@
 
 [Contents](index.md) · [日本語](../ja/open.md)
 
+## Try the sample
+
+The home screen appears when no documents are open. If Hiranoa asks whether to restore your previous session, answer that prompt first. Choose **Read a sample** to [try Find in page](navigate.md#find-a-place-in-the-current-document) without opening one of your own files. The sample stays out of your recent items.
+
+![The home screen with file, folder, and ZIP actions on the left and Read a sample on the right.](images/home.webp)
+
+When you have recent items, **Recent items** appears on the right and **Read a sample** moves to the left. The clock icon on the left also opens your recent items. If Hiranoa restores your previous tabs, close all tabs to return home.
+
 ## Read this manual in Hiranoa
 
 1. Start Hiranoa and press `Ctrl+Shift+O` to choose a folder. If you extracted the portable ZIP, open the `docs` folder beside `Hiranoa.exe` and select `manual`. In a local copy of the repository, select `docs/manual` as well.
@@ -15,8 +23,8 @@ Opening the whole manual folder puts the Japanese chapters and the annotation sc
 | What to open | How to open it |
 | --- | --- |
 | One Markdown file | Press `Ctrl+O` and select a `.md` or `.markdown` file. |
-| A folder of documents | Press `Ctrl+Shift+O`, choose the folder, and open a document from Explorer on the left. Press `Ctrl+B` to show or hide Explorer. |
-| A ZIP archive | Open the title-bar menu, choose **File → Open Archive...**, then select a document inside the archive in Explorer. You can read it without extracting the ZIP. |
+| A folder of documents | Press `Ctrl+Shift+O`, choose the folder, and open a document from Explorer on the left. Press `Ctrl+B` to show or hide the sidebar. |
+| A ZIP archive | Choose **Open ZIP** on the home screen or open the menu in the top left and choose **File → Open Archive...**, then select a document inside the archive in Explorer. You can read it without extracting the ZIP. |
 
 You can also drop a file, folder, or ZIP onto the window. If Hiranoa asks you to trust a folder, check that it contains the documents you intend to read.
 

@@ -5,12 +5,20 @@
 ## Find a place in the current document
 
 - **Jump to a heading.** Press `Ctrl+J` to show the table of contents on the right, then click a heading.
-- **Find a phrase.** Press `Ctrl+F`, type the words, and use the previous and next match buttons to step through the results.
+- **Find a phrase.** Press `Ctrl+F` and type the words. Press `Enter` for the next match, `Shift+Enter` for the previous one, or `Esc` to close the search.
 - **Follow a reference.** Click a local Markdown link or a Wiki link in the text. Press `Alt+Left` to go back and `Alt+Right` to go forward.
+
+### Find a phrase that spans bold text
+
+With the interface set to English, choose **Read a sample** on the home screen. Press `Ctrl+F` and search for “morning light crossed”. The words **morning light** are bold and “crossed” is plain text. They form one match. The example in the quote repeats the phrase, so there are two results. Click either row to jump to that passage.
+
+![Find in page lists two matches for “morning light crossed” and highlights the whole phrase across the end of the bold text.](images/inline-find.png)
+
+Matches can also span links and inline code. They stop at paragraph and table cell boundaries.
 
 ## Find a document in a folder or ZIP
 
-If you remember the file name, press `Ctrl+P` for Quick Open and type part of the name. If you remember words from the document, open the folder or ZIP that contains it, press `Ctrl+Shift+F`, and select a search result.
+When you open a folder or ZIP, **Search commands** in the title bar changes to **Search files**. Click it or press `Ctrl+P` and enter part of the file name. To search the contents, click the magnifying glass on the left or press `Ctrl+Shift+F` for **Full-text search**.
 
 If a file is missing from the tree or search results, check how Hiranoa handles hidden files and `.gitignore`. [Files settings](settings.md#files)
 
@@ -22,7 +30,7 @@ To find documents that link to the page you are reading, open **Links** in the s
 2. In Explorer, right-click the second document and choose **Split right and open**.
 3. Click in the pane you want to read. Pressing `Ctrl+F` now searches the document in that pane.
 
-To keep this pair for later, press `Ctrl+Shift+P`, find **Manage workspace layouts**, enter a name, and choose **Save current layout**. To restore it, select the saved layout and choose **Apply**. This replaces the current tabs and pane arrangement.
+To keep this pair for later, choose **Workspaces** on the left, enter a name, and choose **Save current layout**. To restore it, select the saved layout and choose **Apply**. This replaces the current tabs and pane arrangement.
 
 ## Compare an earlier version of the same document
 

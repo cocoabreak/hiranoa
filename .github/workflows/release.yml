@@ -114,9 +114,16 @@ jobs:
           $archivePath = Join-Path '${{ runner.temp }}' "$portableName.zip"
           New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
           Copy-Item -LiteralPath $binary -Destination (Join-Path $portableDir 'Hiranoa.exe')
-          Copy-Item -LiteralPath LICENSE, README.md, README.ja.md -Destination $portableDir
+          Copy-Item -LiteralPath LICENSE -Destination $portableDir
           $portableDocs = New-Item -ItemType Directory -Path (Join-Path $portableDir 'docs')
           Copy-Item -LiteralPath 'docs/manual' -Destination $portableDocs.FullName -Recurse
+          $images = New-Item -ItemType Directory -Path (Join-Path $portableDocs.FullName 'images')
+          Copy-Item -LiteralPath 'docs/images/hiranoa-logo-rounded.svg' -Destination $images.FullName
+          # Reuse the localized manual screenshots in the offline ZIP instead of bundling both GIFs.
+          foreach ($name in 'README.md', 'README.ja.md') {
+            $readme = (Get-Content -Raw -Encoding utf8 -LiteralPath $name) -replace 'docs/images/hiranoa-reading-(en|ja)\.gif', 'docs/manual/$1/images/home.webp'
+            Set-Content -LiteralPath (Join-Path $portableDir $name) -Value $readme -NoNewline -Encoding utf8
+          }
           Compress-Archive -Path (Join-Path $portableDir '*') -DestinationPath $archivePath
           & ./app/perf/check-windows-size.ps1 -ReleaseDir (Split-Path $binary) -Version $version -PortableZip $archivePath
 

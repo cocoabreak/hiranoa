@@ -13,10 +13,12 @@ Hiranoa is a fast, read-only viewer for local Markdown files and Markdown docume
 ## See it in action
 
 <p align="center">
-  <img src="docs/images/hiranoa-link-demo.gif" alt="Hiranoa previews a linked document, shows the local link graph, and opens a document by clicking a graph node" width="1000">
+  <img src="docs/images/hiranoa-reading-en.gif" alt="Hiranoa home screen and the built-in field notes for trying Find in page" width="1000">
 </p>
 
-<p align="center"><em>Preview linked documents, explore the local link graph, and click a node to jump to its document.</em></p>
+Choose **Read a sample** on the home screen, press `Ctrl+F`, and search for “morning light crossed”. Hiranoa finds **morning light** and the following word as one phrase, even where the bold text ends. [See the search example](docs/manual/en/navigate.md).
+
+Use the icons on the left to switch between Explorer, full-text search, links, and recent items. Click the active icon again to close the panel.
 
 ## Highlights
 
@@ -43,7 +45,7 @@ Hiranoa treats Markdown as potentially untrusted input. The guarantees below des
 - The WebView cannot silently add trusted folders. New folders require an OS-originated action or a native confirmation dialog.
 - On restart, Hiranoa restores trust only for the last explicitly approved Explorer root. It verifies that this is the same directory that was approved. Replacing the directory at the same path requires fresh approval.
 - Git history comparison is read-only and stays within the approved document and local repository scope. It uses no remote connections, Git hooks, or external diff tools. Approving history access does not grant broader file access.
-- Rendered HTML is sanitized, Mermaid uses strict security settings, and the app runs with a restrictive Content Security Policy.
+- The standard renderer sanitizes HTML. The faster path for long documents accepts a limited set of elements and attributes and escapes text. Documents with raw HTML or images use the standard renderer. Mermaid uses strict security settings, and the app runs with a restrictive Content Security Policy.
 - Local Markdown, images, custom CSS, searches, and directory traversal have type, size, or entry-count limits where applicable.
 - At startup, Hiranoa checks GitHub Releases for a newer version by default. This can be disabled in Settings. The update request does not include document contents or local file paths.
 - By default, external HTTPS images load only after you approve them for the current document. This policy also covers images in Mermaid diagrams. Exported HTML reflects the image permissions in effect at export time. Links in enlarged Mermaid diagrams are disabled.
@@ -62,7 +64,7 @@ This model limits what a malicious document can access, but it does not make an 
 | Back / Forward            | `Alt+Left` / `Alt+Right`      |
 | Next / previous tab       | `Ctrl+Tab` / `Ctrl+Shift+Tab` |
 | Close active tab          | `Ctrl+W`                      |
-| Toggle Explorer / outline | `Ctrl+B` / `Ctrl+J`           |
+| Toggle sidebar / outline  | `Ctrl+B` / `Ctrl+J`           |
 | Open settings             | `Ctrl+,`                      |
 | Content zoom              | `Ctrl++`, `Ctrl+-`, `Ctrl+0`  |
 

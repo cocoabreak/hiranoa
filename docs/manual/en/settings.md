@@ -2,7 +2,7 @@
 
 [Contents](index.md) · [日本語](../ja/settings.md)
 
-Press `Ctrl+,` or choose **File → Settings**. Changes take effect and are saved as you make them. When editing the properties shown above the document, choose **Save** in that section to apply your edits.
+Click the gear in the lower left, press `Ctrl+,`, or choose **File → Settings**. Changes take effect and are saved as you make them. When editing the properties shown above the document, choose **Save** in that section to apply your edits.
 
 ## View
 
