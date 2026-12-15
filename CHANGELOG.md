@@ -2,7 +2,7 @@
 
 All notable changes to Hiranoa (formerly FeatherMD) are documented in this file.
 
-## [0.5.0] - Unreleased
+## [0.5.0] - 2026-12-15
 
 ### Added
 
