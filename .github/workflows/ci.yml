@@ -148,9 +148,13 @@ jobs:
   windows-desktop-build:
     name: Windows desktop build
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:
@@ -185,10 +189,54 @@ jobs:
           path: app/perf/artifacts/
           retention-days: 14
 
+      - name: Build Tauri app
+        if: github.event_name != 'pull_request'
+        working-directory: app/src-tauri
+        run: cargo build --locked --no-default-features
+
+      - name: Build Windows x64 release for testing
+        if: github.event_name == 'pull_request'
+        working-directory: app
+        run: npm run tauri -- build --no-bundle -- --locked
+
       - name: Verify production E2E hooks are absent
         working-directory: app
         run: npm run e2e:check-production
 
-      - name: Build Tauri app
-        working-directory: app/src-tauri
-        run: cargo build --locked --no-default-features
+      - name: Package portable preview
+        if: github.event_name == 'pull_request'
+        id: preview
+        shell: pwsh
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          $id = "pr$env:PR_NUMBER-$($env:HEAD_SHA.Substring(0, 8))"
+          $package = & ./app/scripts/package-windows-portable.ps1 -OutputDirectory $env:RUNNER_TEMP -PreviewId $id
+          "path=$($package.Path)" >> $env:GITHUB_OUTPUT
+
+      - name: Upload Windows x64 portable preview
+        if: github.event_name == 'pull_request'
+        id: portable
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.preview.outputs.path }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Link to portable preview
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        env:
+          DOWNLOAD_URL: ${{ steps.portable.outputs.artifact-url }}
+          SHA256: ${{ steps.portable.outputs.artifact-digest }}
+        run: |
+          "### [Download Hiranoa for Windows x64]($env:DOWNLOAD_URL)" >> $env:GITHUB_STEP_SUMMARY
+          "Unsigned preview with potentially unreviewed PR code. Available for 14 days." >> $env:GITHUB_STEP_SUMMARY
+          "" >> $env:GITHUB_STEP_SUMMARY
+          "Test only changes you trust, in an isolated Windows profile. Within a profile, this build shares settings, history and trusted folders with the installed app. Close Hiranoa before extracting the ZIP and opening Hiranoa.exe." >> $env:GITHUB_STEP_SUMMARY
+          "" >> $env:GITHUB_STEP_SUMMARY
+          "Built from merge commit ``$env:GITHUB_SHA``." >> $env:GITHUB_STEP_SUMMARY
+          "" >> $env:GITHUB_STEP_SUMMARY
+          "SHA-256 ``$env:SHA256``" >> $env:GITHUB_STEP_SUMMARY
