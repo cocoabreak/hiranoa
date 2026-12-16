@@ -1,7 +1,8 @@
 use super::file::readers::native_image_mime_type;
 use super::file::trusted_paths::{final_path_for_file, open_path_attributes_without_links};
 use super::file::{
-    image_mime_type, trusted_paths::open_allowed_file, AllowedRoots, NativeDialogState,
+    dialogs::confirm_dialog, image_mime_type, trusted_paths::open_allowed_file, AllowedRoots,
+    NativeDialogState,
 };
 use super::sources::{DocumentRef, SourceRegistry};
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -14,8 +15,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager, State};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 mod objects;
 use objects::{GitDirectory, StagedObjects};
@@ -462,7 +462,7 @@ fn isolated_test_approval(file: &Path) -> bool {
 
 #[tauri::command]
 pub async fn open_git_history(
-    app: AppHandle,
+    window: WebviewWindow,
     document: DocumentRef,
     roots: State<'_, AllowedRoots>,
     registry: State<'_, SourceRegistry>,
@@ -477,7 +477,7 @@ pub async fn open_git_history(
     let file = registry.history_document_path(&document, &roots)?;
     let known_root = git_root(&file, Some(&roots))?;
     let guard = dialogs.try_acquire()?;
-    let ja = crate::menu::resolve_locale(&app) == "ja";
+    let ja = crate::menu::resolve_locale(window.app_handle()) == "ja";
     let display = super::file::normalize_path_for_display;
     let repository = match (&known_root, ja) {
         (Some(root), true) => format!("リポジトリ: {}", display(root)),
@@ -493,17 +493,12 @@ pub async fn open_git_history(
     } else {
         format!("Read Git history for this document and its images?\n\nDocument: {}\n{repository}\n\nNo files are changed. Normal folder access is not expanded.", display(&file))
     };
-    let approved = isolated_test_approval(&file)
-        || app
-            .dialog()
-            .message(prompt)
-            .title(if ja {
-                "Git履歴へのアクセス確認"
-            } else {
-                "Confirm Git history access"
-            })
-            .buttons(MessageDialogButtons::YesNo)
-            .blocking_show();
+    let title = if ja {
+        "Git履歴へのアクセス確認"
+    } else {
+        "Confirm Git history access"
+    };
+    let approved = isolated_test_approval(&file) || confirm_dialog(&window, title, prompt);
     drop(guard);
     if !approved {
         return Ok(None);
@@ -516,7 +511,7 @@ pub async fn open_git_history(
         None => git_root(&file, None)?.ok_or("No Git repository found")?,
     };
     let relative = file.strip_prefix(&root).map_err(err)?.to_path_buf();
-    let cache = app.path().app_cache_dir().map_err(err)?;
+    let cache = window.path().app_cache_dir().map_err(err)?;
     let (repository, commits, truncated) = tauri::async_runtime::spawn_blocking({
         let root = root.clone();
         let relative = relative.clone();

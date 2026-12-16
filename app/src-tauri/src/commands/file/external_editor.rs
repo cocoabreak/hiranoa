@@ -1,9 +1,9 @@
+use super::dialogs::{confirm_dialog, file_dialog};
 use super::{normalize_path_for_frontend, AllowedRoots, NativeDialogState};
 use crate::commands::has_markdown_extension;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::{AppHandle, State};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+use tauri::{Manager, State, WebviewWindow};
 
 pub struct ExternalEditorState(Mutex<Option<PathBuf>>);
 
@@ -27,14 +27,12 @@ impl ExternalEditorState {
 
 #[tauri::command]
 pub async fn pick_external_editor(
-    app: AppHandle,
+    window: WebviewWindow,
     editors: State<'_, ExternalEditorState>,
     dialogs: State<'_, NativeDialogState>,
 ) -> Result<Option<String>, String> {
     let _dialog_guard = dialogs.try_acquire()?;
-    let selected = app
-        .dialog()
-        .file()
+    let selected = file_dialog(&window)
         .add_filter("Executable", &["exe", "bat", "cmd"])
         .blocking_pick_file();
     let Some(selected) = selected else {
@@ -50,7 +48,7 @@ pub async fn pick_external_editor(
 
 #[tauri::command]
 pub async fn authorize_external_editor(
-    app: AppHandle,
+    window: WebviewWindow,
     path: String,
     editors: State<'_, ExternalEditorState>,
     dialogs: State<'_, NativeDialogState>,
@@ -61,7 +59,7 @@ pub async fn authorize_external_editor(
     }
 
     let _dialog_guard = dialogs.try_acquire()?;
-    let locale = crate::menu::resolve_locale(&app);
+    let locale = crate::menu::resolve_locale(window.app_handle());
     let (title, prompt) = if locale == "ja" {
         (
             "外部エディターの確認",
@@ -79,12 +77,7 @@ pub async fn authorize_external_editor(
             ),
         )
     };
-    let approved = app
-        .dialog()
-        .message(prompt)
-        .title(title)
-        .buttons(MessageDialogButtons::YesNo)
-        .blocking_show();
+    let approved = confirm_dialog(&window, title, prompt);
     if approved {
         editors.set(canonical);
     }
