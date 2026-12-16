@@ -1,3 +1,9 @@
+---
+description: Change the interface language, fonts, external image permissions, and default layout for Mermaid diagrams.
+lang: en
+tags: [mermaid, settings]
+---
+
 # Settings
 
 [Contents](index.md) · [日本語](../ja/settings.md)

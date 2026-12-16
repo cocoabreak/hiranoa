@@ -24,6 +24,12 @@ If a file is missing from the tree or search results, check how Hiranoa handles 
 
 To find documents that link to the page you are reading, open **Links** in the sidebar. Choose **Show local link graph** to see how the documents connect, then click a document node to open it.
 
+## Find the English chapters about Mermaid
+
+1. Press `Ctrl+Shift+O` and open the `docs/manual` folder. Press `Ctrl+Shift+F` to open the search panel and select **Properties**.
+2. Choose **Add condition**, enter `tags` as the property, select **Value equals**, and enter `mermaid` as the value. Add a second condition with `lang` as the property, **Value equals**, and `en` as the value.
+3. Read the descriptions in the results. Open **View diagrams and images** to enlarge a diagram, **Settings** to change its default layout, or **Print and export** to save it as a PNG. Change `en` to `ja` to see the same three chapters in Japanese.
+
 ## Read two documents side by side
 
 1. Open the document you want to keep on the left.

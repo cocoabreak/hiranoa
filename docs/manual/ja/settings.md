@@ -1,3 +1,9 @@
+---
+description: 表示言語やフォント、外部画像の読み込み、Mermaid 図の既定レイアウトを変更する方法を紹介します。
+lang: ja
+tags: [mermaid, settings]
+---
+
 # 設定
 
 [目次](index.md) · [English](../en/settings.md)

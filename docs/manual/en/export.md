@@ -1,3 +1,9 @@
+---
+description: Print a document, save it as PDF or HTML, or export a single Mermaid diagram as SVG or PNG.
+lang: en
+tags: [mermaid, export]
+---
+
 # Print and export
 
 [Contents](index.md) · [日本語](../ja/export.md)

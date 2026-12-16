@@ -1,3 +1,9 @@
+---
+description: Mermaid 図を拡大して Dagre と ELK の配置を見比べる方法や、ブロックされた外部画像を表示する手順を紹介します。
+lang: ja
+tags: [mermaid, images]
+---
+
 # 図と画像を見る
 
 [目次](index.md) · [English](../en/diagrams.md)

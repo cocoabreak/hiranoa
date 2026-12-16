@@ -1,3 +1,9 @@
+---
+description: 文書を印刷したり PDF や HTML で保存したりする手順と、Mermaid 図だけを SVG や PNG に書き出す方法を紹介します。
+lang: ja
+tags: [mermaid, export]
+---
+
 # 印刷と書き出し
 
 [目次](index.md) · [English](../en/export.md)
