@@ -2,6 +2,21 @@
 
 All notable changes to Hiranoa (formerly FeatherMD) are documented in this file.
 
+## [0.5.1] - 2026-12-16
+
+### Fixed
+
+- Native confirmation, open, and save dialogs now stay in front of the Hiranoa window that opened them. When you drop a folder onto Hiranoa, the access prompt no longer gets hidden behind the window. You can still use the link graph alongside the main window.
+
+### Documentation
+
+- The [English](docs/manual/en/navigate.md) and [Japanese](docs/manual/ja/navigate.md) guides now show how to find the three chapters about Mermaid in each language using the `tags` and `lang` properties.
+- Updated the project backlog to distinguish proposed improvements from features already available in Hiranoa.
+
+### Security
+
+- Updated Tauri to 2.13.1 and related dependencies to resolve a [GLib iterator safety issue](https://rustsec.org/advisories/RUSTSEC-2024-0429.html) on Linux. Updated the development dependency `semver` to 7.8.6 to fix a [denial of service issue in version range parsing](https://github.com/advisories/GHSA-rfgr-cjwv-66j6).
+
 ## [0.5.0] - 2026-12-15
 
 ### Added
