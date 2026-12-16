@@ -1,7 +1,6 @@
-use crate::commands::file::NativeDialogState;
+use crate::commands::file::{dialogs::file_dialog, NativeDialogState};
 use std::path::PathBuf;
-use tauri::{AppHandle, State};
-use tauri_plugin_dialog::DialogExt;
+use tauri::{State, WebviewWindow};
 
 const MAX_EXPORT_BYTES: usize = 64 * 1024 * 1024;
 
@@ -78,14 +77,12 @@ fn validate_selected_extension(path: PathBuf, extension: &str) -> Result<PathBuf
 }
 
 fn pick_export_path(
-    app: &AppHandle,
+    window: &WebviewWindow,
     filter_name: &'static str,
     extension: &'static str,
     suggested_name: &str,
 ) -> Result<Option<PathBuf>, String> {
-    let selected = app
-        .dialog()
-        .file()
+    let selected = file_dialog(window)
         .add_filter(filter_name, &[extension])
         .set_file_name(if extension == "json" {
             suggested_file_name(
@@ -107,7 +104,7 @@ fn pick_export_path(
 
 #[tauri::command]
 pub async fn save_text_export(
-    app: AppHandle,
+    window: WebviewWindow,
     dialogs: State<'_, NativeDialogState>,
     format: String,
     suggested_name: String,
@@ -119,7 +116,7 @@ pub async fn save_text_export(
     }
     validate_export_size(contents.len())?;
     let _dialog_guard = dialogs.try_acquire()?;
-    let Some(path) = pick_export_path(&app, filter_name, extension, &suggested_name)? else {
+    let Some(path) = pick_export_path(&window, filter_name, extension, &suggested_name)? else {
         return Ok(false);
     };
     if format == "annotations"
@@ -150,7 +147,7 @@ fn write_annotations(path: &std::path::Path, contents: &[u8]) -> std::io::Result
 
 #[tauri::command]
 pub async fn save_binary_export(
-    app: AppHandle,
+    window: WebviewWindow,
     dialogs: State<'_, NativeDialogState>,
     format: String,
     suggested_name: String,
@@ -159,7 +156,7 @@ pub async fn save_binary_export(
     let (filter_name, extension) = binary_export_spec(&format)?;
     validate_export_size(contents.len())?;
     let _dialog_guard = dialogs.try_acquire()?;
-    let Some(path) = pick_export_path(&app, filter_name, extension, &suggested_name)? else {
+    let Some(path) = pick_export_path(&window, filter_name, extension, &suggested_name)? else {
         return Ok(false);
     };
     std::fs::write(path, contents).map_err(|error| error.to_string())?;

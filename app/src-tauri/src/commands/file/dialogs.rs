@@ -4,8 +4,8 @@ use super::trusted_paths::{AllowedRoots, ShareQuery};
 use crate::commands::has_markdown_extension;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use tauri::{AppHandle, State};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+use tauri::{Manager, State, WebviewWindow, Wry};
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, MessageDialogButtons};
 
 pub struct NativeDialogState(AtomicBool);
 
@@ -30,15 +30,30 @@ impl Drop for NativeDialogGuard<'_> {
     }
 }
 
+// 呼び出し元を親にして、ダイアログが本体の背面へ隠れるのを防ぐ。
+pub(crate) fn file_dialog(window: &WebviewWindow) -> FileDialogBuilder<Wry> {
+    window.dialog().file().set_parent(window)
+}
+
+pub(crate) fn confirm_dialog(window: &WebviewWindow, title: &str, prompt: String) -> bool {
+    window
+        .dialog()
+        .message(prompt)
+        .parent(window)
+        .title(title)
+        .buttons(MessageDialogButtons::YesNo)
+        .blocking_show()
+}
+
 enum ShareGrant {
     Folder,
     FolderOrContainingFolder,
     Archive,
 }
 
-fn confirm_share_query(app: &AppHandle, path: &Path, grant: ShareGrant) -> bool {
+fn confirm_share_query(window: &WebviewWindow, path: &Path, grant: ShareGrant) -> bool {
     let path = normalize_path_for_display(path);
-    let locale = crate::menu::resolve_locale(app);
+    let locale = crate::menu::resolve_locale(window.app_handle());
     let (title, prompt) = if locale == "ja" {
         let scope = match grant {
             ShareGrant::Folder => "このフォルダー内のファイル",
@@ -64,16 +79,12 @@ fn confirm_share_query(app: &AppHandle, path: &Path, grant: ShareGrant) -> bool 
             format!("Allow Windows to connect to this network path?\nThis grants access to {scope}.\n\n{path}"),
         )
     };
-    app.dialog()
-        .message(prompt)
-        .title(title)
-        .buttons(MessageDialogButtons::YesNo)
-        .blocking_show()
+    confirm_dialog(window, title, prompt)
 }
 
 fn query_share_authorization<'a>(
     state: &AllowedRoots,
-    app: &AppHandle,
+    window: &WebviewWindow,
     dialogs: &'a NativeDialogState,
     path: &str,
     grant: ShareGrant,
@@ -82,7 +93,7 @@ fn query_share_authorization<'a>(
     let mut guard = None;
     let query = state.query_share(path, |target| {
         guard = Some(dialogs.try_acquire()?);
-        Ok(confirm_share_query(app, target, grant))
+        Ok(confirm_share_query(window, target, grant))
     })?;
     Ok((query, guard))
 }
@@ -91,14 +102,14 @@ fn query_share_authorization<'a>(
 /// WebViewはこの確認を迂回して信頼範囲を拡張できない。
 #[tauri::command]
 pub async fn authorize_path(
-    app: AppHandle,
+    window: WebviewWindow,
     path: String,
     state: State<'_, AllowedRoots>,
     dialogs: State<'_, NativeDialogState>,
 ) -> Result<bool, String> {
     let (share, _share_guard) = query_share_authorization(
         &state,
-        &app,
+        &window,
         &dialogs,
         &path,
         ShareGrant::FolderOrContainingFolder,
@@ -118,8 +129,16 @@ pub async fn authorize_path(
 
     let root = AllowedRoots::root_for_path(&path)?;
     let _dialog_guard = dialogs.try_acquire()?;
-    let locale = crate::menu::resolve_locale(&app);
-    let display_root = normalize_path_for_display(&root);
+    let approved = confirm_folder_access(&window, &root);
+    if approved {
+        state.register_root_path(root);
+    }
+    Ok(approved)
+}
+
+fn confirm_folder_access(window: &WebviewWindow, root: &Path) -> bool {
+    let locale = crate::menu::resolve_locale(window.app_handle());
+    let display_root = normalize_path_for_display(root);
     let (title, prompt) = if locale == "ja" {
         (
             "フォルダーへのアクセス確認",
@@ -135,28 +154,19 @@ pub async fn authorize_path(
         )
     };
 
-    let approved = app
-        .dialog()
-        .message(prompt)
-        .title(title)
-        .buttons(MessageDialogButtons::YesNo)
-        .blocking_show();
-    if approved {
-        state.register_root_path(root);
-    }
-    Ok(approved)
+    confirm_dialog(window, title, prompt)
 }
 
 /// ZIPアーカイブ単体の認可。親フォルダーへ信頼範囲を広げない。
 #[tauri::command]
 pub async fn authorize_archive_path(
-    app: AppHandle,
+    window: WebviewWindow,
     path: String,
     state: State<'_, AllowedRoots>,
     dialogs: State<'_, NativeDialogState>,
 ) -> Result<bool, String> {
     let (share, _share_guard) =
-        query_share_authorization(&state, &app, &dialogs, &path, ShareGrant::Archive)?;
+        query_share_authorization(&state, &window, &dialogs, &path, ShareGrant::Archive)?;
     match share {
         ShareQuery::Declined => return Ok(false),
         ShareQuery::Trusted(canonical) => {
@@ -174,16 +184,11 @@ pub async fn authorize_archive_path(
         return Ok(true);
     }
     let _dialog_guard = dialogs.try_acquire()?;
-    let locale = crate::menu::resolve_locale(&app);
+    let locale = crate::menu::resolve_locale(window.app_handle());
     let display_path = normalize_path_for_display(&archive);
     let (title, prompt) = archive_access_prompt(&locale, &display_path);
 
-    let approved = app
-        .dialog()
-        .message(prompt)
-        .title(title)
-        .buttons(MessageDialogButtons::YesNo)
-        .blocking_show();
+    let approved = confirm_dialog(&window, title, prompt);
     if approved {
         state.register_zip_file_if_unchanged(&path, &archive)?;
     }
@@ -207,14 +212,14 @@ fn archive_access_prompt(locale: &str, display_path: &str) -> (&'static str, Str
 /// Explorerルート用の認可。承認済みのディレクトリを唯一の永続信頼へ置換する。
 #[tauri::command]
 pub async fn authorize_folder_path(
-    app: AppHandle,
+    window: WebviewWindow,
     path: String,
     state: State<'_, AllowedRoots>,
     persistent: State<'_, PersistentExplorerRoot>,
     dialogs: State<'_, NativeDialogState>,
 ) -> Result<bool, String> {
     let (share, _share_guard) =
-        query_share_authorization(&state, &app, &dialogs, &path, ShareGrant::Folder)?;
+        query_share_authorization(&state, &window, &dialogs, &path, ShareGrant::Folder)?;
     let (share_path, confirmed) = match share {
         ShareQuery::Declined => return Ok(false),
         ShareQuery::Local => (None, false),
@@ -234,52 +239,29 @@ pub async fn authorize_folder_path(
     }
 
     if confirmed {
-        persist_explorer_root(&app, &state, &persistent, root)?;
+        persist_explorer_root(window.app_handle(), &state, &persistent, root)?;
         return Ok(true);
     }
 
     let _dialog_guard = dialogs.try_acquire()?;
-    let locale = crate::menu::resolve_locale(&app);
-    let display_root = normalize_path_for_display(root.path());
-    let (title, prompt) = if locale == "ja" {
-        (
-            "フォルダーへのアクセス確認",
-            format!(
-                "次のフォルダー内のファイルへのアクセスを許可しますか？\n\n{}",
-                display_root
-            ),
-        )
-    } else {
-        (
-            "Confirm folder access",
-            format!("Allow access to files in this folder?\n\n{}", display_root),
-        )
-    };
-    let approved = app
-        .dialog()
-        .message(prompt)
-        .title(title)
-        .buttons(MessageDialogButtons::YesNo)
-        .blocking_show();
+    let approved = confirm_folder_access(&window, root.path());
     if approved {
         if ExplorerRoot::inspect(requested)? != root {
             return Err("確認中にフォルダーの参照先が変更されました".to_string());
         }
-        persist_explorer_root(&app, &state, &persistent, root)?;
+        persist_explorer_root(window.app_handle(), &state, &persistent, root)?;
     }
     Ok(approved)
 }
 
 #[tauri::command]
 pub async fn pick_markdown_file(
-    app: AppHandle,
+    window: WebviewWindow,
     state: State<'_, AllowedRoots>,
     dialogs: State<'_, NativeDialogState>,
 ) -> Result<Option<String>, String> {
     let _dialog_guard = dialogs.try_acquire()?;
-    let selected = app
-        .dialog()
-        .file()
+    let selected = file_dialog(&window)
         .add_filter("Markdown", &["md", "markdown"])
         .blocking_pick_file();
     let Some(selected) = selected else {
@@ -314,13 +296,13 @@ mod tests {
 
 #[tauri::command]
 pub async fn pick_folder(
-    app: AppHandle,
+    window: WebviewWindow,
     state: State<'_, AllowedRoots>,
     persistent: State<'_, PersistentExplorerRoot>,
     dialogs: State<'_, NativeDialogState>,
 ) -> Result<Option<String>, String> {
     let _dialog_guard = dialogs.try_acquire()?;
-    let selected = app.dialog().file().blocking_pick_folder();
+    let selected = file_dialog(&window).blocking_pick_folder();
     let Some(selected) = selected else {
         return Ok(None);
     };
@@ -328,20 +310,18 @@ pub async fn pick_folder(
         .into_path()
         .map_err(|e| format!("選択したパスを解決できません: {}", e))?;
     let root = ExplorerRoot::inspect(&path)?;
-    persist_explorer_root(&app, &state, &persistent, root)?;
+    persist_explorer_root(window.app_handle(), &state, &persistent, root)?;
     Ok(Some(path.to_string_lossy().replace('\\', "/")))
 }
 
 #[tauri::command]
 pub async fn pick_zip_file(
-    app: AppHandle,
+    window: WebviewWindow,
     state: State<'_, AllowedRoots>,
     dialogs: State<'_, NativeDialogState>,
 ) -> Result<Option<String>, String> {
     let _dialog_guard = dialogs.try_acquire()?;
-    let selected = app
-        .dialog()
-        .file()
+    let selected = file_dialog(&window)
         .add_filter("ZIP archive", &["zip"])
         .blocking_pick_file();
     let Some(selected) = selected else {
@@ -363,14 +343,12 @@ pub async fn pick_zip_file(
 
 #[tauri::command]
 pub async fn pick_custom_css(
-    app: AppHandle,
+    window: WebviewWindow,
     state: State<'_, AllowedRoots>,
     dialogs: State<'_, NativeDialogState>,
 ) -> Result<Option<String>, String> {
     let _dialog_guard = dialogs.try_acquire()?;
-    let selected = app
-        .dialog()
-        .file()
+    let selected = file_dialog(&window)
         .add_filter("CSS", &["css"])
         .blocking_pick_file();
     let Some(selected) = selected else {

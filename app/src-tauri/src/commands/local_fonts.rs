@@ -1,11 +1,10 @@
-use crate::commands::file::NativeDialogState;
+use crate::commands::file::{dialogs::file_dialog, NativeDialogState};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{ipc::Response, AppHandle, Manager, State, WebviewWindow};
-use tauri_plugin_dialog::DialogExt;
 
 const FONT_DIR: &str = "local-fonts";
 const CONTAINER_MAGIC: &[u8; 8] = b"FMDLF001";
@@ -406,9 +405,7 @@ pub async fn pick_local_font(
 ) -> Result<Option<LocalFontInfo>, String> {
     ensure_main_window(&window)?;
     let _dialog_guard = dialogs.try_acquire()?;
-    let selected = app
-        .dialog()
-        .file()
+    let selected = file_dialog(&window)
         .add_filter("Font", &["woff2", "ttf", "otf"])
         .blocking_pick_file();
     let Some(selected) = selected else {
