@@ -364,6 +364,7 @@
     {#if !notes.length && current && !readFailed}<p>{m.empty} {rendered ? m.select : ""}</p>{/if}
     {#each orderedNotes as n (n.id)}
       <article class="mb-3 border-s-[3px] px-2 py-1" data-color={n.color}>
+        <span class="annotation-key"><span aria-hidden="true"></span>{m[n.color]}</span>
         {#if ranges.has(n.id)}
           <button
             class="block w-full text-start text-sm font-medium"
@@ -459,6 +460,9 @@
   article[data-color="pink"] {
     border-color: #f472b6;
   }
+  .annotation-key {
+    display: none;
+  }
   :global(::highlight(hiranoa-note-yellow)) {
     background-color: #fde68a;
     color: #1c1917;
@@ -470,5 +474,36 @@
   :global(::highlight(hiranoa-note-pink)) {
     background-color: #fbcfe8;
     color: #1c1917;
+  }
+  @media screen and (forced-colors: active) {
+    .annotation-key {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+      font-weight: 600;
+    }
+    .annotation-key span {
+      width: 2em;
+      border-bottom: 2px solid CanvasText;
+    }
+    article[data-color="blue"] .annotation-key span {
+      border-bottom-style: dotted;
+    }
+    article[data-color="pink"] .annotation-key span {
+      border-bottom-style: dashed;
+    }
+    :global(::highlight(hiranoa-note-yellow)),
+    :global(::highlight(hiranoa-note-blue)),
+    :global(::highlight(hiranoa-note-pink)) {
+      background-color: Highlight;
+      color: HighlightText;
+      text-decoration: underline solid HighlightText 2px;
+    }
+    :global(::highlight(hiranoa-note-blue)) {
+      text-decoration-style: dotted;
+    }
+    :global(::highlight(hiranoa-note-pink)) {
+      text-decoration-style: dashed;
+    }
   }
 </style>

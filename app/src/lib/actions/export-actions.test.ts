@@ -5,7 +5,10 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ message: vi.fn() }));
 vi.mock("$lib/local-fonts/local-fonts.svelte", () => ({ waitForLocalFonts: async () => {} }));
 vi.mock("$lib/plugins/mermaid/renderer", () => ({ renderMermaid: vi.fn() }));
 vi.mock("$lib/plugins/mermaid/restricted", () => ({
-  getRestrictedRenderer: async () => async () => "<svg><text>受付</text></svg>",
+  getRestrictedRenderer: async () => async () => ({
+    svg: "<svg><text>受付</text></svg>",
+    defaultTheme: true,
+  }),
 }));
 
 import { invoke } from "@tauri-apps/api/core";
@@ -101,6 +104,8 @@ describe("native export commands", () => {
     expect(saved.querySelector("img")?.getAttribute("alt")).toBe("本");
     expect(saved.querySelector("button, .pane-label, .pane-active, .active-tab")).toBeNull();
     expect(contents).not.toContain(":focus-visible");
+    expect(contents).not.toContain("data-hiranoa-screen");
+    expect(contents).not.toContain("#738d87");
   });
 
   it("一括描画の上限を超えた図はソースのまま保存する", async () => {
@@ -117,7 +122,7 @@ describe("native export commands", () => {
     settingsStore.setExternalImagePolicy("allow");
     vi.mocked(renderMermaid).mockImplementation(async () => {
       settingsStore.setExternalImagePolicy("block");
-      return "<svg></svg>";
+      return { svg: "<svg></svg>", defaultTheme: true };
     });
     const code = encodeURIComponent('flowchart LR; A@{ img: "https://example.invalid/logo.png" }');
     const diagram = `<div class="mermaid-pending" data-code="${code}"></div>`;

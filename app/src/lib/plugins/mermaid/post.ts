@@ -17,6 +17,15 @@ const MESSAGES = {
 const RENDER_TIMEOUT_MS = 8000;
 const activeRenders = new WeakMap<HTMLElement, Promise<void>>();
 
+// Only a div outside an SVG may host the viewer's controls. A document can
+// include the same classes on its own SVG, which is serialized when saved.
+export function diagramContainers(root: HTMLElement | DocumentFragment, includeProcessing = false) {
+  const selector = includeProcessing ? ".mermaid-pending, .mermaid-processing" : ".mermaid-pending";
+  return [...root.querySelectorAll(selector)].filter(
+    (el): el is HTMLDivElement => el instanceof HTMLDivElement && !el.closest("svg")
+  );
+}
+
 // A print request may outlive the lazy observer that started a render.
 export async function renderOne(...args: Parameters<typeof drawDiagram>): Promise<void> {
   const [element] = args;
@@ -92,7 +101,7 @@ async function drawDiagram(
     if (!isCurrent()) return;
 
     // タイムアウト付きで描画（hangするダイアグラムへの対策）
-    const svg = await Promise.race([
+    const { svg, defaultTheme } = await Promise.race([
       render(
         renderId,
         code,
@@ -119,7 +128,7 @@ async function drawDiagram(
     el.innerHTML = svg;
     if (svgTools && scope) svgTools.namespaceGeneratedSvg(el, `view-${scope}`, viewRoot);
     el.classList.replace("mermaid-processing", "mermaid-rendered");
-    lightbox?.addMermaidExpandButton(el);
+    lightbox?.setupMermaidView(el, defaultTheme);
   } catch (e) {
     if (!isCurrent()) return;
     if (!restricted && !mayLoadImages()) {
@@ -161,7 +170,7 @@ export function setupLazyMermaid(
   blockLocalResources = false,
   layout?: MermaidLayoutPolicy
 ): () => void {
-  const pending = container.querySelectorAll<HTMLElement>(".mermaid-pending");
+  const pending = diagramContainers(container);
   if (pending.length === 0) return () => {};
 
   let disposed = false;

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/svelte";
-import { tick } from "svelte";
+import { flushSync, tick } from "svelte";
 import { searchStore } from "$lib/stores/search.svelte";
 import { i18n } from "$lib/i18n/index.svelte";
 import SearchBar from "./SearchBar.svelte";
@@ -43,6 +43,49 @@ describe("ページ内検索バー", () => {
     unmount();
     await vi.advanceTimersByTimeAsync(200);
     expect(searchStore.query).toBe("second");
+  });
+
+  it("本文の一致と原文だけの行を区別し、選択した行だけに装飾と aria-current を付ける", async () => {
+    render(SearchBar);
+    const result = { before: "", after: "", match: "first" };
+    searchStore.setResult(2, null);
+    searchStore.setResults(
+      [
+        { ...result, line: 3, markIndex: 0 },
+        { ...result, line: 4 },
+        { ...result, line: 5, markIndex: 1 },
+      ],
+      false
+    );
+    flushSync();
+    const rows = screen.getAllByRole("button", { name: /first/ });
+    for (const row of rows) row.scrollIntoView = vi.fn();
+    await tick();
+    expect(rows).toHaveLength(3);
+    function checkRow(index: number) {
+      rows.forEach((row, i) => {
+        expect(row.getAttribute("aria-current")).toBe(i === index ? "true" : null);
+        const sign = row.querySelector('[aria-hidden="true"]');
+        expect(sign?.textContent).toBe(i === index ? "▶" : "");
+        expect(sign).not.toHaveAttribute("tabindex");
+        expect(row).not.toHaveAccessibleName(/▶/);
+      });
+    }
+    checkRow(0);
+    await fireEvent.click(rows[1]);
+    checkRow(1);
+    expect(rows[1].scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+    const input = screen.getByRole("textbox");
+    input.focus();
+    await fireEvent.keyDown(input, { key: "Enter" });
+    checkRow(2);
+    expect(input).toHaveFocus();
+    await fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
+    checkRow(0);
+    searchStore.setResult(0, null);
+    searchStore.setResults([{ ...result, line: 4 }], false);
+    await tick();
+    expect(screen.getByRole("button", { name: /first/ })).not.toHaveAttribute("aria-current");
   });
 
   it("最初の1件が描画上限を超えたときも理由を通知する", async () => {

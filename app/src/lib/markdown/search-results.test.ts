@@ -171,6 +171,9 @@ describe("searchPage", () => {
     expect(result.lines).toEqual([2, 4]);
     expect(result.results.items.map((item) => item.markIndex)).toEqual([0, 1]);
     expect(result.marks.map((mark) => mark.textContent)).toEqual(["ABC", "ABC"]);
+    expect(
+      root.querySelectorAll('mark[data-hiranoa-screen="match"].search-match-end')
+    ).toHaveLength(2);
     expect(root.textContent).toBe(raw);
     expect(root.querySelector("#next")).toBe(anchor);
   });

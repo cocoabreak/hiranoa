@@ -8,7 +8,7 @@
 
 ### アクセシビリティ
 
-[アクセシビリティガイドライン（検討案）](../docs/accessibility.md)に、現在の対応範囲、改善候補と確認用チェックリストをまとめた。[第2段階 C の手動確認](../docs/accessibility/assessment-20261219-c.md#実施順の案)のうち、第1グループは[操作位置の視認性向上](specs/focus-and-pane-visibility/requirements.md)、第2グループは[閲覧位置の保持とナビゲーション履歴の統合](specs/reading-position-restoration/requirements.md)で対応した。第3・第4グループの配色、行番号と矢印、図の操作方法、読み上げ時の移動と通知は引き続き検討する。
+[アクセシビリティガイドライン（検討案）](../docs/accessibility.md)に、現在の対応範囲、改善候補と確認用チェックリストをまとめた。[第2段階 C の手動確認](../docs/accessibility/assessment-20261219-c.md#実施順の案)のうち、第1グループは[操作位置の視認性向上](specs/focus-and-pane-visibility/requirements.md)、第2グループは[閲覧位置の保持とナビゲーション履歴の統合](specs/reading-position-restoration/requirements.md)、第3グループは[配色と目印の視認性向上](specs/color-and-marker-visibility/requirements.md)で対応した。第4グループの図の操作方法、読み上げ時の移動と通知は引き続き検討する。
 
 ### 性能改善 — タブ復帰時のサニタイズ済みHTMLの再利用
 
