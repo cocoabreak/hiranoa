@@ -65,6 +65,7 @@ export const en: typeof ja = {
     split: "Split view",
     unsplit: "Merge panes",
     focus: "Switch active pane",
+    active: "Active",
     left: "Left pane",
     right: "Right pane",
     resize: "Resize panes",

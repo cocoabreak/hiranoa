@@ -262,6 +262,26 @@
   opacity: 1;
 }
 
+@media screen {
+  .document-content.markdown-body :is(.code-copy-button, .lightbox-trigger-button):focus-visible {
+    opacity: 1;
+    transition: none;
+    color: hsl(var(--foreground));
+    background: hsl(var(--background));
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 1px;
+    scroll-margin: 4px;
+    /* 画像やコードの配色にかかわらず、枠の内外に地色を残す。 */
+    box-shadow: 0 0 0 4px hsl(var(--background));
+
+    @media (forced-colors: active) {
+      color: ButtonText;
+      background: ButtonFace;
+      outline-color: ButtonText;
+    }
+  }
+}
+
 .markdown-body mark.search-match,
 .markdown-body span.search-match-part {
   background-color: #ffe29a;

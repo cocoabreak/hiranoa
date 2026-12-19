@@ -67,7 +67,7 @@
 <div
   role="banner"
   data-tauri-drag-region
-  class="titlebar shrink-0 select-none border-b bg-chrome text-muted-foreground print:hidden"
+  class="titlebar grid shrink-0 select-none border-b bg-chrome text-muted-foreground print:hidden"
   ondblclick={(event) => {
     if ((event.target as HTMLElement).closest("button")) return;
     void appWindow.toggleMaximize().then(refreshMaximized);
@@ -188,7 +188,6 @@
     }
   }
   .titlebar {
-    display: grid;
     grid-template-columns: minmax(136px, 1fr) min(38%, 455px) minmax(292px, 1fr);
     height: 46px;
     align-items: center;

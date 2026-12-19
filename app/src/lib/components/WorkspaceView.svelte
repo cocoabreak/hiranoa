@@ -57,6 +57,8 @@
   {/if}
   <div class="print-expand flex min-h-0 flex-1">
     {#each workspaceStore.paneIds as paneId, index (paneId)}
+      {@const isActivePane = split && paneId === workspaceStore.activePaneId}
+      {@const labelId = `pane-active-${paneId}`}
       {@const active = tabStore
         .forPane(paneId)
         .tabs.find((tab) => tab.id === tabStore.forPane(paneId).activeTabId)}
@@ -64,8 +66,9 @@
       <section
         data-pane-id={paneId}
         aria-label={index === 0 ? m.left : m.right}
+        aria-describedby={isActivePane ? labelId : undefined}
         class="print-expand viewer-pane flex min-w-0 flex-col"
-        class:pane-active={split && paneId === workspaceStore.activePaneId}
+        class:pane-active={isActivePane}
         style:min-width={split && !narrow ? "280px" : undefined}
         class:pane-hidden={narrow && paneId !== workspaceStore.activePaneId}
         style:flex={split && !narrow
@@ -76,12 +79,19 @@
       >
         {#if active || split}
           <div class="panel-header min-w-0 bg-chrome print:hidden">
-            <div class="min-w-0 flex-1"><TabBar {paneId} /></div>
+            <div class="min-w-0 flex-1"><TabBar {paneId} {split} /></div>
             <div class="flex shrink-0 items-center gap-0.5 px-1">
+              {#if split}
+                <span
+                  id={labelId}
+                  class="pane-label shrink-0 text-xs font-semibold whitespace-nowrap text-primary"
+                  >{m.active}</span
+                >
+              {/if}
               {#if active?.source?.kind === "native" && active.document}
                 <button
                   type="button"
-                  class="flex h-7 items-center gap-1 rounded px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-heading"
+                  class="history-button flex h-7 items-center gap-1 rounded px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-heading"
                   aria-label={i18n.m.gitHistory.open}
                   title={i18n.m.gitHistory.open}
                   onclick={() => uiStore.openGitHistory(active.document!, active.title)}
@@ -155,24 +165,48 @@
     position: relative;
     container-type: inline-size;
   }
-  .pane-active::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 2px;
-    background: hsl(var(--primary));
-    z-index: 20;
-    pointer-events: none;
-  }
-  .pane-hidden {
+  .pane-hidden,
+  .pane-label {
     display: none;
   }
-  @media print {
+  @media screen {
     .pane-active::before {
-      display: none;
+      content: "";
+      position: absolute;
+      inset: 0 0 auto;
+      border-top: 3px solid hsl(var(--primary));
+      z-index: 20;
+      pointer-events: none;
     }
+    .pane-active > .panel-header {
+      background-color: hsl(var(--accent));
+    }
+    /* 選択タブ内だけは従来どおり背景色の上にアクセント色を重ねる。 */
+    .pane-active .history-button:hover,
+    .pane-active > .panel-header :global(.icon-button:enabled:hover:not(.active-tab *)) {
+      background-color: hsl(var(--background));
+    }
+    @container (min-width: 420px) {
+      /* 操作側を切り替えてもタブ列やボタンを動かさない。 */
+      .pane-label {
+        display: block;
+        visibility: hidden;
+        margin-inline: 0.375rem 0.625rem;
+      }
+      .pane-active .pane-label {
+        visibility: visible;
+      }
+    }
+  }
+  @media screen and (forced-colors: active) {
+    .pane-active::before {
+      border-color: Highlight;
+    }
+    .pane-label {
+      color: CanvasText;
+    }
+  }
+  @media print {
     :global(body.printing-pane) .viewer-pane:not(:global(.print-target)) {
       display: none !important;
     }

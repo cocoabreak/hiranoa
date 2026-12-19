@@ -12,6 +12,7 @@ import {
 import { createFixtures } from "./fixtures.mjs";
 import { verifyReadingHome, verifyDecoratedSearch, verifyNarrowSearch } from "./reading-shell.mjs";
 import { verifyAnnotationMigration } from "./annotation-migration.mjs";
+import { verifyFocusVisibility } from "./focus-visibility.mjs";
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const artifactsDir = path.join(appDir, "e2e", "artifacts");
@@ -649,6 +650,9 @@ try {
     assert.equal((await state()).activeTab.renderMode, "safe");
     await driver.waitFor(`document.querySelector('[role="main"]')?.innerText.includes('At limit')`);
   });
+
+  await test("キー操作中の本文ボタンと分割時の操作対象を見分けられる", () =>
+    verifyFocusVisibility(driver, workDir));
 
   await test("左右同一文書のIDと表示状態を分離し、片側クローズ後も本文を残す", async () => {
     await driver.evaluate("window.__e2e.resetSession()");

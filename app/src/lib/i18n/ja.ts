@@ -68,6 +68,7 @@ export const ja = {
     split: "左右に分割",
     unsplit: "分割を解除",
     focus: "操作するペインを切り替え",
+    active: "操作中",
     left: "左ペイン",
     right: "右ペイン",
     resize: "分割位置を変更",

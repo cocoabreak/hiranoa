@@ -20,6 +20,24 @@ describe("TabBar", () => {
     vi.clearAllMocks();
   });
 
+  it("分割状態を切り替えても表示中のタブだけを選択状態に保つ", async () => {
+    tabStore.addOrActivate({ id: "a", path: "/a.md", title: "a.md" });
+    tabStore.addOrActivate({ id: "b", path: "/b.md", title: "b.md" });
+    const view = render(TabBar);
+    const current = () => view.container.querySelectorAll('[aria-current="page"]');
+    const selected = view.getByTitle("/b.md");
+    expect(selected.closest(".split")).toBeNull();
+    await view.rerender({ split: true });
+    expect(current()).toHaveLength(1);
+    expect(current()[0]).toBe(selected);
+    expect(selected.closest(".split .active-tab")).not.toBeNull();
+    await fireEvent.click(view.getByTitle("/a.md"));
+    await view.rerender({ split: false });
+    expect(current()).toHaveLength(1);
+    expect(current()[0]).toBe(view.getByTitle("/a.md"));
+    expect(view.container.querySelector(".split")).toBeNull();
+  });
+
   it("ドラッグに移行しないpointer操作でタブを切り替える", async () => {
     tabStore.addOrActivate({ id: "a", path: "/a.md", title: "a.md" });
     tabStore.addOrActivate({ id: "b", path: "/b.md", title: "b.md" });
