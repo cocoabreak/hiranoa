@@ -26,6 +26,8 @@ function createSearchStore() {
   let resultSelectionVersion = $state(0);
   let selectedResultLine = $state<number | null>(null);
   let targetLine = $state<number | null>(null);
+  let lineRequestVersion = $state(0);
+  let lineRequestValid: (() => boolean) | undefined;
   // next/prevによる「ユーザーが明示的にジャンプを求めた」ことを表すカウンタ。
   // setResult()によるcurrentIndexのリセット（再走査時）と区別するために使う。
   // currentIndexの値だけでは、たまたま同じ値になる再走査由来の変化と
@@ -78,6 +80,9 @@ function createSearchStore() {
     get navVersion() {
       return navVersion;
     },
+    get lineRequestVersion() {
+      return lineRequestVersion;
+    },
     get targetLine() {
       return targetLine;
     },
@@ -106,13 +111,23 @@ function createSearchStore() {
       selectedResultIndex = -1;
       selectedResultLine = null;
       targetLine = null;
+      lineRequestValid = undefined;
     },
     setQuery(q: string) {
       scrollOnChange = true;
       query = q;
     },
-    setTargetLine(line: number | null) {
+    // 同じ語・同じ行の再選択も、消費時のクリアとは別の移動指示として通知する。
+    setTargetLine(line: number, valid?: () => boolean) {
       targetLine = line;
+      lineRequestValid = valid;
+      lineRequestVersion++;
+    },
+    takeTargetLine() {
+      const line = !lineRequestValid || lineRequestValid() ? targetLine : null;
+      targetLine = null;
+      lineRequestValid = undefined;
+      return line;
     },
     selectResult(index: number, line: number) {
       selectedResultIndex = index;
@@ -154,6 +169,7 @@ function createSearchStore() {
       selectedResultIndex = -1;
       selectedResultLine = null;
       targetLine = null;
+      lineRequestValid = undefined;
     },
     setResult(count: number, err: string | null, wasTruncated = false) {
       matchCount = count;

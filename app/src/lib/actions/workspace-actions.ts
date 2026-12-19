@@ -3,6 +3,8 @@ import { tabStore, representsSameDocument } from "$lib/stores/tab.svelte";
 import { workspaceStore, MAX_WORKSPACE_TABS } from "$lib/stores/workspace.svelte";
 import { sessionUiStateStore } from "$lib/stores/session-ui-state.svelte";
 import { documentAnchorStore } from "$lib/stores/document-anchor.svelte";
+import { historyStore } from "$lib/stores/history.svelte";
+import { readingPositionStore } from "$lib/stores/reading-position.svelte";
 
 export interface OpenTarget {
   readonly paneId?: string;
@@ -31,6 +33,7 @@ export function captureOtherTarget(origin = workspaceStore.activePaneId): OpenTa
     valid,
     commit() {
       if (!valid()) return;
+      if (!other) readingPositionStore.preserve(origin);
       const target = other ?? workspaceStore.addPane(reserved);
       committed = target;
       if (target) committedValid = workspaceStore.beginRequest(target).valid;
@@ -44,18 +47,23 @@ export function navigateOpenedAnchor(target: OpenTarget, anchor: string): void {
   const id = target.paneId;
   if (!id || !workspaceStore.hasPane(id) || !target.valid()) return;
   const tabs = tabStore.forPane(id);
-  const document = tabs.tabs.find((tab) => tab.id === tabs.activeTabId)?.document;
-  if (document) documentAnchorStore.forPane(id).navigate(document, anchor);
+  const tab = tabs.tabs.find((entry) => entry.id === tabs.activeTabId);
+  if (tab?.document) documentAnchorStore.forPane(id).navigate(tab, anchor, target.valid);
 }
 
 export function splitView(): void {
   if (workspaceStore.paneIds.length === 2 || tabStore.allTabs.length >= MAX_WORKSPACE_TABS) return;
   const active = tabStore.tabs.find((tab) => tab.id === tabStore.activeTabId);
   if (!active) return;
+  historyStore.interrupt(active);
+  const position = readingPositionStore.preserve(workspaceStore.activePaneId);
+  const section = historyStore.section(active);
   const target = workspaceStore.addPane();
   if (!target) return;
   const copy = { ...active, id: crypto.randomUUID() };
   tabStore.forPane(target).addOrActivate(copy);
+  readingPositionStore.queue(target, copy.id, position);
+  if (section) historyStore.forPane(target).seed(section, copy.id);
   sessionUiStateStore.restoreScrollPositions(copy.id, sessionUiStateStore.snapshot(active.id));
   workspaceStore.activate(target);
 }
@@ -97,6 +105,7 @@ export function moveTabToOther(paneId: string, tabId: string): void {
     });
     if (tab.pinned && !duplicate.pinned) target.togglePin(duplicate.id);
     sessionUiStateStore.restoreScrollPositions(duplicate.id, sessionUiStateStore.snapshot(tabId));
+    readingPositionStore.forget(tabId);
     sessionUiStateStore.deleteTab(tabId);
     if (
       duplicate.path !== tab.path &&
@@ -122,6 +131,7 @@ export function unsplitView(): void {
     if (duplicate) {
       if (tab.pinned && !duplicate.pinned) target.togglePin(duplicate.id);
       sessionUiStateStore.deleteTab(tab.id);
+      readingPositionStore.forget(tab.id);
       if (
         duplicate.path !== tab.path &&
         !tabStore.allTabs.some((candidate) => candidate.path === tab.path)

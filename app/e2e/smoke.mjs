@@ -13,6 +13,7 @@ import { createFixtures } from "./fixtures.mjs";
 import { verifyReadingHome, verifyDecoratedSearch, verifyNarrowSearch } from "./reading-shell.mjs";
 import { verifyAnnotationMigration } from "./annotation-migration.mjs";
 import { verifyFocusVisibility } from "./focus-visibility.mjs";
+import { verifyReadingPosition } from "./reading-position.mjs";
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const artifactsDir = path.join(appDir, "e2e", "artifacts");
@@ -653,6 +654,9 @@ try {
 
   await test("キー操作中の本文ボタンと分割時の操作対象を見分けられる", () =>
     verifyFocusVisibility(driver, workDir));
+
+  await test("目次・ファイル履歴の往復と分割後の閲覧位置を本文で確認する", () =>
+    verifyReadingPosition(driver, workDir, fixtures.directoryArchive));
 
   await test("左右同一文書のIDと表示状態を分離し、片側クローズ後も本文を残す", async () => {
     await driver.evaluate("window.__e2e.resetSession()");

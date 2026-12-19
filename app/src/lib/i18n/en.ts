@@ -171,6 +171,9 @@ export const en: typeof ja = {
     closeSidebar: "Close sidebar",
   },
   titlebar: {
+    destination: (text: string) => text.replace("\n", ", "),
+    navigation: (label: string, key: string, destination?: string) =>
+      label + " (" + key + ")" + (destination ? "\n" + destination : ""),
     menu: "Application menu",
     minimize: "Minimize",
     maximize: "Maximize",

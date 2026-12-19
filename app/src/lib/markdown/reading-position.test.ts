@@ -1,0 +1,273 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { readingPositions } from "./reading-position";
+import { namespaceViewDom } from "./view-dom";
+import { buildToc } from "./toc-dom";
+import { renderMarkdown } from "./engine";
+
+const box = (y: number, h: number) => new DOMRect(0, y, 400, h);
+function pane(markup: string) {
+  const root = document.createElement("main");
+  root.innerHTML = markup;
+  Object.defineProperty(root, "clientHeight", { value: 240 });
+  root.getBoundingClientRect = () => box(50, 240);
+  return root;
+}
+function position(node: Element, y: number, h = 32) {
+  node.getBoundingClientRect = () => box(50 + y, h);
+}
+function mockLetters(block: Element, columns: number, lineHeight: number) {
+  // 実画面での折り返しは別途検証。ここでは装飾をまたぐオフセットと復元計算を確認する。
+  const rect = function (this: Range) {
+    const part = document.createRange();
+    part.selectNodeContents(block);
+    part.setEnd(this.startContainer, this.startOffset);
+    return box(
+      block.getBoundingClientRect().top + Math.floor(part.toString().length / columns) * lineHeight,
+      lineHeight - 2
+    );
+  };
+  Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+    configurable: true,
+    value: rect,
+  });
+}
+const original = Object.getOwnPropertyDescriptor(Range.prototype, "getBoundingClientRect");
+afterEach(() => {
+  if (original) Object.defineProperty(Range.prototype, "getBoundingClientRect", original);
+  else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  vi.restoreAllMocks();
+});
+
+describe("閲覧位置の基準", () => {
+  it("frontmatter を除いた先頭行で同じ見出しを照合し、見出しの変更を無効化する", async () => {
+    const { html } = await renderMarkdown("---\ntitle: Test\n---\n## 目次\n\n本文です", {
+      renderers: { mermaid: false, katex: false, "markdown-dialects": false, "wiki-links": false },
+      codeTheme: "dark-plus",
+      showLineNumbers: false,
+    });
+    const root = pane(html);
+    buildToc(root);
+    position(root.children[0], 8);
+    position(root.children[1], 65);
+    const index = readingPositions(root, "rendered");
+    const marker = index.capture();
+    expect(marker.anchor).toMatchObject({ tag: "H2", line: "1" });
+    position(root.children[0], 75);
+    expect(index.matches(marker)).toBe(true);
+    expect(index.locate(marker)).toEqual({ top: 67 });
+    root.children[0].textContent = "目次の変更";
+    expect(index.matches(marker)).toBe(false);
+  });
+
+  it("非表示中は矩形を計測せず、末尾の追記と対象段落の削除を区別する", () => {
+    const html = '<p data-source-line="1">続きを読んでいた箇所</p>';
+    const visible = pane(html);
+    position(visible.children[0], 16);
+    mockLetters(visible.children[0], 8, 23);
+    const saved = readingPositions(visible, "rendered").capture();
+    const hidden = pane(html + '<p data-source-line="3">末尾への追記</p>');
+    hidden.style.display = "none";
+    const blockRect = vi.spyOn(hidden.children[0], "getBoundingClientRect");
+    const charRect = vi.spyOn(Range.prototype, "getBoundingClientRect");
+    const index = readingPositions(hidden, "rendered");
+    expect(index.matches(saved)).toBe(true);
+    hidden.children[0].remove();
+    expect(index.matches(saved)).toBe(false);
+    expect(blockRect).not.toHaveBeenCalled();
+    expect(charRect).not.toHaveBeenCalled();
+    charRect.mockRestore();
+  });
+
+  it("引用内の繰り返す段落は順序と行で区別する", () => {
+    const root = pane(
+      '<blockquote><p data-source-line="1">同じ文</p><p data-source-line="3">同じ文</p></blockquote>'
+    );
+    const [first, second] = root.querySelectorAll("p");
+    position(root.children[0], -80, 185);
+    position(first, -80);
+    position(second, 6);
+    mockLetters(second, 10, 24);
+    const index = readingPositions(root, "rendered");
+    const saved = index.capture();
+    expect(saved.anchor).toMatchObject({ tag: "P", blockIndex: 2, line: "3" });
+    position(second, 35);
+    expect(index.locate(saved)?.top).toBe(29);
+  });
+
+  it("下方の閉じた折りたたみの矩形を飛ばし、展開中に記録した段落だけを再表示する", () => {
+    const root = pane(
+      '<h2 id="before">直前</h2><p>本文</p><details><summary>注</summary><p>対象</p></details><details><summary>別</summary><p>別の段落</p></details><h2 id="after">次の節</h2>'
+    );
+    const [first, other] = root.querySelectorAll("details");
+    const inside = first.querySelector("p")!;
+    position(root.children[0], 24);
+    position(root.children[1], 90);
+    position(root.children[4], 815);
+    inside.getBoundingClientRect = () => (first.open ? box(60, 32) : new DOMRect());
+    const index = readingPositions(root, "rendered");
+    expect(index.capture()).toMatchObject({ heading: "before", anchor: { y: 24 } });
+    first.open = true;
+    position(root.children[0], -120);
+    position(root.children[1], -68);
+    mockLetters(inside, 8, 30);
+    const saved = index.capture();
+    expect(saved.anchor).toMatchObject({ blockIndex: 2, tag: "P", y: 10 });
+    first.open = false;
+    expect(index.locate(saved)).toEqual({ top: 0 });
+    expect(first.open).toBe(true);
+    expect(other.open).toBe(false);
+  });
+
+  it("行番号付きコード内では同じ文字が続いても先頭の可視行を保ち、横位置には触れない", () => {
+    const root = pane(
+      '<pre class="shiki line-numbers" data-source-line="4"><code><span class="line">abc</span>\n<span class="line"><span>abc</span></span>\n<span class="line">abc</span></code></pre>'
+    );
+    const pre = root.firstElementChild!;
+    position(pre, -27, 80);
+    mockLetters(pre, 4, 22);
+    const index = readingPositions(root, "rendered");
+    const saved = index.capture();
+    expect(saved.anchor).toMatchObject({ tag: "PRE", line: "4", character: { offset: 8 }, y: 17 });
+    pre.scrollLeft = 45;
+    position(pre, 15, 160);
+    mockLetters(pre, 4, 40);
+    expect(index.locate(saved)?.top).toBe(78);
+    expect(pre.scrollLeft).toBe(45);
+  });
+
+  it("同名の見出しを論理 ID で区別し、ペインや直前の図の高さに依存しない", () => {
+    const html = "<h2>節</h2><p>前</p><h2>節</h2>";
+    const left = pane(html),
+      right = pane(html);
+    for (const [root, id] of [
+      [left, "a"],
+      [right, "b"],
+    ] as const) {
+      buildToc(root);
+      namespaceViewDom(root, id);
+      position(root.children[0], -150);
+      position(root.children[1], -83);
+    }
+    position(left.children[2], 24);
+    position(right.children[2], -70);
+    left.scrollTop = 2100;
+    right.scrollTop = 2198;
+    const marker = readingPositions(left, "rendered").capture();
+    expect(marker.heading).toBe("節-1");
+    expect(readingPositions(right, "rendered").locate(marker)).toEqual({ top: 2104 });
+  });
+
+  it("太字・強調・リンクをまたいで最初の可視文字を再特定し、変更された文脈は拒否する", () => {
+    const root = pane(
+      '<h3 id="intro">節</h3><p data-source-line="3">同じ段落</p><p data-source-line="5">a<b>bc</b>d<a>ef</a>gh<mark>ij</mark>klmnop</p>'
+    );
+    position(root.children[0], -160);
+    position(root.children[1], -90);
+    const block = root.children[2];
+    position(block, -14, 100);
+    mockLetters(block, 8, 29);
+    const source = readingPositions(root, "rendered");
+    const saved = source.capture();
+    expect(saved.anchor).toMatchObject({
+      section: "intro",
+      line: "5",
+      blockIndex: 2,
+      character: { offset: 8 },
+      y: 15,
+    });
+    block.textContent = "abcdefghijklmnop";
+    position(block, 40, 180);
+    mockLetters(block, 4, 46);
+    expect(source.matches(saved)).toBe(true);
+    expect(source.locate(saved)?.top).toBe(117);
+    block.textContent = "abcdefghxxklmnop";
+    expect(source.matches(saved)).toBe(false);
+    expect(source.locate(saved)).toEqual({ top: 54 });
+  });
+
+  it.each(["😀", "e\u0301", "👩‍💻"])("結合文字を含む %s の途中を選ばない", (word) => {
+    const root = pane("<ul><li>abcd" + word + "xyz</li></ul>");
+    const li = root.querySelector("li")!;
+    position(li, -20, 100);
+    mockLetters(li, 4, 30);
+    const point = readingPositions(root, "rendered").capture();
+    expect(point.anchor?.character?.offset).toBe(4);
+    expect(point.anchor?.y).toBe(10);
+  });
+
+  it("図の高さが未確定の間は枠に仮移動し、描画後は図内の比率を使う", () => {
+    const root = pane(
+      '<div class="viewer-plugin--mermaid mermaid-rendered"><svg><foreignObject><p>label</p></foreignObject></svg></div>'
+    );
+    const node = root.firstElementChild!;
+    position(node, -60, 240);
+    const saved = readingPositions(root, "rendered").capture();
+    expect(saved.anchor?.ratio).toBe(0.25);
+    const dest = pane('<div class="viewer-plugin--mermaid mermaid-pending"></div>');
+    const diagram = dest.firstElementChild!;
+    const index = readingPositions(dest, "rendered");
+    position(diagram, 600, 0);
+    expect(index.locate(saved)).toEqual({ top: 598, provisional: true });
+    position(diagram, 599.75, 0);
+    const rounded = Math.round(index.locate(saved)!.top);
+    expect(599.75 - rounded).toBeGreaterThan(0);
+    diagram.classList.replace("mermaid-pending", "mermaid-rendered");
+    position(diagram, 600, 100);
+    expect(index.locate(saved)).toEqual({ top: 625 });
+    expect(index.matches(saved)).toBe(false);
+  });
+
+  it("画像を囲む段落の余白より、画像内の位置を優先する", () => {
+    const root = pane('<p><span><img alt="sample"><button>拡大</button></span></p>');
+    const img = root.querySelector("img")!;
+    position(root.children[0], -85, 360);
+    position(img, -75, 300);
+    const saved = readingPositions(root, "rendered").capture();
+    expect(saved.anchor?.ratio).toBe(0.25);
+    Object.defineProperty(img, "naturalWidth", { value: 240 });
+    position(img, 0, 200);
+    expect(readingPositions(root, "rendered").locate(saved)?.top).toBe(50);
+  });
+
+  it("表は行を基準にして横位置を変更しない", () => {
+    const root = pane("<table><tbody><tr><td>A</td></tr><tr><td>B</td></tr></tbody></table>");
+    const rows = root.querySelectorAll("tr");
+    position(rows[0], -80);
+    position(rows[1], -8);
+    const index = readingPositions(root, "rendered");
+    const saved = index.capture();
+    expect(saved.anchor).toMatchObject({ tag: "TR", blockIndex: 1 });
+    root.firstElementChild!.scrollLeft = 40;
+    position(rows[1], 23);
+    expect(index.locate(saved)?.top).toBe(31);
+    expect(root.firstElementChild!.scrollLeft).toBe(40);
+  });
+
+  it.each(["source", "safe"] as const)(
+    "%s は空アンカーとコピー操作を含めずソース位置を保持",
+    (mode) => {
+      const root = pane(
+        '<section class="safe-mode"><button>copy</button><pre><code data-source-content>前半です<span aria-hidden="true" id="section"></span>次の見出し以降</code></pre></section>'
+      );
+      const el = root.querySelector(mode === "safe" ? "pre" : "code")!;
+      position(el, -12, 90);
+      mockLetters(el, 4, 20);
+      const index = readingPositions(root, mode, [
+        { id: "section", utf16Offset: 4, level: 2, text: "次の見出し" },
+      ]);
+      expect(index.capture()).toMatchObject({
+        heading: "section",
+        anchor: { y: 8, character: { offset: 4 } },
+      });
+    }
+  );
+
+  it("取得できる要素がなければ同じ版だけ数値を使う", () => {
+    const root = pane("");
+    root.scrollTop = 937;
+    const index = readingPositions(root, "rendered");
+    const saved = index.capture();
+    expect(index.locate(saved)).toEqual({ top: 937 });
+    expect(index.matches(saved)).toBe(false);
+  });
+});

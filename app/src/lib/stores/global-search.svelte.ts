@@ -121,13 +121,14 @@ export class GlobalSearchStore {
     }
 
     // 2. ページ内検索のUIを開き、マッチしたキーワードをセットする
-    const search = searchStore.forPane(target.paneId!);
+    if (!target.valid() || !target.paneId) return false;
+    const search = searchStore.forPane(target.paneId);
     search.openSearch();
     // もし正規表現モードなら検索文字列として正規表現の構文がそのまま入るため
     // ページ内検索も正規表現モードにする
     search.setRegex(isRegex);
     // 該当行にジャンプするための行番号をセット
-    search.setTargetLine(lineNumber);
+    search.setTargetLine(lineNumber, target.valid);
     // クエリを更新（更新されるとページ内の該当箇所にスクロール＆ハイライトされる）
     search.setQuery(query);
     return true;

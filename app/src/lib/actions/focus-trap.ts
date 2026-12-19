@@ -2,6 +2,12 @@ export interface FocusTrapOptions {
   onEscape: () => void;
 }
 
+const activeTraps = new Set<HTMLElement>();
+
+export function hasFocusTrap() {
+  return activeTraps.size > 0;
+}
+
 const FOCUSABLE_SELECTOR = [
   "a[href]",
   "button:not([disabled])",
@@ -18,12 +24,13 @@ function getFocusableElements(node: HTMLElement): HTMLElement[] {
 }
 
 export function focusTrap(node: HTMLElement, initial: FocusTrapOptions) {
+  activeTraps.add(node);
   let options = initial;
   const previousFocus =
     document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
   queueMicrotask(() => {
-    if (!node.isConnected) return;
+    if (!node.isConnected || !activeTraps.has(node)) return;
     (getFocusableElements(node)[0] ?? node).focus();
   });
 
@@ -59,13 +66,15 @@ export function focusTrap(node: HTMLElement, initial: FocusTrapOptions) {
       options = next;
     },
     destroy() {
+      activeTraps.delete(node);
       node.removeEventListener("keydown", handleKeydown);
       // A different trigger can take focus while replacing one drawer with another.
       if (
         previousFocus?.isConnected &&
         (node.contains(document.activeElement) || document.activeElement === document.body)
       )
-        previousFocus.focus();
+        // 本文で開いた目次やパレットを閉じる際、選択した移動先を上書きしない。
+        previousFocus.focus({ preventScroll: true });
     },
   };
 }

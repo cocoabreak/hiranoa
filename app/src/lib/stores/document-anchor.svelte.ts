@@ -1,19 +1,24 @@
 import { createPaneScopedStore } from "./workspace.svelte";
-import { documentKey } from "$lib/document-sources";
-import type { DocumentRef } from "$lib/types";
+import { viewMode } from "./history.svelte";
+import type { Tab } from "$lib/types";
 
 function createDocumentAnchorStore() {
-  let pending = $state<{ key: string; anchor: string; id: number } | null>(null);
-  let nextId = 0;
+  let pending = $state.raw<{
+    tabId: string;
+    path: string;
+    mode: ReturnType<typeof viewMode>;
+    anchor: string;
+    valid(): boolean;
+  }>();
   return {
     get pending() {
       return pending;
     },
-    navigate(document: DocumentRef, anchor: string) {
-      pending = { key: documentKey(document), anchor, id: ++nextId };
+    navigate(tab: Tab, anchor: string, valid: () => boolean) {
+      pending = { tabId: tab.id, path: tab.path, mode: viewMode(tab), anchor, valid };
     },
-    consume(id: number) {
-      if (pending?.id === id) pending = null;
+    clear() {
+      pending = undefined;
     },
   };
 }

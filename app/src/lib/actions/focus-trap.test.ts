@@ -25,8 +25,11 @@ describe("focusTrap", () => {
     last.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(onEscape).toHaveBeenCalledOnce();
 
+    const restore = vi.spyOn(opener, "focus");
     action.destroy();
     expect(document.activeElement).toBe(opener);
+    expect(restore).toHaveBeenCalledWith({ preventScroll: true });
+    restore.mockRestore();
     opener.remove();
     dialog.remove();
   });

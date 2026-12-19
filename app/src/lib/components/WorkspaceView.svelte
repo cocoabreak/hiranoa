@@ -4,6 +4,7 @@
   import { Columns2, ArrowRightLeft, X, History } from "@lucide/svelte";
   import { onMount } from "svelte";
   import { workspaceStore } from "$lib/stores/workspace.svelte";
+  import { readingPositionStore } from "$lib/stores/reading-position.svelte";
   import { tabStore } from "$lib/stores/tab.svelte";
   import { uiStore } from "$lib/stores/ui.svelte";
   import { splitView, unsplitView, moveTabToOther } from "$lib/actions/workspace-actions";
@@ -24,9 +25,13 @@
     observer.observe(element);
     return () => observer.disconnect();
   });
+  function beforeResize() {
+    for (const id of workspaceStore.paneIds) readingPositionStore.preserve(id);
+  }
   function resize(event: PointerEvent) {
     if (event.button !== 0) return;
     event.preventDefault();
+    beforeResize();
     const handle = event.currentTarget as HTMLElement;
     handle.setPointerCapture(event.pointerId);
     const move = (event: PointerEvent) => {
@@ -145,10 +150,14 @@
           aria-valuenow={Math.round(workspaceStore.splitRatio * 100)}
           class="w-1.5 shrink-0 cursor-col-resize touch-none bg-border hover:bg-primary/50 focus:bg-primary/50 print:hidden"
           onpointerdown={resize}
-          ondblclick={() => workspaceStore.setRatio(0.5)}
+          ondblclick={() => {
+            beforeResize();
+            workspaceStore.setRatio(0.5);
+          }}
           onkeydown={(event) => {
             if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
               event.preventDefault();
+              beforeResize();
               workspaceStore.setRatio(
                 workspaceStore.splitRatio + (event.key === "ArrowLeft" ? -0.02 : 0.02)
               );

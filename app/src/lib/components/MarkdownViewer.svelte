@@ -17,6 +17,9 @@
   import { setupCodeCopy } from "$lib/markdown/code-copy";
   import { setupImageLightboxTrigger } from "$lib/markdown/image-lightbox-trigger";
   import { setupLinkPreviewTrigger } from "$lib/actions/link-preview";
+  import { historyStore, documentIdentity } from "$lib/stores/history.svelte";
+  import { mountReadingView } from "$lib/actions/reading-view";
+  import { readingPositionStore } from "$lib/stores/reading-position.svelte";
   import { decodeHeadingAnchor } from "$lib/markdown/heading-anchor";
   import { namespaceViewDom } from "$lib/markdown/view-dom";
   import {
@@ -74,6 +77,7 @@
   const tocStore = untrack(() => sharedtocStore.forPane(paneId));
   const frontmatterStore = untrack(() => sharedfrontmatterStore.forPane(paneId));
   const readingStatsStore = untrack(() => sharedreadingStatsStore.forPane(paneId));
+  const history = untrack(() => historyStore.forPane(paneId));
   const searchStore = untrack(() => sharedsearchStore.forPane(paneId));
   const documentAnchorStore = untrack(() => shareddocumentAnchorStore.forPane(paneId));
 
@@ -99,6 +103,7 @@
   let renderedHtml = $state("");
   let simpleDocument = $state(false);
   let renderError = $state<string | null>(null);
+  let renderRetry = $state(0);
   let isLoading = $state(false);
   let currentMarks: HTMLElement[] = []; // 検索ハイライトの現在のmark要素（他のimperativeなDOMハンドルと同様、通常変数）
   let currentMarkedElement: HTMLElement | null = null;
@@ -113,8 +118,7 @@
 
   // $state にすると $effect 内で変更時に再トリガーされ Mermaid が競合するため通常変数にする
   let prevViewKey: string | null = null;
-  let suppressScrollRecording = false;
-  let scrollRestoreGeneration = 0;
+  let navigationVersion = 0;
   let anchorFrame: number | undefined;
   let handledScrollRestoreVersion = 0;
   let observer: IntersectionObserver | null = null;
@@ -128,27 +132,37 @@
   let cleanupLocalImages: (() => void) | null = null;
   $effect(() => {
     const request = documentAnchorStore.pending;
-    const document = activeTab?.document;
+    if (!request) return;
     if (
-      !request ||
-      !document ||
-      request.key !== documentKey(document) ||
-      isLoading ||
-      (!renderedHtml && !isSafeMode && !isSourceMode) ||
-      !contentEl
-    )
+      !request.valid() ||
+      request.tabId !== activeTab?.id ||
+      request.path !== activeTab.path ||
+      request.mode !== scrollViewMode ||
+      renderError
+    ) {
+      documentAnchorStore.clear();
       return;
-    const key = request.key;
+    }
+    if (isLoading || !contentEl) return;
+    documentAnchorStore.clear();
+    if (!renderedHtml && !isSafeMode && !isSourceMode) return;
     const anchor = decodeHeadingAnchor(request.anchor);
-    documentAnchorStore.consume(request.id);
+    const generation = renderGeneration;
     if (anchorFrame !== undefined) cancelAnimationFrame(anchorFrame);
     anchorFrame = requestAnimationFrame(() => {
       anchorFrame = undefined;
-      if (activeTab?.document && documentKey(activeTab.document) === key)
+      if (
+        request.valid() &&
+        generation === renderGeneration &&
+        activeTab?.id === request.tabId &&
+        request.mode === scrollViewMode
+      ) {
+        readingPositionStore.interrupt(paneId);
         scrollToAnchor(
           contentEl,
           tocStore.headings.find((heading) => heading.referenceId === anchor)?.id ?? anchor
         );
+      }
     });
   });
 
@@ -171,42 +185,55 @@
   const showLineNumbers = $derived(settingsStore.settings.showLineNumbers);
   const externalImagePolicy = $derived(settingsStore.settings.externalImagePolicy);
 
-  function viewKeyFor(tab: typeof activeTab, mode: ScrollViewMode) {
-    return tab ? `${tab.id}:${mode}` : null;
-  }
-
-  function scheduleScrollRestore(
-    viewKey: string | null,
-    tabId: string | undefined,
-    mode: ScrollViewMode
-  ): void {
-    const generation = ++scrollRestoreGeneration;
-    suppressScrollRecording = true;
-    const savedPosition = untrack(() =>
-      tabId ? (sessionUiStateStore.getScroll(tabId, mode) ?? 0) : 0
-    );
-    prevViewKey = viewKey;
-    requestAnimationFrame(() => {
-      if (generation !== scrollRestoreGeneration) return;
-      if (contentEl) contentEl.scrollTop = savedPosition;
-      requestAnimationFrame(() => {
-        if (
-          generation !== scrollRestoreGeneration ||
-          viewKeyFor(activeTab, scrollViewMode) !== viewKey
-        )
-          return;
-        suppressScrollRecording = false;
-        handleScroll();
-      });
-    });
-  }
-
-  // 表示切替によるDOM差し替えがscrollTop=0のイベントを発生させても、
-  // 切替前の保存位置を上書きしないようDOM更新前から記録を止める。
+  const restoreVersion = $derived(activeTab ? sessionUiStateStore.restoreVersion(activeTab.id) : 0);
   $effect.pre(() => {
-    const nextViewKey = viewKeyFor(activeTab, scrollViewMode);
-    if (nextViewKey !== prevViewKey) suppressScrollRecording = true;
+    readingPositionStore.select(paneId, activeTab?.id);
   });
+
+  function cancelNavigation() {
+    navigationVersion++;
+    documentAnchorStore.clear();
+    clearTimeout(searchScrollTimer);
+    if (anchorFrame !== undefined) cancelAnimationFrame(anchorFrame);
+    anchorFrame = undefined;
+  }
+
+  function trackReading(images?: Promise<unknown>) {
+    const tab = activeTab;
+    const content = activeContent;
+    const mode = scrollViewMode;
+    if (!tab || !content) return;
+    const key = `${tab.id}:${mode}`;
+    const restore = shouldRestoreScroll(
+      key,
+      prevViewKey,
+      restoreVersion !== handledScrollRestoreVersion
+    );
+    prevViewKey = key;
+    handledScrollRestoreVersion = restoreVersion;
+    const generation = renderGeneration;
+    return untrack(() =>
+      mountReadingView({
+        root: contentEl,
+        paneId,
+        tab,
+        mode,
+        outline: content.safeOutline,
+        images,
+        revision: contentStore.revision(tab.path),
+        reset: restore,
+        current: () =>
+          (mode !== "rendered" || generation === renderGeneration) &&
+          workspaceStore.hasPane(paneId) &&
+          activeTab?.id === tab.id &&
+          activeContent === content &&
+          scrollViewMode === mode &&
+          !isLoading &&
+          !renderError,
+        onNavigate: cancelNavigation,
+      })
+    );
+  }
 
   function cleanupDomEnhancements() {
     observer?.disconnect();
@@ -240,9 +267,24 @@
     approveExternalImagesForDocument(path);
   }
 
+  // 描画失敗時はビューが登録されない。同じ方向を再実行したときに描画からやり直す。
+  $effect(() => {
+    if (!renderError) return;
+    const request = history.request;
+    if (
+      request &&
+      !request.retry &&
+      request.valid() &&
+      activeTab &&
+      request.documentId === documentIdentity(activeTab)
+    )
+      untrack(() => renderRetry++);
+  });
+
   // コンテンツ・レンダラー設定変更時に再レンダリング
   $effect(() => {
     const generation = ++renderGeneration;
+    void renderRetry;
     // 言語切替でも再レンダリングし、後処理（プラグインの実行時文言）へ新しいlocaleを渡す
     void i18n.locale;
     const raw = activeContent?.raw;
@@ -297,6 +339,9 @@
         console.error("[render] error:", err);
         renderedHtml = "";
         externalImageCount = 0;
+        const request = history.request;
+        if (request && activeTab && request.documentId === documentIdentity(activeTab))
+          history.fail(request);
         renderError = m.viewer.renderError(err);
         isLoading = false;
       });
@@ -309,10 +354,6 @@
     const tab = activeTab;
     const safeMode = isSafeMode;
     const sourceMode = isSourceMode;
-    const restoreVersion = sessionUiStateStore.restoreVersion;
-    const restoredPositionsChanged = restoreVersion !== handledScrollRestoreVersion;
-    handledScrollRestoreVersion = restoreVersion;
-    const viewKey = viewKeyFor(tab, scrollViewMode);
     if (!contentEl) return;
 
     if (safeMode || sourceMode) {
@@ -336,38 +377,20 @@
         searchStore.setResults([], false);
       }
 
-      if (shouldRestoreScroll(viewKey, prevViewKey, restoredPositionsChanged)) {
-        scheduleScrollRestore(viewKey, tab?.id, scrollViewMode);
-      }
-      return;
+      return trackReading();
     }
 
-    // ローディング中・HTML なし時は後処理しない
+    // 空の文書も履歴の移動先になる。DOM 拡張は不要だが位置とフォーカスを確定する。
     if (loading || !html) {
       if (!html) {
         cleanupDomEnhancements();
         tocStore.setHeadings([]);
         readingStatsStore.set(null);
         frontmatterStore.set(null);
-        if (viewKey === null) scheduleScrollRestore(null, undefined, scrollViewMode);
+        if (!tab) prevViewKey = null;
+        else if (!loading && activeContent && !renderError) return trackReading();
       }
       return;
-    }
-
-    // タブ切り替え時にスクロール位置を復元
-    // （保存は常にonscroll={handleScroll}がリアルタイムに行っている。ここで改めて
-    // contentEl.scrollTopを読むと、この時点で既にDOMが新タブの内容へ差し替わった後
-    // のため、旧タブの位置としてほぼ0の値を誤って上書き保存してしまっていた）
-    if (shouldRestoreScroll(viewKey, prevViewKey, restoredPositionsChanged)) {
-      scheduleScrollRestore(viewKey, tab?.id, scrollViewMode);
-    } else {
-      // ファイル更新時：スクロール位置を維持
-      const saved = untrack(() =>
-        tab ? sessionUiStateStore.getScroll(tab.id, scrollViewMode) : undefined
-      );
-      if (saved !== undefined) {
-        scheduleScrollRestore(viewKey, tab?.id, scrollViewMode);
-      }
     }
 
     // 見出しに ID を付与して TOC を構築
@@ -440,10 +463,10 @@
     // 画像の固有サイズ反映と、ローカル画像のデータURL化（信頼ルート内チェックはRust側）
     applyIntrinsicImageSize(contentEl);
     cleanupLocalImages?.();
-    cleanupLocalImages =
-      tab?.document && tab.source
-        ? hydrateLocalImages(contentEl, tab.document, tab.source).cancel
-        : null;
+    const images =
+      tab?.document && tab.source ? hydrateLocalImages(contentEl, tab.document, tab.source) : null;
+    cleanupLocalImages = images?.cancel ?? null;
+    return trackReading(images?.done);
   });
 
   // 現在地マッチにクラス付けする。scroll=trueのときのみビューを動かす
@@ -455,6 +478,7 @@
     if (el) {
       setCurrentMatch(el, true);
       if (scroll) {
+        readingPositionStore.interrupt(paneId);
         // スクロール位置復元の requestAnimationFrame と競合して
         // スクロールがキャンセルされるのを防ぐため、少し遅らせて実行する
         searchScrollTimer = setTimeout(() => {
@@ -492,6 +516,15 @@
   let prevSearchQuery = "";
   let prevUseRegex = false;
   let prevSearchOpen = false;
+  let pendingSearchMove:
+    | {
+        tabId: string;
+        mode: ScrollViewMode;
+        render: number;
+        navigation: number;
+        targetLine: number | null;
+      }
+    | undefined;
 
   // 検索語・正規表現モード・開閉・コンテンツ変更のたびに再走査
   // （上の後処理effectとは分離し、検索語入力のたびにスクロール復元やMermaid再セットアップが走らないようにする）
@@ -504,8 +537,9 @@
     const safeMode = isSafeMode;
     const sourceMode = isSourceMode;
     const rawForResults = activeContent?.raw ?? "";
+    const tabId = activeTab?.id;
+    const mode = scrollViewMode;
     void renderedHtml; // タブ切り替え・ファイル更新時に再走査するための依存
-    if (!contentEl || loading) return;
 
     // 検索条件自体（語句・正規表現モード・開閉）が変わった場合のみジャンプする。
     // タブ切り替えによる再走査では、既存のスクロール位置復元と競合しないよう
@@ -517,6 +551,31 @@
     prevUseRegex = useRegex;
     prevSearchOpen = isOpen;
 
+    // 描画待ちの間にタブを切り替えても、移動指示まで次の検索に渡さない。
+    void searchStore.lineRequestVersion;
+    const targetLine = untrack(() => searchStore.takeTargetLine());
+    if (!tabId || safeMode || !isOpen || !query) {
+      pendingSearchMove = undefined;
+    } else if (searchParamsChanged || targetLine !== null) {
+      pendingSearchMove = {
+        tabId,
+        mode,
+        render: renderGeneration,
+        navigation: navigationVersion,
+        targetLine,
+      };
+    } else if (
+      pendingSearchMove &&
+      (pendingSearchMove.tabId !== tabId ||
+        pendingSearchMove.mode !== mode ||
+        pendingSearchMove.render !== renderGeneration ||
+        pendingSearchMove.navigation !== navigationVersion)
+    ) {
+      pendingSearchMove = undefined;
+    }
+    if (!contentEl || loading) return;
+    const move = pendingSearchMove;
+    pendingSearchMove = undefined;
     currentMarks = [];
     currentMarkedElement = null;
 
@@ -530,6 +589,8 @@
       ? (contentEl.querySelector<HTMLElement>("[data-source-content]") ?? contentEl)
       : contentEl;
 
+    if (move) untrack(() => readingPositionStore.interrupt(paneId));
+    const navigationAtSearch = navigationVersion;
     const controller = new AbortController();
     void searchPage(searchRoot, rawForResults, query, useRegex, sourceMode, controller.signal).then(
       (result) => {
@@ -544,12 +605,9 @@
         );
 
         untrack(() => {
-          if (searchStore.targetLine !== null && currentMarks.length > 0) {
-            selectClosestMarkToLine(searchStore.targetLine);
-            searchStore.setTargetLine(null);
-          }
-
-          markCurrentMatch(searchParamsChanged);
+          const shouldMove = !!move && navigationVersion === navigationAtSearch;
+          if (shouldMove && move.targetLine !== null) selectClosestMarkToLine(move.targetLine);
+          markCurrentMatch(shouldMove);
         });
       }
     );
@@ -613,6 +671,7 @@
       openUrl(href);
     } else if (href.startsWith("#")) {
       // アンカーリンク：同一ファイル内スクロール
+      readingPositionStore.interrupt(paneId);
       scrollToAnchor(contentEl, href.slice(1));
     } else {
       // ローカルファイルリンク（#フラグメントを含む可能性あり）
@@ -642,6 +701,7 @@
 
       // 同一ファイルへのリンクはアンカースクロールのみ
       if (!openOther && resolvedDocument && documentKey(resolvedDocument) === currentPath && hash) {
+        readingPositionStore.interrupt(paneId);
         scrollToAnchor(contentEl, hash);
         return;
       }
@@ -729,12 +789,6 @@
     });
   }
 
-  function handleScroll() {
-    if (!suppressScrollRecording && activeTab && contentEl) {
-      sessionUiStateStore.setScroll(activeTab.id, scrollViewMode, contentEl.scrollTop);
-    }
-  }
-
   // Ctrl+ホイールでコンテンツの文字サイズをズームする
   let zoomSaveTimer: ReturnType<typeof setTimeout>;
   function handleWheel(e: WheelEvent) {
@@ -751,8 +805,7 @@
     stopImageApprovals();
     renderGeneration++;
     searchGeneration++;
-    scrollRestoreGeneration++;
-    if (anchorFrame !== undefined) cancelAnimationFrame(anchorFrame);
+    cancelNavigation();
     cancelMarkdownRender();
     cleanupDomEnhancements();
     clearTimeout(zoomSaveTimer);
@@ -812,7 +865,6 @@
     onclick={handleClick}
     onauxclick={interceptPreviewLink}
     oncontextmenu={handleContextMenu}
-    onscroll={handleScroll}
     onwheel={handleWheel}
   >
     {#if isLoading}

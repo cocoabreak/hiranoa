@@ -4,6 +4,21 @@ import { buildToc, scrollToAnchor } from "./toc-dom";
 import { prepareCustomCss } from "$lib/custom-css/scope";
 
 describe("independent document DOM", () => {
+  it("折りたたみの同名グループは同じ本文内だけで共有し、繰り返し処理しても変えない", () => {
+    const names = ["left", "right"].map((pane) => {
+      const root = document.createElement("main");
+      root.innerHTML =
+        '<details name="notes"></details><details name="notes"></details><details name=""></details><details></details>';
+      namespaceViewDom(root, pane);
+      namespaceViewDom(root, pane);
+      return [...root.querySelectorAll("details")].map((node) => node.getAttribute("name"));
+    });
+    expect(names).toEqual([
+      ["left-notes", "left-notes", "", null],
+      ["right-notes", "right-notes", "", null],
+    ]);
+  });
+
   it("多数の小さなSVGで文書全体のIDマップを繰り返し複製しない", () => {
     const root = document.createElement("main");
     const svgCount = 50;

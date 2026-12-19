@@ -1,60 +1,69 @@
 import { captureOpenTarget } from "./workspace-actions";
-import { withRegisteredArchive } from "$lib/document-resources";
 import { workspaceStore } from "$lib/stores/workspace.svelte";
-import { historyStore } from "$lib/stores/history.svelte";
+import { historyStore, type Direction } from "$lib/stores/history.svelte";
+import { readingPositionStore } from "$lib/stores/reading-position.svelte";
 import { tabStore } from "$lib/stores/tab.svelte";
-import { openMarkdownFile, openSourceMarkdown } from "$lib/actions/file-actions";
-import { documentKey, getRememberedDocument, rememberDocument } from "$lib/document-sources";
+import { contentStore } from "$lib/stores/content.svelte";
+import { panels } from "./panels.svelte";
 
-/**
- * 履歴上を1つ戻る（-1）/進む（1）。
- * 移動先がタブとして開いていればアクティブ化し、閉じていれば開き直す。
- * ファイルが開けない（削除済み等）場合はエントリを履歴から除去し、
- * 同方向の次のエントリを試す（エラーダイアログは出さない）。
- */
-export async function navigateHistory(direction: 1 | -1): Promise<void> {
+// ペインの取得と候補の参照を分離する。遅延生成したストアでも最初の訪問から
+// Titlebar の両方向の derived が entries と現在地の変更を購読できるようにする。
+export function navigationFor(paneId: string) {
+  const tabs = tabStore.forPane(paneId);
+  const history = historyStore.forPane(paneId);
+  function candidate(direction: Direction) {
+    return history.peek(direction, tabs.tabs, tabs.activeTabId);
+  }
+  function label(direction: Direction) {
+    const dest = candidate(direction);
+    if (!dest) return;
+    const { tab, location, entry } = dest;
+    const heading =
+      tab && location?.revision === contentStore.revision(tab.path) && location.heading;
+    if (!heading) return entry.title;
+    return tab.id === tabs.activeTabId ? heading : entry.title + "\n" + heading;
+  }
+  return { candidate, label };
+}
+
+export function historyCandidate(direction: Direction, paneId = workspaceStore.activePaneId) {
+  return navigationFor(paneId).candidate(direction);
+}
+
+export async function navigateHistory(direction: Direction): Promise<void> {
   const paneId = workspaceStore.activePaneId;
   const history = historyStore.forPane(paneId);
   const tabs = tabStore.forPane(paneId);
+  if (!historyCandidate(direction, paneId)) return;
+  const pending = history.request;
+  if (pending?.valid() && !pending.retry && pending.direction === direction) return;
+
+  // 進行中の滑らかなスクロールをここで精算し、実際の停止位置から引き直す。
+  const view = readingPositionStore.active(paneId);
+  view?.leave();
+  let dest = historyCandidate(direction, paneId);
+  if (!dest) return;
+  panels.closeTocDrawer();
   const target = captureOpenTarget(paneId);
-  for (;;) {
-    if (!target.valid()) return;
-    const path = history.step(direction);
-    if (!path) return;
-
-    const tab = tabs.tabs.find((t) => t.path === path);
-    if (tab) {
-      tabs.setActive(tab.id, false);
+  while (dest && target.valid()) {
+    const travel = history.begin(dest, direction, target.valid);
+    if (dest.tab) {
+      if (tabs.activeTabId !== dest.tab.id) tabs.setActive(dest.tab.id, false);
+      else view?.navigate();
+      // 別タブの場合は本文の描画後、対象ビューが検証して確定する。
       return;
     }
 
-    try {
-      const remembered = getRememberedDocument(path);
-      if (remembered) {
-        try {
-          await openSourceMarkdown(remembered.document, remembered.source, undefined, target);
-        } catch (error) {
-          if (remembered.source.kind !== "zip") throw error;
-          // Explorerと最後のタブを閉じるとZIP索引は解放される。履歴から戻る場合は、
-          // 既に許可済みのアーカイブを再登録して新しいSource IDへ履歴を付け替える。
-          await withRegisteredArchive(
-            remembered.source.nativePath,
-            () => tabStore.allTabs,
-            async (source) => {
-              const document = { sourceId: source.id, path: remembered.document.path };
-              const restoredPath = documentKey(document);
-              rememberDocument(document, source);
-              history.replaceCurrent(restoredPath);
-              await openSourceMarkdown(document, source, undefined, target);
-            }
-          );
-        }
-      } else {
-        await openMarkdownFile(path, target);
-      }
+    const entry = dest.entry;
+    const opened = await import("./reopen-document")
+      .then(({ reopenDocument }) => reopenDocument(entry, target, () => history.request === travel))
+      .catch(() => false);
+    if (history.request !== travel || opened === true) return;
+    if (opened !== "missing" || !target.valid()) {
+      history.cancel(travel);
       return;
-    } catch {
-      history.dropCurrent(direction);
     }
+    history.missing(travel);
+    dest = historyCandidate(direction, paneId);
   }
 }

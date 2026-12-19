@@ -1,0 +1,316 @@
+import type { ScrollViewMode } from "$lib/stores/session-ui-state.svelte";
+import type { SafeOutlineHeading } from "$lib/types";
+import { logicalElementId } from "./view-dom";
+
+const headings = "h1,h2,h3,h4,h5,h6";
+const diagram = ".viewer-plugin--mermaid";
+const blocks = headings + ",p,li,dt,dd,blockquote,pre,tr,img," + diagram;
+const excluded = "button,svg,math,script,style,template,[hidden],[aria-hidden=true],.katex";
+const contextSize = 16;
+const provisionalInset = 2;
+const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+interface Character {
+  offset: number;
+  before: string;
+  after: string;
+}
+
+interface Anchor {
+  // ID はペイン共通。blockIndex は節の先頭（見出しを含む）からの順序。
+  section: string;
+  blockIndex: number;
+  tag: string;
+  line?: string;
+  blockY: number;
+  y: number;
+  character?: Character;
+  headingText?: string;
+  ratio?: number;
+}
+
+export interface ReadingPosition {
+  top: number;
+  heading: string;
+  anchor?: Anchor;
+}
+
+export interface Placement {
+  top: number;
+  provisional?: boolean;
+}
+
+interface Block {
+  node: HTMLElement;
+  section: string;
+  blockIndex: number;
+}
+
+function kind(node: HTMLElement) {
+  return node.matches(diagram) ? "mermaid" : node.tagName;
+}
+
+// 検索の mark や強調の区切りは座標に含めない。長いソースも全文を連結しない。
+function textMap(block: HTMLElement) {
+  const nodes: { node: Text; start: number }[] = [];
+  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+  let length = 0;
+  for (let item = walker.nextNode(); item; item = walker.nextNode()) {
+    const node = item as Text;
+    if (!node.length || node.parentElement?.closest(excluded)) continue;
+    nodes.push({ node, start: length });
+    length += node.length;
+  }
+
+  function at(offset: number) {
+    let lo = 0,
+      hi = nodes.length;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (nodes[mid].start <= offset) lo = mid;
+      else hi = mid;
+    }
+    return nodes[lo];
+  }
+
+  function slice(start: number, end: number) {
+    let part = "";
+    for (let pos = Math.max(0, start); pos < Math.min(end, length);) {
+      const entry = at(pos);
+      const s = entry.node.substringData(pos - entry.start, end - pos);
+      part += s;
+      pos += s.length;
+    }
+    return part;
+  }
+
+  function rect(offset: number) {
+    const { node, start } = at(offset);
+    const range = document.createRange();
+    range.setStart(node, offset - start);
+    range.setEnd(node, offset - start + 1);
+    return range.getBoundingClientRect();
+  }
+
+  function matches({ offset, before, after }: Character) {
+    return (
+      offset < length &&
+      slice(offset - contextSize, offset) === before &&
+      slice(offset, offset + contextSize) === after
+    );
+  }
+
+  return {
+    matches,
+    // 一行が非常に長くても、位置の計測は二分探索に限定する。
+    firstVisible(top: number, bottom: number) {
+      let lo = 0,
+        hi = length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (rect(mid).top < top - 0.5) lo = mid + 1;
+        else hi = mid;
+      }
+      // hardbreak 直後の改行や空白だけのノードを飛ばす。
+      const first = slice(lo, lo + 128).search(/\S/u);
+      if (first < 0) return;
+      const candidate = lo + first;
+      const start = Math.max(0, candidate - 64);
+      const segment = segmenter.segment(slice(start, candidate + 64)).containing(candidate - start);
+      const offset = segment ? start + segment.index : candidate;
+      const r = rect(offset);
+      if (!r.height || r.top < top - 0.5 || r.bottom > bottom + 0.5) return;
+      return {
+        y: r.top - top,
+        character: {
+          offset,
+          before: slice(offset - contextSize, offset),
+          after: slice(offset, offset + contextSize),
+        },
+      };
+    },
+    locate(character: Character) {
+      if (!matches(character)) return;
+      const r = rect(character.offset);
+      return r.height ? r.top : undefined;
+    },
+  };
+}
+
+function indexBlocks(root: HTMLElement, mode: ScrollViewMode) {
+  if (mode !== "rendered") {
+    const pre = root.querySelector<HTMLElement>(
+      mode === "source" ? "[data-source-content]" : ".safe-mode pre"
+    );
+    return pre ? [{ node: pre, section: "", blockIndex: 0 }] : [];
+  }
+  const result: Block[] = [];
+  let section = "",
+    blockIndex = 0;
+  for (const node of root.querySelectorAll<HTMLElement>(blocks)) {
+    if (node.closest(excluded) || node.parentElement?.closest("tr," + diagram)) continue;
+    if (node.matches(headings)) {
+      section = logicalElementId(node);
+      blockIndex = 0;
+    }
+    result.push({ node, section, blockIndex: blockIndex++ });
+  }
+  return result;
+}
+
+function topOf(root: HTMLElement) {
+  return root.getBoundingClientRect().top + root.clientTop;
+}
+
+// 1 回の描画につき初回の操作時だけ索引を作る。座標は幅が変わるため毎回測る。
+export function readingPositions(
+  root: HTMLElement,
+  mode: ScrollViewMode,
+  outline: SafeOutlineHeading[] = []
+) {
+  let entries: Block[] | undefined;
+  const sections = new Map<string, number>();
+  function index() {
+    if (!entries) {
+      entries = indexBlocks(root, mode);
+      entries.forEach((entry, i) => {
+        if (entry.blockIndex === 0) sections.set(entry.section, i);
+      });
+    }
+    return entries;
+  }
+
+  function find(anchor: Anchor) {
+    const list = index();
+    const start = sections.get(anchor.section);
+    if (start === undefined) return;
+    const block = list[start + anchor.blockIndex];
+    if (
+      block?.section === anchor.section &&
+      block.node.dataset.sourceLine === anchor.line &&
+      kind(block.node) === anchor.tag &&
+      root.contains(block.node)
+    )
+      return block.node;
+  }
+
+  function capture(): ReadingPosition {
+    const top = topOf(root);
+    const bottom = top + root.clientHeight;
+    const scroll = root.scrollTop;
+    const list = index();
+    let lo = 0,
+      hi = list.length;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >>> 1;
+      // 閉じた details 内の矩形は原点にある。節内の順序は保ち、探索の比較だけから外す。
+      let probe = mid;
+      while (probe < hi && !list[probe].node.getBoundingClientRect().height) probe++;
+      if (probe < hi && list[probe].node.getBoundingClientRect().top <= top) lo = probe;
+      else hi = mid;
+    }
+    for (let i = lo; i < list.length; i++) {
+      const { node, section, blockIndex } = list[i];
+      const r = node.getBoundingClientRect();
+      if (r.top >= bottom) break;
+      if (!r.height || r.bottom <= top || !root.contains(node)) continue;
+      const tag = kind(node);
+      const blockY = r.top - top;
+      const anchor: Anchor = {
+        section,
+        blockIndex,
+        tag,
+        line: node.dataset.sourceLine,
+        blockY,
+        y: blockY,
+      };
+      let heading = section;
+      if (tag === "IMG" || tag === "mermaid") {
+        anchor.y = Math.max(0, blockY);
+        anchor.ratio = (anchor.y - blockY) / r.height;
+      } else if (node.matches(headings)) {
+        if (r.top < top - 0.5) continue;
+        anchor.headingText = node.textContent?.slice(0, contextSize);
+      } else if (tag !== "TR") {
+        // 引用や画像を包んだ段落では、中の要素を優先する。
+        if (
+          list[i + 1] &&
+          node.contains(list[i + 1].node) &&
+          (node.tagName === "BLOCKQUOTE" || !node.textContent?.trim())
+        )
+          continue;
+        const visible = textMap(node).firstVisible(top, bottom);
+        if (!visible && r.top < top && r.bottom < bottom) continue;
+        if (visible) {
+          Object.assign(anchor, visible);
+          if (mode !== "rendered") {
+            heading = outline.findLast((h) => h.utf16Offset <= visible.character.offset)?.id ?? "";
+          }
+        }
+      }
+      return { top: scroll, heading, anchor };
+    }
+    return { top: scroll, heading: "" };
+  }
+
+  // 非表示ペインの更新でも照合できるよう、ここでは座標を計測しない。
+  function matches({ anchor, heading }: ReadingPosition) {
+    if (!anchor) return false;
+    const node = find(anchor);
+    if (!node) return false;
+    if (anchor.character) {
+      const { offset } = anchor.character;
+      if (
+        mode !== "rendered" &&
+        (outline.findLast((h) => h.utf16Offset <= offset)?.id ?? "") !== heading
+      )
+        return false;
+      return textMap(node).matches(anchor.character);
+    }
+    return (
+      !!anchor.line &&
+      !!anchor.headingText &&
+      anchor.headingText === node.textContent?.slice(0, contextSize)
+    );
+  }
+
+  function locate(position: ReadingPosition): Placement | undefined {
+    const { anchor } = position;
+    const fallback = { top: position.top };
+    if (!anchor) return fallback;
+    const node = find(anchor);
+    if (!node) return fallback;
+    // 展開して読んでいた箇所へ戻る場合は、その箇所を含む折りたたみだけを開く。
+    for (
+      let parent = node.parentElement;
+      parent && parent !== root;
+      parent = parent.parentElement
+    ) {
+      if (parent instanceof HTMLDetailsElement && !parent.open) parent.open = true;
+    }
+    const r = node.getBoundingClientRect();
+    if (!r.height && anchor.ratio === undefined) return;
+    const origin = topOf(root);
+    const scroll = root.scrollTop;
+    if (anchor.character) {
+      const y = textMap(node).locate(anchor.character);
+      if (y !== undefined) return { top: scroll + y - origin - anchor.y };
+    }
+    if (anchor.ratio !== undefined) {
+      if (
+        !r.height ||
+        (anchor.tag === "mermaid" && !node.classList.contains("mermaid-rendered")) ||
+        (node instanceof HTMLImageElement && !node.naturalWidth)
+      ) {
+        // 高さ 0 の枠は scrollTop の丸めで上端のすぐ外に出ると遅延描画が始まらない。
+        // 仮移動だけは枠を確実に表示領域内に入れる。確定時には元の y を使う。
+        const y = Math.min(root.clientHeight / 2, Math.max(provisionalInset, anchor.y));
+        return { top: scroll + r.top - origin - y, provisional: true };
+      }
+      return { top: scroll + r.top - origin + r.height * anchor.ratio - anchor.y };
+    }
+    return { top: scroll + r.top - origin - anchor.blockY };
+  }
+
+  return { capture, locate, matches };
+}

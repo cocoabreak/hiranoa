@@ -30,6 +30,7 @@
   } from "$lib/annotation-library.svelte";
   import { annotationViews } from "$lib/stores/annotation-views";
   import { workspaceStore } from "$lib/stores/workspace.svelte";
+  import { readingPositionStore } from "$lib/stores/reading-position.svelte";
   import AnnotationColors from "./AnnotationColors.svelte";
   import AnnotationToolbar from "./AnnotationToolbar.svelte";
   let {
@@ -301,6 +302,7 @@
   }
   function jump(id: string) {
     const node = ranges.get(id)?.startContainer;
+    if (node?.parentElement) readingPositionStore.interrupt(paneId);
     node?.parentElement?.scrollIntoView({ block: "center" });
   }
   const orderedNotes = $derived.by(() =>
