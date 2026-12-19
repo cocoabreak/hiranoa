@@ -1,4 +1,5 @@
 const logicalIds = new WeakMap<Element, string>();
+const detailGroups = new WeakMap<Element, string>();
 export interface ViewIdMapping {
   get(id: string): string | undefined;
   has(id: string): boolean;
@@ -102,7 +103,15 @@ export function namespaceViewDom(
   for (const element of root.querySelectorAll("*")) {
     const references = mappingFor(element);
     for (const attribute of [...element.attributes]) {
-      if (["href", "xlink:href"].includes(attribute.name) && attribute.value.startsWith("#")) {
+      if (attribute.name === "name" && attribute.value && element instanceof HTMLDetailsElement) {
+        // 同じ名前の details は排他的に開くため、別ペインの展開状態と分離する。
+        const group = detailGroups.get(element) ?? attribute.value;
+        detailGroups.set(element, group);
+        element.setAttribute("name", `${scope}-${group}`);
+      } else if (
+        ["href", "xlink:href"].includes(attribute.name) &&
+        attribute.value.startsWith("#")
+      ) {
         // Keep link anchors canonical; click navigation is scoped to this root.
         if (element.tagName.toLowerCase() === "a") continue;
         const id = references.get(attribute.value.slice(1));

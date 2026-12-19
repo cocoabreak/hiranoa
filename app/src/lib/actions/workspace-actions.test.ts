@@ -2,8 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { tabStore } from "$lib/stores/tab.svelte";
 import { workspaceStore } from "$lib/stores/workspace.svelte";
 import { contentStore } from "$lib/stores/content.svelte";
+import { historyStore, documentIdentity } from "$lib/stores/history.svelte";
+import { historyCandidate } from "./history-actions";
 import { searchStore } from "$lib/stores/search.svelte";
 import { sessionUiStateStore } from "$lib/stores/session-ui-state.svelte";
+import {
+  readingPositionStore as positions,
+  type ReadingView,
+} from "$lib/stores/reading-position.svelte";
 import {
   captureOpenTarget,
   captureOtherTarget,
@@ -44,6 +50,8 @@ beforeEach(async () => {
     await tabStore.closeAndUnwatch(tab.id);
   }
   tabStore.clearRecentlyClosed();
+  workspaceStore.reset();
+  positions.clear();
   sessionUiStateStore.clear();
   searchStore.restoreSessionState(null);
   vi.clearAllMocks();
@@ -57,6 +65,120 @@ beforeEach(async () => {
 });
 
 describe("split workspace", () => {
+  function attachView(previous: number, pane = workspaceStore.activePaneId) {
+    const tabId = tabStore.forPane(pane).activeTabId!;
+    const tab = tabStore.forPane(pane).tabs.find((t) => t.id === tabId)!;
+    const history = historyStore.forPane(pane);
+    history.record(tab);
+    const view: ReadingView = {
+      tabId,
+      documentId: documentIdentity(tab),
+      revision: 1,
+      mode: "rendered",
+      current: () => true,
+      navigate: () => true,
+      leave: vi.fn(),
+      capture: vi.fn(() => ({ top: 500, heading: "current" })),
+      jump: () =>
+        history.jump(
+          tab,
+          { revision: 1, position: { top: previous, heading: "before" } },
+          { revision: 1, position: { top: 500, heading: "current" } }
+        ),
+      restore: vi.fn(),
+      interrupt: vi.fn(),
+    };
+    const queued = positions.attach(pane, view);
+    return {
+      view,
+      queued,
+      jump: () => positions.jump(pane, globalThis.document.createElement("h2")),
+    };
+  }
+
+  it("分割時は現在位置と戻り先を別々に複製し、既存表示の選択と合流では操作側を残す", () => {
+    add("left");
+    const left = workspaceStore.activePaneId;
+    const a = attachView(180);
+    a.jump();
+    splitView();
+    const right = workspaceStore.activePaneId;
+    const b = attachView(210);
+    expect(b.queued).toEqual({ top: 500, heading: "current" });
+    expect(historyCandidate(-1, right)?.location?.position.top).toBe(180);
+    b.jump();
+    copyTabToOther(left, "left");
+    expect(historyCandidate(-1, right)?.location?.position.top).toBe(210);
+    splitView();
+    expect(b.view.capture).not.toHaveBeenCalled();
+    unsplitView();
+    expect(b.view.capture).toHaveBeenCalledOnce();
+    expect(historyCandidate(-1, right)?.location?.position.top).toBe(210);
+    expect(historyCandidate(-1, left)?.location).toBeUndefined();
+    positions.attach(left, a.view);
+    expect(historyCandidate(-1, left)?.location).toBeUndefined();
+  });
+
+  it("同一文書を移動して重複をまとめても移動先の履歴を残し、消滅側の記録を解放する", () => {
+    add("left");
+    const left = workspaceStore.activePaneId;
+    const a = attachView(105);
+    a.jump();
+    splitView();
+    const right = workspaceStore.activePaneId;
+    attachView(230).jump();
+    moveTabToOther(left, "left");
+    expect(historyCandidate(-1, right)?.location?.position.top).toBe(230);
+    positions.attach(left, a.view);
+    expect(historyCandidate(-1, left)?.location).toBeUndefined();
+  });
+
+  it("反対側に別文書を開くときは元の側だけを補正し、合流では操作側の履歴だけを残す", async () => {
+    add("left");
+    const left = workspaceStore.activePaneId;
+    const a = attachView(160);
+    a.jump();
+    const target = captureOtherTarget();
+    expect(a.view.restore).not.toHaveBeenCalled();
+    await openSourceMarkdown({ sourceId: source.id, path: "b.md" }, source, undefined, target);
+    const right = workspaceStore.activePaneId;
+    expect(right).not.toBe(left);
+    expect(a.view.restore).toHaveBeenCalledOnce();
+    const b = attachView(330);
+    expect(b.queued).toBeUndefined();
+    expect(historyCandidate(-1, right)?.location).toBeUndefined();
+    b.jump();
+    unsplitView();
+    expect(historyCandidate(-1, right)?.location?.position.top).toBe(330);
+    tabStore.setActive("left");
+    attachView(0);
+    expect(historyCandidate(-1, right)?.entry.title).toBe("b.md");
+    expect(historyCandidate(-1, right)?.location?.position.top).toBe(500);
+    expect(historyStore.entries.some((e) => e.positions.rendered?.position.top === 160)).toBe(
+      false
+    );
+  });
+
+  it("ピン留めのままでは破棄せず、最後のタブを閉じた場合だけ残存側を補正する", async () => {
+    add("left");
+    const left = workspaceStore.activePaneId;
+    const a = attachView(200);
+    a.jump();
+    splitView();
+    const right = workspaceStore.activePaneId;
+    const { view } = attachView(240);
+    tabStore.togglePin(view.tabId);
+    await tabStore.closeAndUnwatch(view.tabId);
+    expect(historyCandidate(-1, right)?.location?.position.top).toBe(200);
+    expect(a.view.restore).toHaveBeenCalledOnce();
+    tabStore.togglePin(view.tabId);
+    await tabStore.closeAndUnwatch(view.tabId);
+    expect(a.view.restore).toHaveBeenCalledTimes(2);
+    expect(historyCandidate(-1, left)?.location?.position.top).toBe(200);
+    positions.attach(right, view);
+    expect(historyCandidate(-1, right)?.location).toBeUndefined();
+  });
+
   it("同じ本文を共有してモードと位置を複製し、検索は新しく始める", () => {
     add("left");
     tabStore.updateTab("left", { viewMode: "source" });
@@ -131,9 +253,11 @@ describe("split workspace", () => {
 
   it("読込が失敗または競合したときは空の反対側ペインを作らない", async () => {
     add("left");
+    const { view } = attachView(300);
     const target = captureOtherTarget();
     vi.mocked(invoke).mockRejectedValueOnce(new Error("missing"));
     await expect(openSourceMarkdown(document, source, undefined, target)).rejects.toThrow();
+    expect(view.capture).not.toHaveBeenCalled();
     expect(workspaceStore.paneIds).toHaveLength(1);
     const stale = captureOtherTarget();
     splitView();

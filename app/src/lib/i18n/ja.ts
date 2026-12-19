@@ -173,6 +173,9 @@ export const ja = {
     closeSidebar: "サイドバーを閉じる",
   },
   titlebar: {
+    destination: (text: string) => text.replace("\n", "、"),
+    navigation: (label: string, key: string, destination?: string) =>
+      label + "（" + key + "）" + (destination ? "\n" + destination : ""),
     menu: "アプリメニュー",
     minimize: "最小化",
     maximize: "最大化",

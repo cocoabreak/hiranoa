@@ -10,7 +10,7 @@ import {
 import { registerCommand } from "./registry";
 import { openArchiveDialog, openFileDialog, openFolderDialog } from "$lib/actions/dialog-actions";
 import { openExternalEditor } from "$lib/actions/file-actions";
-import { navigateHistory } from "$lib/actions/history-actions";
+import { historyCandidate, navigateHistory } from "$lib/actions/history-actions";
 import { tabStore } from "$lib/stores/tab.svelte";
 import { settingsStore } from "$lib/stores/settings.svelte";
 import { uiStore } from "$lib/stores/ui.svelte";
@@ -181,12 +181,12 @@ registerCommand({
 
 registerCommand({
   id: "nav.back",
-  label: () => i18n.m.commands.back,
+  label: () => (historyCandidate(-1) ? i18n.m.commands.back : null),
   run: () => void navigateHistory(-1),
 });
 registerCommand({
   id: "nav.forward",
-  label: () => i18n.m.commands.forward,
+  label: () => (historyCandidate(1) ? i18n.m.commands.forward : null),
   run: () => void navigateHistory(1),
 });
 

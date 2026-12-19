@@ -1,3 +1,5 @@
+import { readingPositionStore } from "./reading-position.svelte";
+
 const INITIAL_PANE_ID = "primary";
 export const MAX_WORKSPACE_TABS = 100;
 
@@ -7,6 +9,7 @@ export function createWorkspaceStore() {
   let splitRatio = $state(0.5);
   let layoutVersion = $state(0);
   const disposeListeners = new Set<(id: string) => void>();
+  const deactivateListeners = new Set<(id: string) => void>();
   const roots = new Map<string, HTMLElement>();
   const requests = new Map<string, number>();
   return {
@@ -30,6 +33,7 @@ export function createWorkspaceStore() {
       for (const id of paneIds) requests.set(id, (requests.get(id) ?? 0) + 1);
     },
     reset() {
+      readingPositionStore.clear();
       const previous = paneIds;
       paneIds = [crypto.randomUUID()];
       activePaneId = paneIds[0];
@@ -40,7 +44,10 @@ export function createWorkspaceStore() {
       for (const id of previous) for (const listener of disposeListeners) listener(id);
     },
     activate(id: string) {
-      if (paneIds.includes(id)) activePaneId = id;
+      if (!paneIds.includes(id) || activePaneId === id) return;
+      for (const listener of deactivateListeners) listener(activePaneId);
+      if (roots.get(id)?.clientWidth === 0) readingPositionStore.preserve(activePaneId);
+      activePaneId = id;
     },
     setRatio(value: number) {
       if (Number.isFinite(value)) splitRatio = Math.max(0.2, Math.min(0.8, value));
@@ -54,6 +61,8 @@ export function createWorkspaceStore() {
     },
     removePane(id: string) {
       if (paneIds.length < 2 || !paneIds.includes(id)) return;
+      readingPositionStore.preserve(paneIds.find((pane) => pane !== id)!);
+      readingPositionStore.dispose(id);
       paneIds = paneIds.filter((candidate) => candidate !== id);
       if (activePaneId === id) activePaneId = paneIds[0];
       roots.delete(id);
@@ -63,6 +72,10 @@ export function createWorkspaceStore() {
     },
     otherPane(id: string) {
       return paneIds.find((candidate) => candidate !== id);
+    },
+    onDeactivate(listener: (id: string) => void) {
+      deactivateListeners.add(listener);
+      return () => deactivateListeners.delete(listener);
     },
     onDispose(listener: (id: string) => void) {
       disposeListeners.add(listener);

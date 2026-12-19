@@ -1,5 +1,6 @@
 <script lang="ts">
   import { workspaceStore } from "$lib/stores/workspace.svelte";
+  import { readingPositionStore } from "$lib/stores/reading-position.svelte";
   import { tocStore } from "$lib/stores/toc.svelte";
   import { frontmatterStore } from "$lib/stores/frontmatter.svelte";
   import { i18n } from "$lib/i18n/index.svelte";
@@ -12,12 +13,11 @@
   let { onselect }: { onselect?: () => void } = $props();
 
   const m = $derived(i18n.m);
-
+  const paneId = $derived(workspaceStore.activePaneId);
   function scrollTo(id: string) {
-    workspaceStore
-      .root()
-      ?.querySelector(`#${CSS.escape(id)}`)
-      ?.scrollIntoView({ behavior: "smooth" });
+    const target = workspaceStore.root(paneId)?.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
+    if (!target) return;
+    readingPositionStore.jump(paneId, target);
     tocStore.setActiveId(id);
     onselect?.();
   }

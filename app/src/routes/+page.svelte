@@ -466,16 +466,15 @@
     void saveTabs();
   });
 
-  // 表示ファイルの切替をナビゲーション履歴に記録する（リンク・タブ・エクスプローラー等、
-  // 手段を問わず一元捕捉。tabs.json自動保存と同じ発想）。戻る/進む自体による切替は
-  // historyStore.record内の連続重複チェックで無視される。
-  // record内で履歴ストアのentries/indexを読むため、untrackしないとそれらが
-  // このeffectの依存になり、step()によるindex変化で再発火して重複記録される
+  // ファイルを開いた経路を問わず、ペインごとの最終選択を記録する。
+  // セッション・レイアウト復元中の中間タブは記録しない。
   $effect(() => {
+    if (sessionRestorePromptStore.restoring) return;
     for (const id of workspaceStore.paneIds) {
       const tabs = tabStore.forPane(id);
-      const active = tabs.tabs.find((t) => t.id === tabs.activeTabId);
-      if (active && !active.sample) untrack(() => historyStore.forPane(id).record(active.path));
+      const selected = tabs.activeTabId;
+      const active = tabs.tabs.find((t) => t.id === selected);
+      untrack(() => historyStore.forPane(id).record(active));
     }
   });
 

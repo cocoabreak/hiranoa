@@ -20,7 +20,7 @@
 
   import { runCommand } from "$lib/commands/registry";
   import { panels } from "$lib/actions/panels.svelte";
-  import { historyStore } from "$lib/stores/history.svelte";
+  import { navigationFor } from "$lib/actions/history-actions";
   import { explorerStore } from "$lib/stores/explorer.svelte";
   import { annotationViews } from "$lib/stores/annotation-views";
   import { workspaceStore } from "$lib/stores/workspace.svelte";
@@ -34,6 +34,9 @@
   const quickOpen = $derived(!!explorerStore.source);
   const searchLabel = $derived(quickOpen ? m.shell.fileSearch : m.shell.commandSearch);
   const shortcut = $derived(quickOpen ? "Ctrl P" : "Ctrl Shift P");
+  const navigation = $derived(navigationFor(workspaceStore.activePaneId));
+  const back = $derived(navigation.label(-1));
+  const forward = $derived(navigation.label(1));
   let maximized = $state(false);
 
   async function refreshMaximized() {
@@ -89,18 +92,24 @@
   <div class="tools flex min-w-0 items-center gap-1" data-tauri-drag-region>
     <button
       class="icon-button"
-      disabled={!historyStore.canGoBack}
-      title={m.common.back + " (Alt+←)"}
+      disabled={!back}
+      title={m.titlebar.navigation(m.common.back, "Alt+←", back)}
+      aria-describedby={back ? "nav-back-detail" : undefined}
       aria-label={m.common.back}
       onclick={() => runCommand("nav.back")}><ArrowLeft size={16} /></button
     >
     <button
       class="icon-button"
-      disabled={!historyStore.canGoForward}
-      title={m.common.forward + " (Alt+→)"}
+      disabled={!forward}
+      title={m.titlebar.navigation(m.common.forward, "Alt+→", forward)}
+      aria-describedby={forward ? "nav-forward-detail" : undefined}
       aria-label={m.common.forward}
       onclick={() => runCommand("nav.forward")}><ArrowRight size={16} /></button
     >
+    {#if back}<span class="sr-only" id="nav-back-detail">{m.titlebar.destination(back)}</span>{/if}
+    {#if forward}<span class="sr-only" id="nav-forward-detail"
+        >{m.titlebar.destination(forward)}</span
+      >{/if}
     <button
       class="flex h-[30px] min-w-0 flex-1 items-center gap-2 rounded-lg border bg-background px-3 text-xs hover:border-primary hover:text-primary max-[565px]:justify-center max-[565px]:px-1"
       aria-label={searchLabel}

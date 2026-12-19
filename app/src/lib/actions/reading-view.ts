@@ -1,0 +1,302 @@
+import { untrack } from "svelte";
+import { documentIdentity, historyStore, type Location } from "$lib/stores/history.svelte";
+import { readingPositions, type ReadingPosition } from "$lib/markdown/reading-position";
+import { restorePosition } from "$lib/markdown/restore-position";
+import { readingPositionStore, type ReadingView } from "$lib/stores/reading-position.svelte";
+import { sessionUiStateStore, type ScrollViewMode } from "$lib/stores/session-ui-state.svelte";
+import { tocStore } from "$lib/stores/toc.svelte";
+import { workspaceStore } from "$lib/stores/workspace.svelte";
+import type { SafeOutlineHeading, Tab } from "$lib/types";
+import { hasFocusTrap } from "./focus-trap";
+import { navigateHistory } from "./history-actions";
+
+const JUMP_START_MS = 250;
+const JUMP_IDLE_MS = 150;
+
+interface ViewOptions {
+  root: HTMLElement;
+  paneId: string;
+  tab: Tab;
+  mode: ScrollViewMode;
+  revision: number;
+  reset: boolean;
+  outline: SafeOutlineHeading[];
+  images?: Promise<unknown>;
+  current(): boolean;
+  onNavigate(): void;
+}
+
+// 本文の差し替えごとに作り直す。タイマーや監視はこのビューだけの所有物。
+export function mountReadingView(options: ViewOptions) {
+  const { root, paneId, tab, mode, revision, outline, images, current, onNavigate } = options;
+  const positions = readingPositions(root, mode, outline);
+  const toc = tocStore.forPane(paneId);
+  let last: ReadingPosition | undefined;
+  let target: ReadingPosition | undefined;
+  let correction: ReturnType<typeof restorePosition> | undefined;
+  let media: Iterable<HTMLElement> | undefined;
+  const history = historyStore.forPane(paneId);
+  let width = root.clientWidth;
+  let split = workspaceStore.paneIds.length === 2;
+  let initialFrame = 0;
+  let inactive = false;
+  let presented = false;
+  let navigationVersion = 0;
+  let jump: { from: Location; start: number; moved: boolean } | undefined;
+  let jumpStop: ReturnType<typeof setTimeout> | undefined;
+  const alive = () => !inactive && current();
+  const visible = () => alive() && root.clientWidth > 0 && root.clientHeight > 0;
+
+  function location(position: ReadingPosition): Location {
+    const id = "view-" + paneId + "-" + position.heading;
+    return {
+      revision,
+      position,
+      heading: position.heading && toc.headings.find((h) => h.id === id)?.text,
+    };
+  }
+
+  function record() {
+    if (!visible()) return;
+    presented = true;
+    sessionUiStateStore.setScroll(tab.id, mode, root.scrollTop);
+  }
+
+  function cancel() {
+    cancelAnimationFrame(initialFrame);
+    initialFrame = 0;
+    correction?.cancel();
+    correction = undefined;
+    target = undefined;
+  }
+
+  function capture() {
+    if (target && (!presented || (target.anchor && !history.request))) return target;
+    if (visible()) return positions.capture();
+    return last ?? { top: sessionUiStateStore.getScroll(tab.id, mode) ?? 0, heading: "" };
+  }
+
+  function remember() {
+    // 幅の変更直後はブラウザーのスクロール範囲の補正が ResizeObserver に先行し得る。
+    if (!target && !initialFrame && !jump && visible() && (!split || root.clientWidth === width)) {
+      last = positions.capture();
+      history.update(tab, location(last));
+    }
+  }
+
+  function finishJump() {
+    if (!jump) return;
+    const { from, start } = jump;
+    clearTimeout(jumpStop);
+    jump = undefined;
+    history.stage();
+    if (visible() && root.scrollTop !== start) {
+      last = positions.capture();
+      history.jump(tab, from, location(last));
+    }
+  }
+
+  function interrupt(event?: Event) {
+    if (event instanceof MouseEvent && (event.button === 3 || event.button === 4)) return;
+    navigationVersion++;
+    finishJump();
+    history.interrupt(tab);
+    cancel();
+    onNavigate();
+    record();
+  }
+
+  // 旧 DOM が有効なうちに取り直す。仮表示中の再試行は元のスナップショットを使う。
+  function leave() {
+    // 再描画中に失効した候補を飛ばす場合、初回復元前の DOM はまだ出発地点を表さない。
+    if (!alive() || !presented) return;
+    if (jump) root.scrollTo?.({ top: root.scrollTop, behavior: "instant" });
+    finishJump();
+    if (!history.request && visible() && !initialFrame) {
+      last = capture();
+      history.update(tab, location(last));
+    }
+    cancel();
+    onNavigate();
+    record();
+  }
+
+  function restore(position: ReadingPosition, travel?: NonNullable<typeof history.request>) {
+    if (!alive()) return;
+    cancel();
+    last = position;
+    if (!visible()) {
+      if (travel) history.fail(travel);
+      return;
+    }
+    if (!travel && history.request) history.fail(history.request);
+    let confirmed = false;
+    target = position;
+    correction = restorePosition({
+      root,
+      images,
+      media: () => (media ??= root.querySelectorAll<HTMLElement>("img, .viewer-plugin--mermaid")),
+      current: () =>
+        alive() &&
+        (!travel ||
+          (workspaceStore.activePaneId === paneId &&
+            (confirmed || (history.request === travel && travel.valid())))),
+      // 文書先頭では幅に応じて変わる余白をスクロールで打ち消さない。
+      locate: () => (position.top === 0 ? { top: 0 } : positions.locate(position)),
+      confirmed() {
+        record();
+        if (!travel || !history.confirm(travel)) return;
+        confirmed = true;
+        const heading = position.anchor ? position.heading : positions.capture().heading;
+        toc.setActiveId(heading ? "view-" + paneId + "-" + heading : null);
+        if (workspaceStore.activePaneId === paneId && !hasFocusTrap())
+          root.focus({ preventScroll: true });
+      },
+      finish() {
+        correction = undefined;
+        target = undefined;
+        if (travel && !confirmed) history.fail(travel);
+        record();
+        remember();
+      },
+    });
+  }
+
+  function onScroll() {
+    if (!visible() || target || initialFrame || (split && width !== root.clientWidth)) return;
+    if (jump) {
+      const moved = root.scrollTop !== jump.start;
+      if (moved !== jump.moved) {
+        jump.moved = moved;
+        if (!tab.sample) history.stage(moved ? jump.from : undefined);
+      }
+      clearTimeout(jumpStop);
+      jumpStop = setTimeout(finishJump, JUMP_IDLE_MS);
+    }
+    record();
+  }
+
+  function settled() {
+    onScroll();
+    finishJump();
+    remember();
+  }
+
+  function jumpTo(element: HTMLElement) {
+    if (!jump) {
+      interrupt();
+      jump = { from: location(positions.capture()), start: root.scrollTop, moved: false };
+    }
+    clearTimeout(jumpStop);
+    jumpStop = setTimeout(finishJump, JUMP_START_MS);
+    element.scrollIntoView({ behavior: "smooth" });
+    if (root.scrollTop !== jump.start) onScroll();
+  }
+
+  function navigate() {
+    const arrival = history.arrival(tab, ({ direction, valid }) => {
+      // 同じ文書に候補が残らず、次の候補は別文書。現在の描画を抜けてから再探索する。
+      const version = navigationVersion;
+      queueMicrotask(() => {
+        if (
+          valid() &&
+          alive() &&
+          workspaceStore.activePaneId === paneId &&
+          version === navigationVersion
+        )
+          void navigateHistory(direction);
+      });
+    });
+    if (!arrival) return false;
+    onNavigate();
+    const position = arrival.location?.position ?? {
+      top: sessionUiStateStore.getScroll(tab.id, mode) ?? 0,
+      heading: "",
+    };
+    restore(position, arrival.travel);
+    return true;
+  }
+
+  const view: ReadingView = {
+    tabId: tab.id,
+    documentId: documentIdentity(tab),
+    revision,
+    mode,
+    current: alive,
+    capture,
+    restore,
+    interrupt,
+    jump: jumpTo,
+    leave,
+    navigate,
+  };
+  const queued = readingPositionStore.attach(paneId, view);
+  history.validate(tab, revision, (position) =>
+    positions.matches(position) ? location(position) : undefined
+  );
+  const saved = sessionUiStateStore.getScroll(tab.id, mode) ?? (options.reset ? 0 : root.scrollTop);
+  if (!navigate()) {
+    if (queued || saved > 0) {
+      // 通常のタブ復元でも、未描画の図は高さが 0 でスクロール範囲から外れ得る。
+      // 同じタブ・版・モード・保存値の図なら一旦枠を表示し、描画後に比率を適用する。
+      const prior = history.entries.findLast(
+        (e) =>
+          e.owner === tab.id &&
+          e.positions[mode]?.revision === revision &&
+          e.positions[mode]?.position.top === saved
+      )?.positions[mode]?.position;
+      restore(queued ?? (prior?.anchor?.ratio !== undefined ? prior : { top: saved, heading: "" }));
+    } else {
+      last = { top: saved, heading: "" };
+      initialFrame = requestAnimationFrame(() => {
+        initialFrame = 0;
+        if (!visible()) return;
+        root.scrollTop = saved;
+        record();
+        if (split) remember();
+      });
+    }
+  }
+
+  const resize = new ResizeObserver(() => {
+    const next = root.clientWidth;
+    const wasSplit = split;
+    split = workspaceStore.paneIds.length === 2;
+    if (next === width && split === wasSplit) return;
+    width = next;
+    if (!width) {
+      if (jump) finishJump();
+      if (history.request && target) history.fail(history.request);
+      last = target ?? last;
+      cancel();
+    } else if (correction) {
+      correction.refresh();
+    } else if (last && (split || wasSplit)) {
+      restore(last);
+    }
+  });
+  // 本文の最大行幅に達した後は左右の余白だけが変わる。
+  resize.observe(root, { box: "border-box" });
+
+  function onKey(event: KeyboardEvent) {
+    if (["ArrowDown", "ArrowUp", "PageUp", "PageDown", "Home", "End", " "].includes(event.key))
+      interrupt();
+  }
+  const handlers = new AbortController();
+  const listener = { capture: true, passive: true, signal: handlers.signal };
+  root.addEventListener("scroll", onScroll, { signal: handlers.signal });
+  root.addEventListener("scrollend", settled, { signal: handlers.signal });
+  root.addEventListener("keydown", onKey, listener);
+  for (const type of ["wheel", "pointerdown", "touchstart"])
+    root.addEventListener(type, interrupt, listener);
+
+  return () => {
+    clearTimeout(jumpStop);
+    if (jump) untrack(finishJump);
+    inactive = true;
+    handlers.abort();
+    resize.disconnect();
+    cancel();
+    untrack(() => readingPositionStore.detach(paneId, view));
+  };
+}

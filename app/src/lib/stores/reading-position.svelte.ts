@@ -1,0 +1,90 @@
+import type { ReadingPosition } from "$lib/markdown/reading-position";
+import type { ScrollViewMode } from "./session-ui-state.svelte";
+
+interface Identity {
+  tabId: string;
+  documentId: string;
+  revision: number;
+  mode: ScrollViewMode;
+}
+
+export interface ReadingView extends Identity {
+  current(): boolean;
+  capture(): ReadingPosition;
+  restore(position: ReadingPosition): void;
+  jump(target: HTMLElement): void;
+  interrupt(): void;
+  leave(): void;
+  navigate(): boolean;
+}
+
+interface SavedPosition extends Identity {
+  position: ReadingPosition;
+}
+
+// 現在のビューと、分割直後の初回描画待ちの位置だけを管理する。
+export function createReadingPositionStore() {
+  const views = new Map<string, ReadingView>();
+  const pending = new Map<string, SavedPosition>();
+
+  function active(paneId: string) {
+    const view = views.get(paneId);
+    return view?.current() ? view : undefined;
+  }
+
+  return {
+    active,
+    forget(tabId: string) {
+      for (const [pane, queued] of pending) if (queued.tabId === tabId) pending.delete(pane);
+    },
+    attach(paneId: string, view: ReadingView) {
+      views.set(paneId, view);
+      const queued = pending.get(paneId);
+      pending.delete(paneId);
+      if (
+        queued?.tabId === view.tabId &&
+        queued.documentId === view.documentId &&
+        queued.mode === view.mode &&
+        queued.revision === view.revision
+      )
+        return queued.position;
+    },
+    detach(paneId: string, view: ReadingView) {
+      if (views.get(paneId) === view) views.delete(paneId);
+    },
+    select(paneId: string, tabId?: string) {
+      if (pending.get(paneId)?.tabId !== tabId) pending.delete(paneId);
+    },
+    dispose(paneId: string) {
+      views.delete(paneId);
+      pending.delete(paneId);
+    },
+    clear() {
+      views.clear();
+      pending.clear();
+    },
+    interrupt(paneId: string) {
+      pending.delete(paneId);
+      active(paneId)?.interrupt();
+    },
+    jump(paneId: string, target: HTMLElement) {
+      const view = active(paneId);
+      if (view) view.jump(target);
+      else target.scrollIntoView({ behavior: "smooth" });
+    },
+    preserve(paneId: string) {
+      const view = active(paneId);
+      if (!view) return;
+      const { tabId, documentId, revision, mode } = view;
+      view.leave();
+      const position = view.capture();
+      view.restore(position);
+      return { tabId, documentId, revision, mode, position };
+    },
+    queue(paneId: string, tabId: string, snapshot?: SavedPosition) {
+      if (snapshot) pending.set(paneId, { ...snapshot, tabId });
+    },
+  };
+}
+
+export const readingPositionStore = createReadingPositionStore();

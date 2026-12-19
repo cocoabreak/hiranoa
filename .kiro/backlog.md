@@ -8,7 +8,7 @@
 
 ### アクセシビリティ
 
-[アクセシビリティガイドライン（検討案）](../docs/accessibility.md)に、現在の対応範囲、改善候補と確認用チェックリストをまとめた。[第2段階 C の手動確認](../docs/accessibility/assessment-20261219-c.md#実施順の案)のうち、第1グループは[操作位置の視認性向上](specs/focus-and-pane-visibility/requirements.md)で対応した。目次ジャンプ前への復帰や分割時の閲覧位置のずれは引き続き検討する。
+[アクセシビリティガイドライン（検討案）](../docs/accessibility.md)に、現在の対応範囲、改善候補と確認用チェックリストをまとめた。[第2段階 C の手動確認](../docs/accessibility/assessment-20261219-c.md#実施順の案)のうち、第1グループは[操作位置の視認性向上](specs/focus-and-pane-visibility/requirements.md)、第2グループは[閲覧位置の保持とナビゲーション履歴の統合](specs/reading-position-restoration/requirements.md)で対応した。第3・第4グループの配色、行番号と矢印、図の操作方法、読み上げ時の移動と通知は引き続き検討する。
 
 ### 性能改善 — タブ復帰時のサニタイズ済みHTMLの再利用
 
@@ -86,6 +86,7 @@
 | [設定画面](specs/settings-ui-restructure/requirements.md) | 「表示」「ファイル」「プライバシー」「レンダラー」の4カテゴリに分け、狭い画面ではナビゲーションを横に並べる。 |
 | [キーボード操作](specs/keyboard-shortcuts/requirements.md)と[アクセシビリティ](specs/accessibility/requirements.md) | ファイル操作、タブ切り替え、パネルの開閉にショートカットを使える。設定とライトボックスではフォーカスを画面内に保ち、閉じると元の要素に戻す。検索件数の変化を読み上げ用に通知する。 |
 | [操作位置の視認性向上](specs/focus-and-pane-visibility/requirements.md) | キーで選んだコピー・拡大ボタンを枠で囲む。分割中は操作側を上端線と背景色で示し、幅に応じて「操作中」を添える。選択タブの線は下端に移す。 |
+| [閲覧位置の保持とナビゲーション履歴の統合](specs/reading-position-restoration/requirements.md) | 目次ジャンプとファイルの切り替えを、タイトルバーの「戻る・進む」、Alt+← / →、マウス、パレットから順にたどれる。履歴は各ペインで最大 50 件。分割・幅変更・解除時は段落の途中や図内の位置も保つ。 |
 | [パネルの幅](specs/panel-resize/requirements.md) | 常時表示のサイドバーと目次はドラッグやキーボードで 160～480 px に調整でき、幅を保存する。境界のダブルクリックで既定幅に戻す。 |
 | [本文のズーム](specs/content-zoom/requirements.md)と[画像・Mermaid の拡大](specs/image-zoom/requirements.md) | 本文の倍率は両ペインで共通（50～200%）で、ステータスバーでリセットできる。画像や図はライトボックスで拡大・移動できる。 |
 | [コードのコピー](specs/code-copy/requirements.md)と[読了時間](specs/reading-stats/requirements.md) | 色付けしたコードブロックにコピーボタンを表示する。文字数または単語数と推定読了時間の計算からコードブロックや図を除く。 |

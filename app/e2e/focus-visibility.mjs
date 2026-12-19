@@ -7,7 +7,7 @@ const ALT = 1,
   SHIFT = 8;
 
 // rawKeyDown だけでは WebView2 のボタンが Enter で実行されない。
-async function press(client, key, windowsVirtualKeyCode, modifiers = 0, code = key) {
+export async function press(client, key, windowsVirtualKeyCode, modifiers = 0, code = key) {
   const fields = { key, code, windowsVirtualKeyCode, modifiers };
   await client.send(
     "Input.dispatchKeyEvent",
@@ -16,10 +16,10 @@ async function press(client, key, windowsVirtualKeyCode, modifiers = 0, code = k
   await client.send("Input.dispatchKeyEvent", { type: "keyUp", ...fields });
 }
 
-async function pointer(driver, client, selector, action) {
+export async function pointer(driver, client, selector, action, verticalFraction = 0.5) {
   const point = await driver.evaluate(`(() => {
     const rect = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
-    return {x: rect.x + rect.width / 2, y: rect.y + rect.height / 2};
+    return {x: rect.x + rect.width / 2, y: rect.y + rect.height * ${verticalFraction}};
   })()`);
   const send = (type, fields = {}) =>
     client.send("Input.dispatchMouseEvent", { type, ...point, ...fields });
@@ -140,7 +140,7 @@ async function verifyPrint(driver, client) {
       window.print = () => {
         const target = document.querySelector(".print-target");
         const controls = document.querySelectorAll(
-          ".titlebar, .rail, .pane-label, .active-tab, .code-copy-button, .lightbox-trigger-button"
+          ".titlebar, .rail, .pane-label, .active-tab, .code-copy-button, .lightbox-trigger-button, .titlebar .icon-button"
         );
         result = {
           panes: [...document.querySelectorAll(".viewer-pane")].filter(p => p.checkVisibility()).length,
@@ -159,7 +159,7 @@ async function verifyPrint(driver, client) {
 }
 
 // Ctrl+J で一時レイアウトを保存しない。タブを選ぶときは先にパネルを開く。
-function setPanels(driver, sidebar, toc, tab = null) {
+export function setPanels(driver, sidebar, toc, tab = null) {
   return driver.evaluate(`(async () => {
     const { settingsStore: s } = await import('/src/lib/stores/settings.svelte.ts');
     const { panels } = await import('/src/lib/actions/panels.svelte.ts');
@@ -221,12 +221,14 @@ async function verifyPanes(driver, client, resize) {
     [false, true]
   );
 
-  await pointer(driver, client, left + " .markdown-body", "hover");
+  // 中央のリンク付き画像を避け、前後とも通常の段落が並ぶ本文下部を操作する。
+  const leftBody = (action) => pointer(driver, client, left + " .markdown-body", action, 0.8);
+  await leftBody("hover");
   await active(right);
-  await pointer(driver, client, left + " .markdown-body", "wheel");
+  await leftBody("wheel");
   await driver.waitFor(`document.querySelector('${left} .markdown-body').scrollTop > 0`);
   await active(right);
-  await pointer(driver, client, left + " .markdown-body", "click");
+  await leftBody("click");
   await active(left);
   const after = await layout();
   assert.deepEqual(

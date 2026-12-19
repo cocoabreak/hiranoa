@@ -59,4 +59,17 @@ describe("sessionUiStateStore", () => {
     expect(shouldRestoreScroll("tab-a:safe", "tab-a:safe", true)).toBe(true);
     expect(shouldRestoreScroll("tab-a:safe", "tab-a:safe", false)).toBe(false);
   });
+
+  it("分割先の保存値を渡しても元のタブの数値復元は再実行しない", () => {
+    const state = createSessionUiStateStore();
+    state.restoreScrollPositions("left", { rendered: 104 });
+    const version = state.restoreVersion("left");
+    state.restoreScrollPositions("right", state.snapshot("left"));
+    expect(state.restoreVersion("left")).toBe(version);
+    expect(state.restoreVersion("right")).toBeGreaterThan(0);
+    state.deleteTab("right");
+    expect(state.restoreVersion("right")).toBe(0);
+    state.clear();
+    expect(state.restoreVersion("left")).toBe(0);
+  });
 });
