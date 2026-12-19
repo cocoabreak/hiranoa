@@ -10,6 +10,7 @@ function createContainer(): HTMLElement {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   document.body.replaceChildren();
 });
 
@@ -17,10 +18,7 @@ describe("setupCodeCopy", () => {
   it("shows a localized message only after a successful copy", async () => {
     vi.useFakeTimers();
     const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText },
-    });
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
     const container = createContainer();
 
     const cleanup = setupCodeCopy(container, {
@@ -32,9 +30,11 @@ describe("setupCodeCopy", () => {
     expect(button.textContent).toBe("");
     expect(button.getAttribute("aria-label")).toBe("コードをコピー");
 
+    button.focus();
     button.click();
     await Promise.resolve();
 
+    expect(button).toHaveFocus();
     expect(writeText).toHaveBeenCalledWith("const value = 1;");
     expect(button.textContent).toBe("コピーしました");
     expect(button.getAttribute("aria-label")).toBe("コピーしました");
@@ -42,9 +42,29 @@ describe("setupCodeCopy", () => {
 
     vi.advanceTimersByTime(1500);
 
+    expect(button).toHaveFocus();
     expect(button.textContent).toBe("");
     expect(button.getAttribute("aria-label")).toBe("コードをコピー");
     expect(button.classList.contains("code-copy-success")).toBe(false);
+    cleanup();
+  });
+
+  it("コピー通知が終了しても移動先からフォーカスを奪わない", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
+    const container = createContainer();
+    const cleanup = setupCodeCopy(container, { copy: "Copy code", copied: "Copied" });
+    const copy = container.querySelector("button")!;
+    const next = document.createElement("button");
+    container.append(next);
+    copy.focus();
+    copy.click();
+    await Promise.resolve();
+    expect(copy).toHaveAccessibleName("Copied");
+    next.focus();
+    vi.runAllTimers();
+    expect(copy).toHaveAccessibleName("Copy code");
+    expect(next).toHaveFocus();
     cleanup();
   });
 

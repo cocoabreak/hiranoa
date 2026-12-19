@@ -11,7 +11,10 @@
   import { copyTabToOther, moveTabToOther } from "$lib/actions/workspace-actions";
   import { workspaceStore } from "$lib/stores/workspace.svelte";
   import { untrack } from "svelte";
-  let { paneId = workspaceStore.activePaneId }: { paneId?: string } = $props();
+  let {
+    paneId = workspaceStore.activePaneId,
+    split = false,
+  }: { paneId?: string; split?: boolean } = $props();
   const tabStore = untrack(() => sharedtabStore.forPane(paneId));
 
   const m = $derived(i18n.m);
@@ -212,7 +215,7 @@
   }
 </script>
 
-<div class="flex h-[38px] shrink-0 items-stretch overflow-x-auto print:hidden">
+<div class="flex h-[38px] shrink-0 items-stretch overflow-x-auto print:hidden" class:split>
   {#each tabStore.tabs as tab (tab.id)}
     <div
       class="group flex min-w-0 max-w-[220px] shrink-0 items-center border-r px-1.5"
@@ -289,7 +292,27 @@
 </div>
 
 <style>
-  .active-tab {
-    box-shadow: inset 0 2px hsl(var(--primary));
+  @media screen {
+    .active-tab {
+      position: relative;
+    }
+    .active-tab::after {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto;
+      border-top: 2px solid hsl(var(--primary));
+      pointer-events: none;
+    }
+    .split .active-tab::after {
+      inset: auto 0 0;
+    }
+    [data-tab-drag-handle]:focus-visible {
+      outline-offset: -5px;
+    }
+  }
+  @media screen and (forced-colors: active) {
+    .active-tab::after {
+      border-color: CanvasText;
+    }
   }
 </style>

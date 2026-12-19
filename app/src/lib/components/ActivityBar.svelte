@@ -46,7 +46,7 @@
   </button>
 {/snippet}
 
-<nav class="rail overflow-y-auto print:hidden" aria-label={m.shell.navigation}>
+<nav class="rail flex overflow-y-auto print:hidden" aria-label={m.shell.navigation}>
   {@render panel("explorer", Files, m.sidebar.explorer)}
   {@render panel("search", Search, m.shell.search, " (Ctrl+Shift+F)")}
   {@render panel("links", Network, m.sidebar.links)}
@@ -76,7 +76,6 @@
 
 <style>
   .rail {
-    display: flex;
     flex-direction: column;
     align-items: center;
     gap: 6px;

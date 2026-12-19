@@ -10,6 +10,7 @@ vi.mock("$lib/plugins/mermaid/restricted", () => ({
 
 import { invoke } from "@tauri-apps/api/core";
 import { tabStore } from "$lib/stores/tab.svelte";
+import { createMarkdownRenderSession } from "$lib/markdown/engine";
 import { renderMermaid } from "$lib/plugins/mermaid/renderer";
 import { settingsStore, type ExternalImagePolicy } from "$lib/stores/settings.svelte";
 import {
@@ -79,6 +80,27 @@ describe("native export commands", () => {
     expect(
       html.querySelector("script, .mermaid-pending, .lightbox-trigger-button, svg image")
     ).toBeNull();
+  });
+
+  it("HTML 出力にはコード・図・画像を残し、画面の操作部とフォーカス表示を含めない", async () => {
+    const raw = [
+      "```typescript\nconst value = 7;\n```",
+      "```mermaid\nflowchart LR\nA --> B\n```",
+      "![本](book.png)",
+    ].join("\n\n");
+    const { html } = await createMarkdownRenderSession().render(raw, settingsStore.settings);
+    await saveAsHtml({ title: "文書", path: "notes.md" }, html);
+    const { contents } = mockedInvoke.mock.calls.find(
+      ([name]) => name === "save_text_export"
+    )![1] as {
+      contents: string;
+    };
+    const saved = new DOMParser().parseFromString(contents, "text/html");
+    expect(saved.querySelector("pre code")?.textContent).toContain("const value = 7;");
+    expect(saved.querySelector(".mermaid-rendered svg")).not.toBeNull();
+    expect(saved.querySelector("img")?.getAttribute("alt")).toBe("本");
+    expect(saved.querySelector("button, .pane-label, .pane-active, .active-tab")).toBeNull();
+    expect(contents).not.toContain(":focus-visible");
   });
 
   it("一括描画の上限を超えた図はソースのまま保存する", async () => {
