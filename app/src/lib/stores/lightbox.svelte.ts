@@ -1,4 +1,6 @@
-type LightboxContent = { type: "image"; src: string; alt: string } | { type: "svg"; html: string };
+type SvgScreen = "mermaid" | "mermaid-custom";
+type LightboxContent =
+  { type: "image"; src: string; alt: string } | { type: "svg"; html: string; screen?: SvgScreen };
 
 function createLightboxStore() {
   let originRoot: Element | null = null;
@@ -15,9 +17,9 @@ function createLightboxStore() {
       originRoot = origin?.closest(".markdown-body") ?? null;
       content = { type: "image", src, alt };
     },
-    openSvg(html: string, origin?: Element) {
+    openSvg(html: string, origin?: Element, screen?: SvgScreen) {
       originRoot = origin?.closest(".markdown-body") ?? null;
-      content = { type: "svg", html };
+      content = { type: "svg", html, screen };
     },
     closeFrom(root: Element) {
       if (originRoot === root) {

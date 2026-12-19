@@ -293,3 +293,54 @@
   background-color: #ffab59;
   color: #341800;
 }
+
+@media screen and (forced-colors: none) {
+  .document-content pre.shiki.line-numbers:is(.light-plus, .github-light) .line::before {
+    color: #60727c;
+  }
+
+  .document-content
+    pre.shiki.line-numbers:is(.dark-plus, .github-dark, .dracula, .nord, .one-dark-pro)
+    .line::before {
+    color: #97a9b2;
+  }
+}
+
+@media screen and (forced-colors: active) {
+  .document-content pre.shiki.line-numbers .line::before {
+    color: CanvasText;
+  }
+
+  /* Keep the link line below both a note's underline and a search border. */
+  .document-content a[href]:not(svg *, .katex *, :has(img, svg)) {
+    text-decoration: none;
+    padding-block-end: 0.22em;
+    border-block-end: 1px solid LinkText;
+  }
+
+  /* WebView2 otherwise paints the mark and its continuation spans differently. */
+  .document-content :is(mark, span)[data-hiranoa-screen="match"] {
+    --match-edge: 1px;
+    forced-color-adjust: none;
+    color: MarkText;
+    background-color: Mark;
+    border-radius: 0;
+    box-decoration-break: slice;
+  }
+
+  .document-content [data-hiranoa-screen="match"].search-match-current {
+    --match-edge: 2px;
+    border-block: var(--match-edge) solid CanvasText;
+  }
+
+  /* Keep the advance of the text unchanged when the current match moves. */
+  .document-content mark[data-hiranoa-screen="match"] {
+    border-inline-start: var(--match-edge) solid CanvasText;
+    margin-inline-start: calc(-1 * var(--match-edge));
+  }
+
+  .document-content [data-hiranoa-screen="match"].search-match-end {
+    border-inline-end: var(--match-edge) solid CanvasText;
+    margin-inline-end: calc(-1 * var(--match-edge));
+  }
+}

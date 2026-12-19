@@ -20,7 +20,32 @@ describe("applyHighlights", () => {
     expect(error).toBeNull();
     expect(marks).toHaveLength(1);
     expect(marks[0].textContent).toBe("world");
-    expect(container.innerHTML).toContain('<mark class="search-match">world</mark>');
+    expect(marks[0]).toBe(container.querySelector("mark.search-match"));
+    expect(marks[0]).toHaveAttribute("data-hiranoa-screen", "match");
+    expect(marks[0]).toHaveClass("search-match-end");
+  });
+
+  it("太字をまたいだ一致と隣の一致にそれぞれ一組の端を付ける", async () => {
+    const original = '<p><strong>朝の光</strong>が<a href="#lake">水面</a>朝の光が水面</p>';
+    container.innerHTML = original;
+    const { marks } = await applyHighlights(container, "朝の光が水面", false);
+    const pieces = [...container.querySelectorAll('[data-hiranoa-screen="match"]')];
+    expect(marks).toHaveLength(2);
+    expect(
+      pieces.map((el) => [el.textContent, el.matches("mark"), el.matches(".search-match-end")])
+    ).toEqual([
+      ["朝の光", true, false],
+      ["が", false, false],
+      ["水面", false, true],
+      ["朝の光が水面", true, true],
+    ]);
+    setCurrentMatch(marks[0], true);
+    expect([...container.querySelectorAll(".search-match-current")]).toEqual(pieces.slice(0, 3));
+    setCurrentMatch(marks[0], false);
+    setCurrentMatch(marks[1], true);
+    expect([...container.querySelectorAll(".search-match-current")]).toEqual([pieces[3]]);
+    clearHighlights(container, true);
+    expect(container.innerHTML).toBe(original);
   });
 
   it("大文字小文字を区別しない", async () => {

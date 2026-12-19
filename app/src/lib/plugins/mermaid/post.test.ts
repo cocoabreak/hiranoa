@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EXTERNAL_IMAGES_BLOCKED_EVENT } from "$lib/markdown/external-images";
+import { lightboxStore } from "$lib/stores/lightbox.svelte";
 import { setupLazyMermaid } from "./post";
-import { renderAllPending } from "./bulk";
+import { renderAllPending, renderForExport } from "./bulk";
 
-const { initializeMock, renderMock } = vi.hoisted(() => ({
+const { initializeMock, renderMock, getConfig } = vi.hoisted(() => ({
+  getConfig: vi.fn(() => ({ theme: "default" })),
   initializeMock: vi.fn(),
   renderMock: vi.fn(),
 }));
@@ -11,6 +13,7 @@ const { initializeMock, renderMock } = vi.hoisted(() => ({
 vi.mock("mermaid", () => ({
   default: {
     initialize: initializeMock,
+    mermaidAPI: { getConfig },
     render: renderMock,
   },
 }));
@@ -53,6 +56,9 @@ describe("Mermaid post renderer", () => {
         layout: "elk",
         theme: "default",
         look: "classic",
+        dompurifyConfig: expect.objectContaining({
+          FORBID_ATTR: expect.arrayContaining(["data-hiranoa-screen", "popover"]),
+        }),
         flowchart: { minNodeWidth: 0, wrappingWidth: 200 },
         state: { minNodeWidth: 0, wrappingWidth: 200 },
       })
@@ -70,9 +76,69 @@ describe("Mermaid post renderer", () => {
     expect(document.getElementById(`d${renderId}`)).not.toBeInTheDocument();
     expect(document.getElementById(`${renderId}-render-host`)).not.toBeInTheDocument();
     expect(diagram).toHaveClass("mermaid-rendered");
+    expect(diagram).toHaveAttribute("data-hiranoa-screen", "mermaid");
     expect(diagram.querySelector("svg")).toHaveAttribute("id", renderId);
     expect(diagram.querySelector("svg")).toHaveTextContent("Diagram");
     expect(diagram.querySelector(".lightbox-trigger-button")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["default", "mermaid", false],
+    ["forest", "mermaid-custom", true],
+  ] as const)(
+    "テーマ %s の配色区分は画面の外枠だけに持ち、保存用の SVG を変えない",
+    async (theme, screen, allowed) => {
+      const container = document.createElement("main");
+      container.innerHTML =
+        '<div class="mermaid-pending" data-code="graph%20LR%3B%20A--%3EB"></div>';
+      const diagram = container.firstElementChild as HTMLElement;
+      const svg = '<svg><a href="#node" tabindex="0"><text>A</text></a></svg>';
+      getConfig.mockReturnValueOnce({ theme });
+      renderMock.mockResolvedValueOnce({ svg });
+      await renderAllPending(container, "ja", allowed);
+      expect(diagram.dataset.hiranoaScreen).toBe(screen);
+      const source = diagram.querySelector("svg")!;
+      expect(source.outerHTML).toBe(svg);
+      try {
+        diagram.querySelector<HTMLButtonElement>("button")!.click();
+        expect(lightboxStore.content).toEqual({
+          type: "svg",
+          screen,
+          html: "<svg><a><text>A</text></a></svg>",
+        });
+        expect(source.outerHTML).toBe(svg);
+      } finally {
+        lightboxStore.close();
+      }
+    }
+  );
+
+  it("失効した描画には画面用の目印も操作ボタンも追加しない", async () => {
+    const container = document.createElement("main");
+    container.innerHTML = '<div class="mermaid-pending" data-code="graph%20LR%3B%20A--%3EB"></div>';
+    let current = true;
+    renderMock.mockImplementationOnce(async () => {
+      current = false;
+      return { svg: "<svg></svg>" };
+    });
+    await renderAllPending(container, "ja", false, undefined, false, undefined, () => current);
+    expect(container.querySelector("svg, button, [data-hiranoa-screen]")).toBeNull();
+  });
+
+  it("SVG とその子要素が描画待ちのクラスを持っていても原文や保存用の図を変更しない", async () => {
+    const pending = 'class="mermaid-pending" data-code="flowchart%20LR%3B%20A--%3EB"';
+    const container = document.createElement("div");
+    container.innerHTML = `<svg ${pending}><g ${pending}><text>A</text></g><foreignObject><div ${pending}>B</div></foreignObject></svg>`;
+    const original = container.innerHTML;
+    const stop = setupLazyMermaid(container, "ja");
+    stop();
+    await renderAllPending(container, "ja");
+    expect(container.innerHTML).toBe(original);
+    const fragment = document.createDocumentFragment();
+    fragment.append(container);
+    await renderForExport(fragment, "ja", () => false);
+    expect(container.innerHTML).toBe(original);
+    expect(renderMock).not.toHaveBeenCalled();
   });
 
   it("印刷は開始済みの描画を重複実行せず、SVG が揃うまで待つ", async () => {
@@ -114,6 +180,7 @@ describe("Mermaid post renderer", () => {
 
     expect(document.body.querySelector(".error-text")).not.toBeInTheDocument();
     expect(diagram).toHaveClass("mermaid-error-container");
+    expect(diagram).not.toHaveAttribute("data-hiranoa-screen");
     expect(diagram).toHaveTextContent("Mermaid レンダリング失敗");
     expect(diagram.querySelector("pre")).toHaveTextContent("flowchart TD");
   });
@@ -128,6 +195,7 @@ describe("Mermaid post renderer", () => {
     await renderAllPending(container, "en", false, undefined, true);
     expect(renderMock).not.toHaveBeenCalled();
     expect(diagram).toHaveClass("mermaid-error-container");
+    expect(diagram).not.toHaveAttribute("data-hiranoa-screen");
   });
 
   it("未許可の外部画像付きの図を保留して文書単位の許可を促す", async () => {
@@ -144,6 +212,7 @@ describe("Mermaid post renderer", () => {
 
     expect(renderMock).not.toHaveBeenCalled();
     expect(diagram).toHaveClass("mermaid-blocked");
+    expect(diagram).not.toHaveAttribute("data-hiranoa-screen");
     expect(onBlocked).toHaveBeenCalledWith(1);
   });
 
@@ -159,6 +228,7 @@ describe("Mermaid post renderer", () => {
     container.addEventListener(EXTERNAL_IMAGES_BLOCKED_EVENT, blocked);
     await renderAllPending(container, "en");
     expect(diagram).toHaveClass("mermaid-blocked");
+    expect(diagram).not.toHaveAttribute("data-hiranoa-screen");
     expect(blocked).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ detail: 1 }));
   });
 

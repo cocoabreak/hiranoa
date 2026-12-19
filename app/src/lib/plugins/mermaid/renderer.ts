@@ -1,4 +1,4 @@
-import { DOCUMENT_TOP_LAYER_ATTRIBUTES } from "$lib/markdown/sanitize";
+import { DOCUMENT_FORBIDDEN_ATTRIBUTES } from "$lib/markdown/sanitize";
 
 import type { MermaidLayoutPolicy } from "$lib/types";
 
@@ -34,7 +34,7 @@ function configure(mermaid: typeof import("mermaid").default, policy: MermaidLay
     ],
     dompurifyConfig: {
       FORBID_TAGS: ["style"],
-      FORBID_ATTR: DOCUMENT_TOP_LAYER_ATTRIBUTES,
+      FORBID_ATTR: DOCUMENT_FORBIDDEN_ATTRIBUTES,
     },
     suppressErrorRendering: true,
   });
@@ -46,7 +46,7 @@ export function renderMermaid(
   code: string,
   policy: MermaidLayoutPolicy = { layout: "elk", forced: false },
   isCurrent: () => boolean = () => true
-): Promise<string> {
+): Promise<{ svg: string; defaultTheme: boolean }> {
   const result = previousRender.then(async () => {
     const { default: mermaid } = await import("mermaid");
     if (!isCurrent()) throw new Error("Mermaid render cancelled");
@@ -64,7 +64,9 @@ export function renderMermaid(
     host.style.cssText = "position:fixed;inset:0;opacity:0;contain:paint";
     document.body.append(host);
     try {
-      return (await mermaid.render(id, code, host)).svg;
+      const { svg } = await mermaid.render(id, code, host);
+      // Read the effective per-diagram theme before the next render resets the shared config.
+      return { svg, defaultTheme: mermaid.mermaidAPI.getConfig().theme === "default" };
     } finally {
       host.remove();
     }

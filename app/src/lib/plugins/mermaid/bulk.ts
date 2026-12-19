@@ -1,6 +1,6 @@
 import type { MermaidLayoutPolicy } from "$lib/types";
 import type { Locale } from "$lib/i18n/index.svelte";
-import { renderOne } from "./post";
+import { diagramContainers, renderOne } from "./post";
 
 const MAX_PRINT_DIAGRAMS = 100;
 const PRINT_RENDER_CONCURRENCY = 2;
@@ -19,9 +19,7 @@ export async function renderAllPending(
   isCurrent: () => boolean = () => true
 ): Promise<void> {
   if (!isCurrent()) return;
-  const pending = [
-    ...container.querySelectorAll<HTMLElement>(".mermaid-pending, .mermaid-processing"),
-  ];
+  const pending = diagramContainers(container, true);
   const jobs = pending.slice(0, MAX_PRINT_DIAGRAMS);
   let nextIndex = 0;
   async function worker(): Promise<void> {
@@ -58,9 +56,10 @@ export async function renderForExport(
 ): Promise<void> {
   await renderAllPending(content, locale, imagePermission, undefined, false, layout);
   // An offline HTML file cannot finish diagrams beyond the bulk-render limit.
-  for (const pending of content.querySelectorAll<HTMLElement>(".mermaid-pending[data-code]")) {
+  for (const pending of diagramContainers(content)) {
+    const encoded = pending.dataset.code;
+    if (encoded === undefined) continue;
     const source = content.ownerDocument.createElement("pre");
-    const encoded = pending.dataset.code ?? "";
     try {
       source.textContent = decodeURIComponent(encoded);
     } catch {

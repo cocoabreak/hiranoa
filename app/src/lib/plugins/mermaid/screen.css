@@ -1,0 +1,148 @@
+/* Mermaid scopes its own rules by a generated ID. :is() gives these screen rules
+   the same ID specificity without copying a document ID or outranking inline linkStyle. */
+@media screen and (forced-colors: none) {
+  html.dark [data-hiranoa-screen="mermaid"] > :is(svg, #mermaid) {
+    --diagram-line: #738d87;
+
+    .flowchart-link,
+    .edgePaths :is(.transition, .relation, .relationshipLine),
+    :is(.messageLine0, .messageLine1) {
+      stroke: var(--diagram-line);
+    }
+
+    /* C4 alternates between lines and paths. A reverse relation has only a start marker. */
+    &[aria-roledescription="c4"]
+      :is(line, path):is(
+        [marker-end$="-arrowhead)"],
+        [marker-start$="-arrowend)"]
+      )[stroke="#444444"] {
+      stroke: var(--diagram-line);
+      &[stroke-width="1"]:not([stroke-dasharray], [style*="stroke-dasharray" i]) {
+        stroke-width: 2;
+      }
+    }
+
+    /* The normal/solid classes can coexist with a thick or dotted style.
+       ER and requirement markers scale with stroke width, so only recolor them. */
+    :is(
+        .flowchart-link,
+        .edgePaths .transition,
+        .edgePaths .relation
+      ).edge-thickness-normal.edge-pattern-solid:not(
+        .edge-thickness-thick,
+        .edge-thickness-invisible,
+        .edge-pattern-dotted,
+        .edge-pattern-dashed,
+        [stroke-dasharray],
+        [style*="stroke-dasharray" i]
+      ) {
+      stroke-width: 2;
+    }
+
+    /* Colored edges have their own marker with explicit fill and stroke. */
+    marker:not([id$="-sequencenumber"]) > :is(path, polygon, circle):not([stroke], [fill]),
+    marker:is(.er, .lollipop) > circle:not([stroke]),
+    marker[id$="-requirement_containsStart"] > g,
+    marker:is([id$="-crosshead"], [id$="-stickTopArrowHead"], [id$="-stickBottomArrowHead"])
+      > path {
+      stroke: var(--diagram-line);
+    }
+    marker:not(.extension, .aggregation, .lollipop, .er, [id$="-sequencenumber"])
+      > :is(path, polygon, circle):not([fill]) {
+      fill: var(--diagram-line);
+    }
+    /* These labels and start points sit directly on the document background. */
+    .node circle.state-start {
+      stroke: var(--diagram-line);
+      fill: var(--diagram-line);
+    }
+    &[aria-roledescription="c4"]
+      :is(line, path):is([marker-start], [marker-end])
+      ~ text[fill="#444444"],
+    text.messageText {
+      fill: hsl(var(--foreground));
+    }
+  }
+}
+
+@media screen and (forced-colors: active) {
+  [data-hiranoa-screen|="mermaid"] > :is(svg, #mermaid) {
+    /* Keep inline stroke values (including none and zero alpha) and the matching
+       colored markers. An outline follows the visible parts of custom edges. */
+    .flowchart-link,
+    .edgePaths :is(.transition, .relation, .relationshipLine) {
+      stroke: CanvasText;
+      &[style*="stroke:" i] {
+        filter: drop-shadow(0 0 1px CanvasText);
+      }
+    }
+    &[aria-roledescription="c4"]
+      :is(line, path):is([marker-end$="-arrowhead)"], [marker-start$="-arrowend)"]) {
+      &[stroke="#444444"] {
+        stroke: CanvasText;
+      }
+      &:not([stroke="#444444"]) {
+        filter: drop-shadow(0 0 1px CanvasText);
+      }
+    }
+
+    marker[id$="-requirement_containsStart"] > g,
+    :is(.messageLine0, .messageLine1, .actor-line),
+    marker > :is(path, polygon, circle):not(.arrowMarkerPath[stroke][fill]) {
+      stroke: CanvasText !important;
+    }
+    /* A sequence number is drawn on top of its circular marker. */
+    marker:is(.er, [id$="-sequencenumber"]) > circle {
+      fill: Canvas !important;
+    }
+    marker:not(.extension, .aggregation, .lollipop, .er, [id$="-sequencenumber"])
+      > :is(path, polygon, circle):not(
+        [fill="none"],
+        [fill="transparent"],
+        .arrowMarkerPath[stroke][fill]
+      ) {
+      fill: CanvasText !important;
+    }
+
+    .node > :is(rect, polygon, circle, ellipse, path),
+    .node.c4-shape > .label-container > :is(rect, path, circle),
+    .cluster > rect,
+    rect.actor,
+    rect.note,
+    .labelBox {
+      stroke: CanvasText !important;
+      fill: Canvas !important;
+    }
+    /* C4 shapes and classDef may pin both colors with inline !important.
+       Let the canvas show through and give the original outline a system-color edge. */
+    .node
+      :is(
+        .label-container,
+        .label-container > :is(rect, circle, ellipse, polygon, path)
+      )[style*="fill" i][style*="!important" i] {
+      fill-opacity: 0;
+      filter: drop-shadow(0 0 1px CanvasText);
+    }
+    .node :is(.outer-path, .divider) path:not([stroke="none"]) {
+      stroke: CanvasText !important;
+    }
+    .node .outer-path > path:not([fill="none"]),
+    .edgeLabel rect {
+      fill: Canvas !important;
+    }
+    .edgeLabel rect {
+      opacity: 1 !important;
+    }
+    .node circle.state-start,
+    &.statediagram .node .outer-path > g > path:not([fill="none"]),
+    :is(text, tspan) {
+      fill: CanvasText !important;
+    }
+    foreignObject :is(.nodeLabel, .edgeLabel, p, span) {
+      color: CanvasText !important;
+    }
+    .edgeLabel foreignObject :is(.labelBkg, .edgeLabel, p) {
+      background-color: Canvas !important;
+    }
+  }
+}

@@ -90,7 +90,11 @@
           draggable="false"
         />
       {:else if lightboxStore.content?.type === "svg"}
-        <div class="max-h-full max-w-full [&_svg]:max-h-[75vh] [&_svg]:max-w-[75vw]">
+        <!-- 幅 100% の SVG が既定の 300 px まで縮み、細い矢印が消えないようにする。 -->
+        <div
+          data-hiranoa-screen={lightboxStore.content.screen}
+          class="flex h-full w-full items-center justify-center [&_svg]:max-h-[75vh] [&_svg]:max-w-[75vw]"
+        >
           {@html lightboxStore.content.html}
         </div>
       {/if}

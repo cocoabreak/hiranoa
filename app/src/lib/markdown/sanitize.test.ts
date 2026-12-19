@@ -2,6 +2,18 @@ import { describe, it, expect } from "vitest";
 import { sanitizeHtml } from "./sanitize";
 
 describe("sanitizeHtml", () => {
+  it("検索と図の表示専用属性を原文の HTML と SVG に残さない", () => {
+    const root = document.createElement("div");
+    root.innerHTML = sanitizeHtml(
+      '<mark class="search-match search-match-current" DATA-HIRANOA-SCREEN="match">朝</mark>' +
+        '<div class="mermaid-rendered" data-code="sample" data-hiranoa-screen="mermaid">' +
+        '<svg data-hiranoa-screen="mermaid"><path d="M0 0" /></svg></div>'
+    );
+    expect(root.querySelector("[data-hiranoa-screen]")).toBeNull();
+    expect(root.querySelector("mark.search-match-current")).toHaveTextContent("朝");
+    expect(root.querySelector('.mermaid-rendered[data-code="sample"] svg path')).not.toBeNull();
+  });
+
   it("ブラウザーの最前面レイヤーを操作する属性を除去し、本文を保持する", () => {
     const result = sanitizeHtml(
       '<div id="note" popover>補足</div>' +

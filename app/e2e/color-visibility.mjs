@@ -1,0 +1,314 @@
+import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import path from "node:path";
+import { setPanels } from "./focus-visibility.mjs";
+
+const settings = (driver, code) =>
+  driver.evaluate(`(async () => {
+    const { settingsStore: s } = await import('/src/lib/stores/settings.svelte.ts');
+    ${code}
+  })()`);
+
+function contrast(foreground, background) {
+  function luminance(color) {
+    const rgb = color.match(/^rgb\((\d+), (\d+), (\d+)\)$/);
+    assert.ok(rgb, `Expected an opaque sRGB color, got ${color}`);
+    const [r, g, b] = rgb.slice(1).map((channel) => {
+      const c = Number(channel) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  const a = luminance(foreground);
+  const b = luminance(background);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+async function verifyLineNumbers(driver) {
+  const themes = await driver.evaluate(
+    `import('/src/lib/markdown/highlighter.ts').then(m => Object.keys(m.HIGHLIGHT_THEME_LOADERS))`
+  );
+  assert.ok(themes.length >= 7);
+  for (const mode of ["light", "dark"]) {
+    await settings(driver, `s.setTheme("${mode}");`);
+    await driver.waitFor(
+      `document.documentElement.classList.contains("dark") === ${mode === "dark"}`
+    );
+    for (const theme of themes) {
+      await settings(driver, `s.setCodeTheme(${JSON.stringify(theme)});`);
+      await driver.waitFor(`!!document.querySelector("pre.shiki.line-numbers.${theme} .line")`);
+      const [fg, bg, code] = await driver.evaluate(`(() => {
+        const pre = document.querySelector("pre.shiki");
+        return [getComputedStyle(pre.querySelector(".line"), "::before").color,
+          getComputedStyle(pre).backgroundColor, pre.textContent.trim()];
+      })()`);
+      assert.ok(contrast(fg, bg) >= 4.5, `${mode} / ${theme}: ${fg} on ${bg}`);
+      assert.equal(code, "one\n\nthree");
+    }
+  }
+  await settings(driver, "s.toggleLineNumbers()");
+  await driver.waitFor("!!document.querySelector('pre.shiki:not(.line-numbers)')");
+}
+
+async function verifyArrows(driver, root) {
+  const [background, strokes, marker, svg, width] = await driver.evaluate(`(() => {
+    const outer = document.querySelector('${root} [data-hiranoa-screen="mermaid"]');
+    const svg = outer.querySelector("svg");
+    const edges = [...svg.querySelectorAll(".edgePaths path")];
+    const tip = edges[0].getAttribute("marker-end").split("#")[1].split(")")[0];
+    const style = getComputedStyle([...svg.querySelectorAll("marker")].find(m => m.id === tip).firstElementChild);
+    let bg = outer;
+    while (bg.parentElement && getComputedStyle(bg).backgroundColor === "rgba(0, 0, 0, 0)") bg=bg.parentElement;
+    return [getComputedStyle(bg).backgroundColor, edges.map(e => {
+      const { stroke, strokeWidth, strokeDasharray } = getComputedStyle(e);
+      return [stroke, strokeWidth, strokeDasharray];
+    }), [style.stroke, style.fill], svg.outerHTML, svg.getBoundingClientRect().width];
+  })()`);
+  const [normal, explicit, thick, dotted] = strokes;
+  assert.equal(normal[1], "2px");
+  assert.ok(contrast(normal[0], background) >= 3);
+  assert.deepEqual(marker, [normal[0], normal[0]]);
+  assert.deepEqual(explicit.slice(0, 2), ["rgb(255, 0, 102)", "4px"]);
+  assert.ok(parseFloat(thick[1]) > parseFloat(normal[1]));
+  assert.ok(parseFloat(dotted[2]) > 0);
+  assert.equal(dotted[1], "1px");
+  assert.doesNotMatch(svg, /data-hiranoa-screen|#738d87/i);
+  return width;
+}
+
+async function verifyMarkers(driver, client) {
+  for (const [i, color] of ["yellow", "blue", "pink"].entries()) {
+    await driver.evaluate(`(() => {
+      const range = document.createRange();
+      range.selectNodeContents(document.querySelectorAll(".document-content > p")[${i}]);
+      const selection = getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+    })()`);
+    const selector = `[data-annotation-toolbar] [data-pick=${color}]`;
+    await driver.waitFor(`!!document.querySelector('${selector}')`);
+    await driver.click(selector);
+    await driver.waitFor(
+      `CSS.highlights.get("hiranoa-note-${color}")?.size === 1 && !document.querySelector("[data-annotation-toolbar]")`
+    );
+  }
+  await driver.key("Ctrl+F");
+  await driver.waitFor("!!document.querySelector('.find-panel input')");
+  await driver.evaluate(`(() => {
+    const input = document.querySelector(".find-panel input");
+    input.value = "朝の光が水面";
+    input.dispatchEvent(new Event("input", {bubbles:true}));
+  })()`);
+  await driver.waitFor(
+    "document.querySelectorAll('.search-match-current[data-hiranoa-screen]').length === 2 && document.querySelectorAll('.annotations article').length === 3"
+  );
+  const styles = () =>
+    driver.evaluate(`(() => {
+    const rows = [...document.querySelectorAll(".find-panel [role=region] button")];
+    const pieces = [...document.querySelectorAll('[data-hiranoa-screen="match"]')];
+    const samples = [...document.querySelectorAll(".annotations .annotation-key")];
+    return {
+      indicators: rows.map(row => row.querySelector("[aria-hidden]").innerText),
+      ends: pieces.map(e => {
+        const s = getComputedStyle(e);
+        return [s.borderInlineStartWidth, s.borderInlineEndWidth, s.borderTopWidth];
+      }),
+      link: getComputedStyle(document.querySelector(".document-content p a")).borderBottomWidth,
+      words: rows.map(row => getComputedStyle(row.querySelector("mark")).textDecorationLine),
+      samples: samples.map(e => getComputedStyle(e.firstElementChild).borderBottomStyle),
+      lines: samples.map(e => {
+        const name = "hiranoa-note-" + e.closest("article").dataset.color;
+        const range = [...CSS.highlights.get(name)][0];
+        const style = getComputedStyle(range.startContainer.parentElement, "::highlight(" + name + ")");
+        return [style.textDecorationLine, style.textDecorationStyle, range.toString()];
+      })
+    };
+  })()`);
+  const text = ["朝の光が水面。", "朝の光が水面に。", "記録。"];
+  const normal = await styles();
+  const media = (value) =>
+    client.send("Emulation.setEmulatedMedia", {
+      media: "screen",
+      features: [{ name: "forced-colors", value }],
+    });
+  await media("active");
+  const active = await styles();
+  assert.deepEqual(active.indicators, ["▶", ""]);
+  assert.deepEqual(active.words, ["underline", "underline"]);
+  assert.deepEqual(active.ends, [
+    ["2px", "0px", "2px"],
+    ["0px", "2px", "2px"],
+    ["1px", "1px", "0px"],
+  ]);
+  assert.equal(active.link, "1px");
+  assert.deepEqual(active.samples, ["solid", "dotted", "dashed"]);
+  assert.deepEqual(
+    active.lines,
+    active.samples.map((kind, i) => ["underline", kind, text[i]])
+  );
+  await driver.click(".find-panel [role=region] button:nth-child(2)");
+  await driver.waitFor(
+    "!!document.querySelector('.document-content p:nth-of-type(2) mark.search-match-current')"
+  );
+  const next = await styles();
+  assert.deepEqual(next.indicators, ["", "▶"]);
+  assert.deepEqual(next.ends, [
+    ["1px", "0px", "0px"],
+    ["0px", "1px", "0px"],
+    ["2px", "2px", "2px"],
+  ]);
+  await media("none");
+  assert.deepEqual((await styles()).ends, normal.ends);
+  await driver.click(".find-panel button:has(.lucide-x)");
+  await driver.waitFor(`!document.querySelector('[data-hiranoa-screen="match"]')`);
+  assert.deepEqual(
+    (await styles()).lines.map((row) => row[2]),
+    text
+  );
+}
+
+async function verifyDiagramSymbols(driver, client, open) {
+  const diagrams = [
+    "classDiagram\n A --() B\n C ()-- D",
+    "sequenceDiagram\n autonumber\n A->>B: visit\n B-->>A: reply\n Note left of A: Done",
+    "erDiagram\n A }o--o{ B: has\n A ||..o{ C: uses",
+    "requirementDiagram\n requirement test_req {\n id: 1\n text: Hello\n risk: low\n verifymethod: test\n }\n element test_entity {\n type: simulation\n }\n test_entity - contains -> test_req\n test_entity - satisfies -> test_req",
+    "flowchart LR\n A --> B\n A --> C\n A --> D\n A --> E\n A --> F\n linkStyle 0 stroke: transparent\n linkStyle 1 stroke: none\n linkStyle 2 stroke: #ffffff00\n linkStyle 3 stroke-dasharray:5 3\n linkStyle 4 stroke:green",
+    'C4Context\nPerson(a,"a")\nSystem(b,"b")\nSystem(c,"c")\nSystem(d,"d")\nRel(a,b,"AB")\nRel(b,c,"BC")\nRel_Back(c,d,"CD")\nBiRel(a,d,"AD")\nUpdateRelStyle(a,d,$lineColor="#ffffff00")',
+  ];
+  await open(
+    "symbols.md",
+    diagrams.map((source) => "~~~mermaid\n" + source + "\n~~~").join("\n\n")
+  );
+  const containers = "document.querySelectorAll('.document-content .viewer-plugin--mermaid')";
+  await driver.waitFor(`${containers}.length === ${diagrams.length}`);
+  for (let i = 0; i < diagrams.length; i++) {
+    const host = `${containers}[${i}]`;
+    await driver.evaluate(`${host}.scrollIntoView({behavior:"instant", block:"center"})`);
+    await driver.waitFor(`!!${host}.querySelector("svg")`);
+  }
+  const c4Edges = `[...document.querySelectorAll('.document-content svg[aria-roledescription="c4"] :is([marker-start], [marker-end])')]
+    .map(e => [getComputedStyle(e).stroke, getComputedStyle(e).strokeWidth])`;
+  const normal = await driver.evaluate(`(() => {
+    const style = selector => getComputedStyle(document.querySelector(".document-content "+selector));
+    const circle = style("marker.lollipop > circle");
+    const dash = style(".flowchart-link[style*='stroke-dasharray']");
+    return {
+      c4: ${c4Edges},
+      c4Label: style('svg[aria-roledescription="c4"] line + text tspan').fill,
+      c4Foreground: style(".viewer-plugin--mermaid").color,
+      lollipop: [circle.stroke, circle.fill],
+      widths: [style(".erDiagram .relationshipLine").strokeWidth, style(".requirementDiagram .relationshipLine").strokeWidth],
+      dashed: [dash.strokeWidth, dash.strokeDasharray],
+    };
+  })()`);
+  assert.deepEqual(normal.lollipop, ["rgb(115, 141, 135)", "rgba(0, 0, 0, 0)"]);
+  assert.deepEqual(normal.c4, [
+    ...Array(3).fill(["rgb(115, 141, 135)", "2px"]),
+    ["rgba(255, 255, 255, 0)", "1px"],
+  ]);
+  assert.equal(normal.c4Label, normal.c4Foreground);
+  assert.deepEqual(normal.widths, ["1px", "1px"]);
+  assert.deepEqual(normal.dashed, ["1px", "5px, 3px"]);
+
+  for (const scheme of ["light", "dark"]) {
+    await client.send("Emulation.setEmulatedMedia", {
+      media: "screen",
+      features: [
+        { name: "forced-colors", value: "active" },
+        { name: "prefers-color-scheme", value: scheme },
+      ],
+    });
+    const active = await driver.evaluate(`(() => {
+      const content = document.querySelector(".document-content");
+      const fill = selector => getComputedStyle(content.querySelector(selector)).fill;
+      const hidden = [...content.querySelectorAll(".flowchart-link")].slice(0, 3).map(edge => {
+        const id = edge.getAttribute("marker-end").split("#")[1].split(")")[0];
+        const tip = getComputedStyle(document.getElementById(id).firstElementChild);
+        return [getComputedStyle(edge).stroke, tip.stroke, tip.fill];
+      });
+      return {hidden, c4: ${c4Edges}, number: [fill("text.sequenceNumber"), fill('marker[id$="-sequencenumber"] circle')],
+        note: [fill("text.noteText"), fill("rect.note")]};
+    })()`);
+    assert.deepEqual(
+      active.hidden,
+      ["rgba(0, 0, 0, 0)", "none", "rgba(255, 255, 255, 0)"].map((value) => [value, value, value])
+    );
+    assert.ok(contrast(...active.number) >= 4.5);
+    assert.deepEqual(active.note, active.number);
+    assert.deepEqual(active.c4, [
+      ...Array(3).fill([active.number[0], "1px"]),
+      ["rgba(255, 255, 255, 0)", "1px"],
+    ]);
+  }
+}
+
+export async function verifyColorVisibility(driver, workDir) {
+  await driver.evaluate("window.__e2e.resetSession()");
+  const client = await driver.connect();
+  const panels = await setPanels(driver, false, true, "notes");
+  const previous = await settings(
+    driver,
+    "const {theme,codeTheme,showLineNumbers} = s.settings; return {theme,codeTheme,showLineNumbers};"
+  );
+  const open = async (name, text) => {
+    const file = path.join(workDir, "fixtures", name);
+    writeFileSync(file, text);
+    await driver.evaluate(
+      `window.__e2e.openMarkdownFile(${JSON.stringify(file.replaceAll("\\", "/"))})`
+    );
+  };
+  try {
+    await client.send("Emulation.setDeviceMetricsOverride", {
+      width: 1320,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await client.send("Emulation.setEmulatedMedia", {
+      media: "screen",
+      features: [{ name: "forced-colors", value: "none" }],
+    });
+    await settings(driver, "if(!s.settings.showLineNumbers) s.toggleLineNumbers()");
+    await open("numbers.md", "~~~text\none\n\nthree\n~~~");
+    await verifyLineNumbers(driver);
+    await open(
+      "markers.md",
+      [
+        "# Color",
+        "**朝の光**が水面。",
+        "[朝の光が水面に。](#color)",
+        "記録。",
+        "~~~mermaid\nflowchart LR\nA --> B\nB --> C\nC ==> D\nD -.-> E\nlinkStyle 1 stroke:#ff0066,stroke-width:4px\n~~~",
+      ].join("\n\n")
+    );
+    await driver.waitFor("!!document.querySelector('.mermaid-rendered .lightbox-trigger-button')", {
+      timeoutMs: 30000,
+    });
+    const inlineWidth = await verifyArrows(driver, ".document-content");
+    await driver.click(".mermaid-rendered .lightbox-trigger-button");
+    await driver.waitFor(`!!document.querySelector('[role="dialog"] svg')`);
+    const expandedWidth = await verifyArrows(driver, '[role="dialog"]');
+    assert.ok(expandedWidth >= inlineWidth, "Opening the diagram must not shrink its arrows");
+    await driver.click('[role="dialog"] > button');
+    await driver.waitFor(`!document.querySelector('[role="dialog"]')`);
+    await verifyMarkers(driver, client);
+    await verifyDiagramSymbols(driver, client, open);
+  } finally {
+    try {
+      await client.send("Emulation.setEmulatedMedia", { media: "", features: [] });
+      await client.send("Emulation.clearDeviceMetricsOverride");
+      await driver.evaluate("window.__e2e.resetSession()");
+      await settings(
+        driver,
+        `const previous=${JSON.stringify(previous)};
+        s.setTheme(previous.theme);
+        s.setCodeTheme(previous.codeTheme);
+        if(s.settings.showLineNumbers!==previous.showLineNumbers) s.toggleLineNumbers();`
+      );
+      await setPanels(driver, ...panels);
+    } finally {
+      client.close();
+    }
+  }
+}

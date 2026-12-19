@@ -169,6 +169,7 @@ export function setCurrentMatch(mark: HTMLElement, current: boolean) {
 }
 
 interface Piece {
+  last: boolean;
   start: number;
   end: number;
   index: number;
@@ -182,6 +183,7 @@ function wrapPieces(node: Text, pieces: Piece[], marks: HTMLElement[]) {
     const anchor = marks[piece.index];
     const el = document.createElement(anchor ? "span" : "mark");
     generatedFragments.add(el);
+    el.dataset.hiranoaScreen = "match";
     el.textContent = node.data.slice(piece.start, piece.end);
     if (anchor) {
       el.className = "search-match-part";
@@ -192,6 +194,8 @@ function wrapPieces(node: Text, pieces: Piece[], marks: HTMLElement[]) {
       el.className = "search-match";
       marks[piece.index] = el;
     }
+    // A mark starts one match. Only its last fragment gets a closing edge.
+    if (piece.last) el.classList.add("search-match-end");
     fragment.append(el);
     cursor = piece.end;
   }
@@ -277,6 +281,7 @@ export function highlightRanges(
         }
         plan.push({
           node,
+          last: until <= end,
           start: Math.max(0, range.index - start),
           end: Math.min(end, until) - start,
           index: marks.length + i,

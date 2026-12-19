@@ -2,7 +2,7 @@ import { createHighlighterCore, type HighlighterCore } from "shiki/core";
 import { createOnigurumaEngine } from "shiki/engine/oniguruma";
 import getWasm from "shiki/wasm";
 
-const HIGHLIGHT_THEME_LOADERS = {
+export const HIGHLIGHT_THEME_LOADERS = {
   "dark-plus": () => import("@shikijs/themes/dark-plus"),
   "light-plus": () => import("@shikijs/themes/light-plus"),
   "github-dark": () => import("@shikijs/themes/github-dark"),

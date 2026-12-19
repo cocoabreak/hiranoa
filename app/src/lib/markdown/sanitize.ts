@@ -1,7 +1,9 @@
 import DOMPurify from "dompurify";
 
-// Top-layer elements are painted outside their ancestors' containment boundary.
-export const DOCUMENT_TOP_LAYER_ATTRIBUTES = [
+// Keep viewer-only styling hooks out of both user HTML and generated SVG.
+export const DOCUMENT_FORBIDDEN_ATTRIBUTES = [
+  "data-hiranoa-screen",
+  // Top-layer elements are painted outside their ancestors' containment boundary.
   "popover",
   "popovertarget",
   "popovertargetaction",
@@ -28,6 +30,6 @@ export function sanitizeHtml(html: string): string {
     // 迂回しうる。Markdown本文で正当な用途もないため禁止する。
     FORBID_TAGS: ["form", "style"],
     // 表やセルの旧式の背景画像属性からもブラウザーが画像を取得する。
-    FORBID_ATTR: ["background", ...DOCUMENT_TOP_LAYER_ATTRIBUTES],
+    FORBID_ATTR: ["background", ...DOCUMENT_FORBIDDEN_ATTRIBUTES],
   });
 }

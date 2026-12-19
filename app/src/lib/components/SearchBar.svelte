@@ -152,12 +152,15 @@
           {#each searchStore.results as result, index (`${result.line}-${index}`)}
             <button
               type="button"
-              class="flex w-full items-center gap-3 rounded-md border-l-2 border-transparent px-2 py-1.5 text-left hover:bg-muted"
+              class="result-row flex w-full items-center gap-3 rounded-md border-l-2 border-transparent px-2 py-1.5 text-left hover:bg-muted"
               class:border-primary={selectedRow === index}
               class:bg-accent={selectedRow === index}
               aria-current={selectedRow === index ? "true" : undefined}
               onclick={() => searchStore.selectResult(index, result.line)}
             >
+              <span class="current-indicator" aria-hidden="true"
+                >{selectedRow === index ? "▶" : ""}</span
+              >
               <span class="min-w-10 shrink-0 text-right text-[11px] text-muted-foreground"
                 >{m.search.line(result.line)}</span
               >
@@ -194,6 +197,31 @@
   }
   .before-text + mark {
     max-width: 55%;
+  }
+  .current-indicator {
+    display: none;
+  }
+  @media screen and (forced-colors: active) {
+    .current-indicator {
+      display: block;
+      flex: 0 0 1em;
+      margin-inline-end: -0.5rem;
+    }
+    .result-row,
+    .result-row > span {
+      color: ButtonText;
+    }
+    .result-row,
+    .result-row mark {
+      background-color: ButtonFace;
+    }
+    /* A native mark can otherwise be painted black on black in Night sky. */
+    .result-row mark {
+      forced-color-adjust: none;
+      border-radius: 0;
+      color: ButtonText;
+      text-decoration: underline;
+    }
   }
   @container (width < 385px) {
     .find-panel .icon-button {
