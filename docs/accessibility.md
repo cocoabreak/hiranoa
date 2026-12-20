@@ -1,6 +1,6 @@
 # Hiranoa アクセシビリティガイドライン（検討案）
 
-> **[全28項目の対応状況と残る課題（第3段階 3-A）](accessibility/status-20261220-3a.md)**　2026-12-20 更新
+> **[全28項目の対応状況（第3段階 3-A）](accessibility/status-20261220-3a.md) · [改善後の手動確認と残る課題（3-B）](accessibility/assessment-20261220-3b.md)**　2026-12-20 更新
 >
 > 第2段階 C で選んだ 8 件は 4 グループに分けて実装しました。このページは第1段階の初期評価、基本方針の案、確認用のチェックリストをまとめたものです。基本方針は検討中です。開発やリリースの必須条件は追加していません。WCAG の特定の水準への準拠も表明していません。
 
@@ -233,7 +233,9 @@ Windows 11 ではハイコントラストを「コントラスト テーマ」�
 
 ### 今後の選択肢
 
-第1段階で整理した候補について、2026-12-19 に[第2段階 A の実機調査](accessibility/assessment-20261219.md)、[第2段階 B の実機調査](accessibility/assessment-20261219-b.md)、[第2段階 C の手動確認](accessibility/assessment-20261219-c.md)を記録した。[改善候補 8 件](accessibility/assessment-20261219-c.md#改善候補と優先順位)の実装後、[第3段階 3-A](accessibility/status-20261220-3a.md)で各項目の対応範囲と残る課題を整理した。次は利用者による再評価を基本方針の検討に活かしたい。
+第1段階で整理した候補について、2026-12-19 に[第2段階 A の実機調査](accessibility/assessment-20261219.md)、[第2段階 B の実機調査](accessibility/assessment-20261219-b.md)、[第2段階 C の手動確認](accessibility/assessment-20261219-c.md)を記録した。[改善候補 8 件](accessibility/assessment-20261219-c.md#改善候補と優先順位)の実装後、[第3段階 3-A](accessibility/status-20261220-3a.md)で各項目の対応範囲と残る課題を整理した。
+
+2026-12-20 の[第3段階 3-B の手動確認](accessibility/assessment-20261220-3b.md)では、目次から移動した後に「戻る」1 回で元の行から読み続けられた。次の改善候補の筆頭は、[文書内検索の後も元の行に戻れるようにすること](accessibility/assessment-20261220-3b.md#文書内検索後の復帰案)である。
 
 以下は第1段階で考えた進め方の案。
 
