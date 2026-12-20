@@ -1,6 +1,6 @@
 import type { readingPositions } from "$lib/markdown/reading-position";
 import { matchParts } from "$lib/markdown/search-highlight";
-import { revealInTable, tableView } from "$lib/markdown/table-scroll";
+import { atTableEnd, revealInTable, tableView } from "$lib/markdown/table-scroll";
 import type { createHistoryStore, Location } from "$lib/stores/history.svelte";
 import type { Tab } from "$lib/types";
 import { revealHeading } from "./heading-focus";
@@ -82,8 +82,11 @@ export function trackSearchMovement(
       if (table) {
         const firstLine = revealInTable(table, matchParts(element), MATCH_MARGIN);
         const bar = table.controls?.bar;
-        const inset = bar?.classList.contains("is-sticky") ? bar.offsetHeight : 0;
         const rect = firstLine ?? element.getBoundingClientRect();
+        const inset =
+          bar?.classList.contains("is-sticky") && !atTableEnd(table, rect.top)
+            ? bar.offsetHeight
+            : 0;
         const center = (root.clientHeight - rect.height) / 2;
         // 低い画面で中央が隠れる時だけ、バー下の読める範囲の中央へ寄せる。
         // 長い一致も、先頭に合わせた列を scrollIntoView で再び動かさない。

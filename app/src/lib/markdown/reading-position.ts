@@ -1,7 +1,7 @@
 import type { ScrollViewMode } from "$lib/stores/session-ui-state.svelte";
 import type { SafeOutlineHeading } from "$lib/types";
 import { logicalElementId } from "./view-dom";
-import { tableView } from "./table-scroll";
+import { atTableEnd, tableView } from "./table-scroll";
 
 const headings = "h1,h2,h3,h4,h5,h6";
 const diagram = ".viewer-plugin--mermaid";
@@ -217,17 +217,22 @@ function rowTop(row: HTMLElement, top: number) {
 }
 
 // 移動前に別の表が追従していても、復元先のバーの高さだけを使う。
-function restoreRow(row: HTMLElement, y: number, height: number) {
+function restoreRow(row: HTMLElement, anchor: Anchor, height: number) {
+  const y = anchor.blockY;
   const view = tableView(row);
   if (!view) return y;
   const top = row.getBoundingClientRect().top;
+  const frame = view.frame.getBoundingClientRect();
   const bar = view.controls?.bar;
   const stickyHeight = bar?.classList.contains("is-sticky")
     ? bar.getBoundingClientRect().height
     : 0;
-  if (y < 0 && !readableRow(row, top - y, top - y + height - stickyHeight)) y = 0;
-  const distance = top - view.frame.getBoundingClientRect().top;
-  return y + Math.min(stickyHeight, Math.max(0, distance - y));
+  // 最終行がバーを押し上げた位置では、記録時に残っていた部分だけを戻す。
+  const inset = atTableEnd(view, top - y) ? Math.min(stickyHeight, anchor.y - y) : stickyHeight;
+  const distance = top - frame.top;
+  if (y < 0 && !readableRow(row, top - y, top - y + height - inset))
+    return Math.min(stickyHeight, Math.max(0, distance));
+  return y + Math.min(inset, Math.max(0, distance - y));
 }
 
 // 1 回の描画につき初回の操作時だけ索引を作る。座標は幅が変わるため毎回測る。
@@ -293,7 +298,8 @@ export function readingPositions(
         tag,
         line: node.dataset.sourceLine,
         blockY,
-        y: blockY,
+        // 表では可読範囲からの距離と本文上端からの距離の両方を残す。
+        y: r.top - top,
       };
       let heading = section;
       if (tag === "IMG" || tag === "mermaid") {
@@ -387,7 +393,7 @@ export function readingPositions(
       return { top: scroll + r.top - origin + r.height * anchor.ratio - anchor.y };
     }
     const offset =
-      anchor.tag === "TR" ? restoreRow(node, anchor.blockY, root.clientHeight) : anchor.blockY;
+      anchor.tag === "TR" ? restoreRow(node, anchor, root.clientHeight) : anchor.blockY;
     return { top: scroll + r.top - origin - offset };
   }
 

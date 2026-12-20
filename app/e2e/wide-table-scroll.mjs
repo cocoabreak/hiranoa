@@ -51,6 +51,46 @@ function zoom(driver, value) {
   })()`);
 }
 
+// 表全体は縦に収まっても、先頭だけが本文の上へ出ることがある。
+async function verifyShortTable(driver, client) {
+  await driver.waitFor(`(() => {
+    const area=document.querySelector('${area}');
+    return !!area?.previousElementSibling && area.scrollWidth > area.clientWidth &&
+      area.parentElement.offsetHeight <= area.closest('.markdown-body').clientHeight;
+  })()`);
+  const position = (selector, y) =>
+    driver.evaluate(`(async () => {
+      const root=document.querySelector('${body}'), area=root.querySelector('.table-scroll-area');
+      const bar=area.previousElementSibling, frame=area.parentElement;
+      const rect=el=>el.getBoundingClientRect();
+      const top=el=>rect(el).top-rect(root).top-root.clientTop;
+      root.scrollTop+=top(root.querySelector('${selector}')) - ${y};
+      await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+      const last=area.querySelector('tbody tr:last-child');
+      return {bar:top(bar), bottom:top(bar)+rect(bar).height, first:top(frame),
+        last:top(last), scrollbar:top(area)+area.clientHeight, paragraph:top(frame.nextElementSibling),
+        height:root.clientHeight, count:frame.querySelectorAll('.table-scroll-bar').length};
+    })()`);
+  const before = await position(".table-scroll-area", 110);
+  assert.ok(before.bar > 0 && Math.abs(before.bar - before.first) <= 1);
+  const reading = await position("table", -90);
+  assert.equal(reading.count, 1);
+  assert.ok(reading.first < 0 && Math.abs(reading.bar) <= 1 && reading.paragraph < reading.height);
+  const start = await driver.evaluate(measure);
+  assert.equal(start.photoVisible, false);
+  await pointer(driver, client, right, "click");
+  await driver.waitFor(`(${measure}).photoVisible`);
+  assert.equal((await driver.evaluate(measure)).y, start.y);
+  await pointer(driver, client, left, "click");
+  await driver.waitFor(`${horizontal} === 0`);
+  const end = await position("tbody tr:last-child", 20);
+  assert.ok(end.bar < 0 && Math.abs(end.bottom - end.last) <= 1);
+  const after = await position(paragraph, 55);
+  assert.ok(after.bottom <= 0 && after.scrollbar > 0 && after.scrollbar < after.paragraph);
+  const back = await position("table", -90);
+  assert.ok(Math.abs(back.bar) <= 1 && back.count === 1);
+}
+
 async function verifyParagraph(driver, client) {
   await driver.evaluate(`(() => {
     const root = document.querySelector('${body}');
@@ -254,17 +294,22 @@ export async function verifyWideTable(driver, workDir) {
   const source = JSON.stringify(path.join(directory, "field-notes.md").replaceAll("\\", "/"));
   const client = await driver.connect();
   const previous = await setPanels(driver, false, false);
-  const previousZoom = await zoom(driver, 200);
-  try {
-    await client.send("Emulation.setDeviceMetricsOverride", {
-      width: 700,
-      height: 800,
+  const previousZoom = await zoom(driver, 100);
+  const resize = (width, height) =>
+    client.send("Emulation.setDeviceMetricsOverride", {
+      width,
+      height,
       deviceScaleFactor: 1,
       mobile: false,
     });
+  try {
+    await resize(450, 1080);
     await driver.evaluate("window.__e2e.resetSession()");
     await driver.evaluate(`window.__e2e.openMarkdownFile(${source})`);
     await driver.waitFor("document.querySelector('.markdown-body img')?.naturalWidth > 0");
+    await verifyShortTable(driver, client);
+    await resize(700, 800);
+    await zoom(driver, 200);
     await press(client, "\\", 220, CTRL, "Backslash");
     await driver.waitFor(`document.querySelectorAll('.markdown-body table').length === 2 &&
       document.querySelector('${body} img')?.naturalWidth > 0`);

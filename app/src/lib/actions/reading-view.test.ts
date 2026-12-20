@@ -10,7 +10,7 @@ import { tabStore } from "$lib/stores/tab.svelte";
 import { navigateHistory, historyCandidate } from "./history-actions";
 import { tocStore } from "$lib/stores/toc.svelte";
 import { searchStore } from "$lib/stores/search.svelte";
-import { setupTableScroll } from "$lib/markdown/table-scroll";
+import { setupTableScroll, tableView } from "$lib/markdown/table-scroll";
 
 const cleanups: (() => void)[] = [];
 let resized: () => void;
@@ -188,6 +188,40 @@ describe("文書内検索からの復帰", () => {
       behavior: "smooth",
     });
     searchStore.closeSearch();
+  });
+
+  it("最終行でバーが押し上げられたとき、縦中央の一致へは横移動だけで履歴を保つ", () => {
+    const { root, view } = searching();
+    root.insertAdjacentHTML(
+      "beforeend",
+      "<table style='line-height:30px'><tr><td>前</td></tr><tr><td><mark>ABC</mark></td></tr></table>"
+    );
+    const tables = setupTableScroll(root, "en", view.interrupt)!;
+    cleanups.push(tables.destroy);
+    const mark = root.querySelector("mark")!;
+    const table = tableView(mark)!;
+    const { viewport, frame } = table;
+    Object.defineProperties(viewport, { clientWidth: { value: 145 }, scrollWidth: { value: 500 } });
+    frame.getBoundingClientRect = () => new DOMRect(0, -100, 145, 250);
+    viewport.getBoundingClientRect = () => new DOMRect(0, 0, 145, 150);
+    table.table.rows[1].getBoundingClientRect = () => new DOMRect(0, 60, 500, 80);
+    table.measure();
+    Object.defineProperty(table.controls!.bar, "offsetHeight", { value: 100 });
+    // 一致は 80〜120 px。最終行がバーの下端を 60 px まで押し上げている。
+    mark.getBoundingClientRect = () => new DOMRect(390 - viewport.scrollLeft, 80, 60, 40);
+    mark.scrollIntoView = vi.fn();
+    root.scrollTo = vi.fn();
+    view.scrollToMatch(mark);
+    expect(root.scrollTo).not.toHaveBeenCalled();
+    expect(mark.scrollIntoView).toHaveBeenCalledWith({
+      behavior: "smooth",
+      block: "center",
+      inline: "nearest",
+    });
+    expect(viewport.scrollLeft).toBe(307);
+    expect(historyStore.search?.moved).toBe(false);
+    searchStore.closeSearch();
+    expect(historyStore.entries).toHaveLength(1);
   });
 
   it("表示できない表への検索で折りたたみを元に戻し、移動しない", () => {

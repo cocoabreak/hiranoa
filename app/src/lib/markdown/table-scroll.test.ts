@@ -12,6 +12,8 @@ import { buildToc } from "./toc-dom";
 const table =
   "<table><caption>時刻</caption><tr><th scope='row'>朝</th><td>写<strong>真</strong></td></tr></table>";
 const manual = vi.fn();
+const observe = vi.fn();
+const unobserve = vi.fn();
 const disconnect = vi.fn();
 let root: HTMLElement;
 let resize: (element: Element) => void;
@@ -20,6 +22,8 @@ let cleanup: ReturnType<typeof setupTableScroll>;
 beforeEach(() => {
   vi.useFakeTimers();
   manual.mockClear();
+  observe.mockClear();
+  unobserve.mockClear();
   disconnect.mockClear();
   vi.stubGlobal(
     "ResizeObserver",
@@ -27,14 +31,18 @@ beforeEach(() => {
       constructor(fn: (entries: { target: Element }[]) => void) {
         resize = (target) => fn([{ target }]);
       }
-      observe() {}
+      observe = observe;
+      unobserve = unobserve;
       disconnect = disconnect;
     }
   );
   root = document.createElement("main");
   root.innerHTML = table;
   document.body.append(root);
-  Object.defineProperties(root, { clientHeight: { value: 250 }, clientWidth: { value: 400 } });
+  Object.defineProperties(root, {
+    clientHeight: { value: 250, configurable: true },
+    clientWidth: { value: 400 },
+  });
 });
 afterEach(() => {
   cleanup?.destroy();
@@ -156,6 +164,114 @@ describe("表の独立スクロール", () => {
     details.dispatchEvent(new Event("toggle"));
     vi.advanceTimersByTime(32);
     expect(viewport.scrollLeft).toBe(200);
+  });
+
+  it("縦に収まる表でも最終行と下端バーの手前まで追従し、低い画面と通常幅で解除する", () => {
+    root.innerHTML = "<table><tr><td>先頭</td></tr><tr><td id='end'>末尾</td></tr></table>";
+    mount();
+    const { view, viewport, sizes } = size(root.querySelector("table")!);
+    const bar = view.controls!.bar;
+    const last = view.table.rows[1];
+    view.table.style.lineHeight = "24px";
+    Object.defineProperty(view.frame, "offsetHeight", { value: 206 });
+    Object.defineProperty(bar, "offsetHeight", { value: 46 });
+    Object.defineProperties(viewport, {
+      offsetHeight: { value: 160 },
+      clientHeight: { value: 150 },
+    });
+    viewport.getBoundingClientRect = () => new DOMRect(0, 50, 250, 160);
+    last.getBoundingClientRect = () => new DOMRect(0, 135, 250, 65);
+    const space = () => bar.style.marginBottom;
+    view.measure();
+    expect(bar).toHaveClass("is-sticky");
+    expect(space()).toBe("75px");
+    expect(viewport.style.marginTop).toBe("-75px");
+    expect(viewport.style.getPropertyValue("--table-bar-height")).toBe("46px");
+    expect(observe).toHaveBeenCalledWith(last);
+    last.getBoundingClientRect = () => new DOMRect(0, 105, 250, 95);
+    resize(last);
+    vi.advanceTimersByTime(32);
+    expect(space()).toBe("105px");
+    Object.defineProperty(root, "clientHeight", { value: 70 });
+    resize(root);
+    vi.advanceTimersByTime(32);
+    expect(bar).toHaveClass("is-sticky");
+    expect(space()).toBe("34px");
+    Object.defineProperty(root, "clientHeight", { value: 69 });
+    view.measure();
+    expect(bar).not.toHaveClass("is-sticky");
+    expect(space()).toBe("");
+    expect(viewport.style.marginTop).toBe("");
+    expect(viewport.style.getPropertyValue("--table-bar-height")).toBe("");
+    view.controls!.right.click();
+    expect(viewport.scrollLeft).toBe(200);
+    Object.defineProperty(root, "clientHeight", { value: 250 });
+    view.measure();
+    expect(view.controls!.bar).toBe(bar);
+    expect(space()).toBe("105px");
+    sizes.content = 200;
+    view.measure();
+    expect(space()).toBe("");
+    expect(viewport.style.marginTop).toBe("");
+    expect(view.controls).toBeUndefined();
+  });
+
+  it("最後に見える行の高さだけで判定し、下のキャプションと標準バーを常に残す", () => {
+    root.innerHTML =
+      "<table><caption>記録</caption><tr><td>先</td></tr><tr><td>末</td></tr><tr hidden><td>非表示</td></tr></table>";
+    Object.defineProperty(root, "clientHeight", { value: 126 });
+    mount();
+    const { view, viewport } = size(root.querySelector("table")!);
+    const [, last, hidden] = view.table.rows;
+    const bar = view.controls!.bar;
+    Object.defineProperty(bar, "offsetHeight", { value: 46 });
+    view.table.style.lineHeight = "24px";
+    const box = (y: number, h: number) => new DOMRect(0, y, 250, h);
+    viewport.getBoundingClientRect = () => box(0, 180);
+    last.getBoundingClientRect = () => box(95, 75);
+    view.measure();
+    // 80 px の空きに行は収まるが、下端の 10 px を含めると収まらない。
+    expect(bar.style.marginBottom).toBe("85px");
+    expect(observe).toHaveBeenCalledWith(last);
+    expect(observe).not.toHaveBeenCalledWith(hidden);
+    last.getBoundingClientRect = () => box(45, 90);
+    resize(last);
+    vi.advanceTimersByTime(32);
+    expect(bar.style.marginBottom).toBe("69px"); // 末尾の文字 24 px と行の下の 45 px
+    hidden.hidden = false;
+    hidden.getBoundingClientRect = () => box(135, 35);
+    resize(last);
+    vi.advanceTimersByTime(32);
+    expect(unobserve).toHaveBeenCalledWith(last);
+    expect(observe).toHaveBeenCalledWith(hidden);
+    expect(bar.style.marginBottom).toBe("45px");
+  });
+
+  it.each([20, 0])("最終行の上に操作バーが %i px 残る位置へ復帰する", (visible) => {
+    root.innerHTML = "<table><tr><td>前</td></tr><tr><td>最後</td></tr></table>";
+    mount();
+    const { view, viewport } = size(root.querySelector("table")!);
+    const [first, last] = view.table.rows;
+    const bar = view.controls!.bar;
+    const box = (y: number, h: number) => new DOMRect(0, y, 250, h);
+    let rowTop = visible;
+    root.getBoundingClientRect = () => box(0, 250);
+    root.scrollTop = 300;
+    view.table.style.lineHeight = "24px";
+    Object.defineProperty(bar, "offsetHeight", { value: 46 });
+    bar.getBoundingClientRect = () => box(Math.min(0, rowTop - 46), 46);
+    view.frame.getBoundingClientRect = () => box(rowTop - 146, 256);
+    viewport.getBoundingClientRect = () => box(rowTop - 100, 210);
+    first.getBoundingClientRect = () => box(rowTop - 100, 100);
+    last.getBoundingClientRect = () => box(rowTop, 100);
+    view.measure();
+    expect(viewport.style.getPropertyValue("--table-bar-height")).toBe("");
+    const index = readingPositions(root, "rendered");
+    const saved = index.capture();
+    expect(saved.anchor).toMatchObject({ blockIndex: 1, blockY: 0, y: visible, tag: "TR" });
+    root.scrollTop -= 100;
+    rowTop += 100;
+    expect(index.locate(saved)?.top).toBe(300);
   });
 
   it("追従中に罫線だけが見える行を飛ばし、バーが消えても読めた行を復元する", () => {

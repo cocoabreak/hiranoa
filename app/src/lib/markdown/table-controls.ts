@@ -20,7 +20,8 @@ function button(label: string, path: string) {
 export function tableControls(locale: Locale, number: number) {
   const labels = readingMessages[locale].table;
   const bar = document.createElement("div");
-  bar.className = "table-scroll-bar";
+  // 初回の再レイアウトを抑え、実測後に高さが足りない場合だけ追従を外す。
+  bar.className = "table-scroll-bar is-sticky";
   bar.dir = "ltr";
   bar.lang = locale;
   bar.setAttribute("role", "group");

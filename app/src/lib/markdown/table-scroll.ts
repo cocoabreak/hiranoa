@@ -8,11 +8,14 @@ interface TableView {
   viewport: HTMLDivElement;
   table: HTMLTableElement;
   number: number;
+  hasAnchors: boolean;
   controls?: ReturnType<typeof tableControls>;
   max: number;
   x: number;
   leftEdge: number;
   extra: number;
+  endSpace: number;
+  watchEnd(row?: HTMLTableRowElement): void;
   measure(): void;
 }
 
@@ -26,6 +29,13 @@ const FOCUS_MARGIN = 4;
 export function tableView(target: Element) {
   const frame = target.closest(selector);
   return frame ? frames.get(frame) : undefined;
+}
+
+// ここから下は操作バーが追従を終えるため、全高分の補正を必要としない。
+export function atTableEnd(view: TableView, top: number) {
+  return (
+    view.endSpace > 0 && top >= view.frame.getBoundingClientRect().bottom - view.endSpace - 0.5
+  );
 }
 
 export function isTableControl(target: Element) {
@@ -127,6 +137,7 @@ function setControls(view: TableView, locale: Locale, lifetime: AbortSignal) {
     viewport.removeAttribute("aria-label");
     viewport.removeAttribute("tabindex");
     viewport.style.removeProperty("--table-bar-height");
+    setEndSpace(view);
     if (focused) focusReadingTarget(viewport, lifetime);
     controls.bar.remove();
     view.controls = undefined;
@@ -182,6 +193,32 @@ function measureWidths(root: HTMLElement, views: TableView[]) {
   return sizes;
 }
 
+// 最終行自体の高さで判定し、下側のキャプションや標準バーは常に確保する。
+function tableEnd({ table, viewport }: TableView, available: number, line: number) {
+  const box = viewport.getBoundingClientRect();
+  const scrollbar = viewport.offsetHeight - viewport.clientHeight;
+  const rows = table.rows;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i];
+    const rect = row.getBoundingClientRect();
+    if (!rect.height) continue;
+    const below = Math.max(scrollbar, box.bottom - rect.bottom);
+    const keep = rect.height <= available ? rect.height : line;
+    return { row, space: Math.min(box.height, below + keep) };
+  }
+  return { row: undefined, space: scrollbar };
+}
+
+function setEndSpace(view: TableView, end?: ReturnType<typeof tableEnd>) {
+  view.watchEnd(end?.row);
+  const value = end?.space ?? 0;
+  if (!view.controls || view.endSpace === value) return;
+  view.endSpace = value;
+  // 追従の終点だけを変える。子孫に継承せず、表と次の段落の縦位置は保つ。
+  view.controls.bar.style.marginBottom = value ? `${value}px` : "";
+  view.viewport.style.marginTop = value ? `-${value}px` : "";
+}
+
 function measureTables(
   root: HTMLElement,
   views: TableView[],
@@ -211,14 +248,18 @@ function measureTables(
   const bars = sizes.flatMap(({ view }) => {
     const bar = view.controls?.bar;
     if (!bar) return [];
-    const line = parseFloat(getComputedStyle(view.table).lineHeight);
+    const style = getComputedStyle(view.table);
+    const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize);
     const barHeight = bar.offsetHeight;
-    const sticky = view.frame.offsetHeight > height && height >= barHeight + line;
-    return [{ view, bar, sticky, barHeight }];
+    const available = height - barHeight;
+    const sticky = available >= line;
+    const end = sticky ? tableEnd(view, available, line) : undefined;
+    return [{ view, bar, sticky, barHeight, end }];
   });
-  for (const { view, bar, sticky, barHeight } of bars) {
+  for (const { view, bar, sticky, barHeight, end } of bars) {
     bar.classList.toggle("is-sticky", sticky);
-    const value = sticky ? `${barHeight}px` : "";
+    setEndSpace(view, end);
+    const value = sticky && view.hasAnchors ? `${barHeight}px` : "";
     if (view.viewport.style.getPropertyValue("--table-bar-height") !== value)
       view.viewport.style.setProperty("--table-bar-height", value);
   }
@@ -334,15 +375,31 @@ export function setupTableScroll(root: HTMLElement, locale: Locale, interrupt: (
     table.before(frame);
     frame.append(viewport);
     viewport.append(table);
+    let observedRow: HTMLTableRowElement | undefined;
     const view: TableView = {
       frame,
       viewport,
       table,
       number: index + 1,
+      hasAnchors: table.hasAttribute("id") || !!table.querySelector("[id]"),
       x: 0,
       max: 0,
       leftEdge: 0,
       extra: 0,
+      endSpace: 0,
+      // 固定高の表では行の配分だけが変わる。非表示の末尾行を除き、計測した行を監視する。
+      watchEnd(row) {
+        if (observedRow === row) return;
+        if (observedRow) {
+          resize.unobserve(observedRow);
+          targets.delete(observedRow);
+        }
+        observedRow = row;
+        if (row) {
+          targets.set(row, view);
+          resize.observe(row);
+        }
+      },
       measure: () => measure([view]),
     };
     frames.set(frame, view);
@@ -425,9 +482,9 @@ export function setupTableScroll(root: HTMLElement, locale: Locale, interrupt: (
     },
     { signal }
   );
-  measure(views);
   resize.observe(root, { box: "border-box" });
   for (const target of targets.keys()) resize.observe(target);
+  measure(views);
   return {
     current: () => root.contains(views[0].frame),
     destroy() {
