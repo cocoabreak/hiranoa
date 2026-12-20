@@ -8,7 +8,9 @@
 
 ### アクセシビリティ
 
-[アクセシビリティガイドライン（検討案）](../docs/accessibility.md)に、現在の対応範囲、改善候補と確認用チェックリストをまとめた。[第2段階 C の手動確認](../docs/accessibility/assessment-20261219-c.md#実施順の案)のうち、第1グループは[操作位置の視認性向上](specs/focus-and-pane-visibility/requirements.md)、第2グループは[閲覧位置の保持とナビゲーション履歴の統合](specs/reading-position-restoration/requirements.md)、第3グループは[配色と目印の視認性向上](specs/color-and-marker-visibility/requirements.md)、第4グループは[図・画像の拡大操作と読み上げの改善](specs/lightbox-and-screen-reader/requirements.md)で対応した。
+[第3段階 3-A の対応状況一覧](../docs/accessibility/status-20261220-3a.md)に全 28 項目の判定と残る課題をまとめた。基本方針の案と確認用チェックリストは[アクセシビリティガイドライン（検討案）](../docs/accessibility.md)を参照。
+
+[第2段階 C の改善候補](../docs/accessibility/assessment-20261219-c.md#実施順の案)のうち、第1グループは[操作位置の視認性向上](specs/focus-and-pane-visibility/requirements.md)、第2グループは[閲覧位置の保持とナビゲーション履歴の統合](specs/reading-position-restoration/requirements.md)、第3グループは[配色と目印の視認性向上](specs/color-and-marker-visibility/requirements.md)、第4グループは[図・画像の拡大操作と読み上げの改善](specs/lightbox-and-screen-reader/requirements.md)で対応した。
 
 ### 性能改善 — タブ復帰時のサニタイズ済みHTMLの再利用
 
