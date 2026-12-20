@@ -274,7 +274,7 @@ export function readingPositions(
     );
   }
 
-  function locate(position: ReadingPosition): Placement | undefined {
+  function locate(position: ReadingPosition, reveal = true): Placement | undefined {
     const { anchor } = position;
     const fallback = { top: position.top };
     if (!anchor) return fallback;
@@ -286,7 +286,10 @@ export function readingPositions(
       parent && parent !== root;
       parent = parent.parentElement
     ) {
-      if (parent instanceof HTMLDetailsElement && !parent.open) parent.open = true;
+      if (parent instanceof HTMLDetailsElement && !parent.open) {
+        if (!reveal) return;
+        parent.open = true;
+      }
     }
     const r = node.getBoundingClientRect();
     if (!r.height && anchor.ratio === undefined) return;

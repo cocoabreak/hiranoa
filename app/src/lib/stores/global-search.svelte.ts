@@ -123,7 +123,7 @@ export class GlobalSearchStore {
     // 2. ページ内検索のUIを開き、マッチしたキーワードをセットする
     if (!target.valid() || !target.paneId) return false;
     const search = searchStore.forPane(target.paneId);
-    search.openSearch();
+    search.openSearch("global");
     // もし正規表現モードなら検索文字列として正規表現の構文がそのまま入るため
     // ページ内検索も正規表現モードにする
     search.setRegex(isRegex);

@@ -124,6 +124,7 @@
   // $state にすると $effect 内で変更時に再トリガーされ Mermaid が競合するため通常変数にする
   let prevViewKey: string | null = null;
   let navigationVersion = 0;
+  let searchInterruption = $state(0);
   let anchorFrame: number | undefined;
   let handledScrollRestoreVersion = 0;
   let observer: IntersectionObserver | null = null;
@@ -195,8 +196,10 @@
     readingPositionStore.select(paneId, activeTab?.id);
   });
 
-  function cancelNavigation() {
+  function cancelNavigation(source?: "search") {
     navigationVersion++;
+    // 本文の手動移動は、入力欄にフォーカスが残っていても移動・通知の予約を取り消す。
+    if (source !== "search") searchInterruption = navigationVersion;
     documentAnchorStore.clear();
     clearTimeout(searchScrollTimer);
     if (anchorFrame !== undefined) cancelAnimationFrame(anchorFrame);
@@ -482,7 +485,9 @@
   }
 
   // 現在地マッチにクラス付けする。scroll=trueのときのみビューを動かす
-  function markCurrentMatch(scroll: boolean) {
+  let handledNavVersion = 0;
+  function markCurrentMatch(scroll: boolean, fromGlobal = false) {
+    handledNavVersion = searchStore.navVersion;
     clearTimeout(searchScrollTimer);
     if (currentMarkedElement) setCurrentMatch(currentMarkedElement, false);
     const el = currentMarks[searchStore.currentIndex];
@@ -490,13 +495,15 @@
     if (el) {
       setCurrentMatch(el, true);
       if (scroll && canScrollToMatch()) {
-        readingPositionStore.interrupt(paneId);
-        // スクロール位置復元の requestAnimationFrame と競合して
-        // スクロールがキャンセルされるのを防ぐため、少し遅らせて実行する
-        searchScrollTimer = setTimeout(() => {
-          if (currentMarkedElement === el && el.isConnected && canScrollToMatch())
-            el.scrollIntoView({ behavior: "smooth", block: "center" });
-        }, 50);
+        readingPositionStore.active(paneId)?.stopSearchMove();
+        // 本文の初回位置が確定するまで、同じ要求だけを待たせる。
+        const move = () => {
+          if (currentMarkedElement !== el || !el.isConnected || !canScrollToMatch()) return;
+          const view = readingPositionStore.active(paneId);
+          if (view?.scrollToMatch(el, fromGlobal) === "waiting")
+            searchScrollTimer = setTimeout(move, 50);
+        };
+        searchScrollTimer = setTimeout(move, 50);
       }
     }
   }
@@ -528,6 +535,7 @@
     id: activeTab?.id,
     content: activeContent,
     mode: scrollViewMode,
+    searchInterruption,
   });
   // タブ切り替えだけによる再走査と区別する。effect の再実行を避けるため通常変数にする。
   let prevSearchQuery = "";
@@ -542,6 +550,18 @@
         targetLine: number | null;
       }
     | undefined;
+
+  // 語の確定を待つ間も、前の語の遅い完了で本文を動かさない。
+  function cancelSearchMove() {
+    navigationVersion++;
+    pendingSearchMove = undefined;
+    clearTimeout(searchScrollTimer);
+    readingPositionStore.active(paneId)?.stopSearchMove();
+  }
+
+  const deactivateSearch = workspaceStore.onDeactivate((id) => {
+    if (id === paneId && searchStore.open) cancelSearchMove();
+  });
 
   // 検索語・正規表現モード・開閉・コンテンツ変更のたびに再走査
   // （上の後処理effectとは分離し、検索語入力のたびにスクロール復元やMermaid再セットアップが走らないようにする）
@@ -618,7 +638,6 @@
           ? (contentEl.querySelector<HTMLElement>("[data-source-content]") ?? contentEl)
           : contentEl;
 
-    if (move) untrack(() => readingPositionStore.interrupt(paneId));
     const navigationAtSearch = navigationVersion;
     const controller = new AbortController();
     searchStore.beginSearch();
@@ -643,7 +662,7 @@
           const shouldMove =
             !!move && navigationVersion === navigationAtSearch && canScrollToMatch();
           if (shouldMove && move.targetLine !== null) selectClosestMarkToLine(move.targetLine);
-          markCurrentMatch(shouldMove);
+          markCurrentMatch(shouldMove, move?.targetLine != null);
         });
       }
     );
@@ -651,6 +670,7 @@
     return () => {
       searchGeneration++;
       clearTimeout(searchScrollTimer);
+      readingPositionStore.active(paneId)?.stopSearchMove();
       controller.abort();
       // 片方の Worker だけ先に完了した場合も、古い断片を残さない。
       if (searchRoot) clearHighlights(searchRoot, true);
@@ -659,13 +679,9 @@
     };
   });
 
-  // 次候補/前候補（navVersion）でのみ発火。再走査はせずクラス付け替え＋スクロールのみ。
-  // currentIndex自体を依存にすると、上のeffectのsetResult()による再走査時の
-  // インデックス変更（例: タブ切り替え時の0リセット）でも誤って発火してしまうため、
-  // next()/prev()の呼び出しでのみ増分するnavVersionを使う
+  // 一覧や全文検索の行指定で処理済みの選択は、次候補として再度移動しない。
   $effect(() => {
-    void searchStore.navVersion;
-    untrack(() => markCurrentMatch(true));
+    if (searchStore.navVersion !== handledNavVersion) untrack(() => markCurrentMatch(true));
   });
 
   // 結果一覧のクリックは検索条件を変えず、指定行に最も近い既存markへ移動する。
@@ -837,6 +853,7 @@
   }
 
   onDestroy(() => {
+    deactivateSearch();
     stopImageApprovals();
     renderGeneration++;
     searchGeneration++;
@@ -867,7 +884,7 @@
         >
       </div>
     {:else}
-      <SearchBar {paneId} view={searchView} loading={isLoading} />
+      <SearchBar {paneId} view={searchView} loading={isLoading} onEdit={cancelSearchMove} />
     {/if}
   {/if}
 

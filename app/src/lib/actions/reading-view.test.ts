@@ -9,6 +9,7 @@ import { historyStore } from "$lib/stores/history.svelte";
 import { tabStore } from "$lib/stores/tab.svelte";
 import { navigateHistory, historyCandidate } from "./history-actions";
 import { tocStore } from "$lib/stores/toc.svelte";
+import { searchStore } from "$lib/stores/search.svelte";
 
 const cleanups: (() => void)[] = [];
 let resized: () => void;
@@ -107,6 +108,224 @@ function setup(loading = false) {
     resize: (value: number) => (width = value),
   };
 }
+
+describe("文書内検索からの復帰", () => {
+  function searching() {
+    const ui = setup();
+    const view = store.active(ui.paneId)!;
+    const hit = (top: number) => {
+      ui.end.scrollIntoView = () => {
+        ui.root.scrollTop = top;
+      };
+      view.scrollToMatch(ui.end);
+      ui.root.dispatchEvent(new Event("scrollend"));
+    };
+    searchStore.openSearch();
+    return { ...ui, view, hit };
+  }
+
+  it("再入力・再フォーカス・複数の一致を一つにまとめ、離れる直前の行に進める", () => {
+    const { root, hit, goTo } = searching();
+    hit(320);
+    searchStore.setQuery("word");
+    searchStore.openSearch();
+    hit(690);
+    expect(historyStore.entries).toHaveLength(1);
+    expect(historyCandidate(-1)?.location?.position.top).toBe(90);
+    searchStore.closeSearch();
+    expect(root.scrollTop).toBe(690);
+    goTo(720);
+    void navigateHistory(-1);
+    vi.advanceTimersByTime(80);
+    expect(root.scrollTop).toBe(90);
+    expect(root).toHaveFocus();
+    void navigateHistory(1);
+    vi.advanceTimersByTime(80);
+    expect(root.scrollTop).toBe(720);
+    expect(historyStore.entries).toHaveLength(2);
+    expect(searchStore.open).toBe(false);
+  });
+
+  it("検索中に候補がない方向では何も変えず、移動後は1回の戻るで閉じて復帰する", () => {
+    const { root, hit } = searching();
+    void navigateHistory(-1);
+    expect(searchStore.open).toBe(true);
+    hit(690);
+    void navigateHistory(1);
+    expect(searchStore.open).toBe(true);
+    void navigateHistory(-1);
+    vi.advanceTimersByTime(80);
+    expect(searchStore.open).toBe(false);
+    expect(root.scrollTop).toBe(90);
+    expect(historyCandidate(1)?.location?.position.top).toBe(690);
+  });
+
+  it("検索前の「進む」を開いたまま使い、元の検索先にも再度戻れる", () => {
+    const { root, hit, jumpTo } = searching();
+    jumpTo(690);
+    root.dispatchEvent(new Event("scrollend"));
+    void navigateHistory(-1);
+    vi.advanceTimersByTime(80);
+    searchStore.openSearch();
+    hit(350);
+    expect(historyCandidate(1)?.location?.position.top).toBe(690);
+    void navigateHistory(1);
+    vi.advanceTimersByTime(80);
+    expect(root.scrollTop).toBe(690);
+    expect(historyCandidate(-1)?.location?.position.top).toBe(350);
+    expect(historyStore.entries).toHaveLength(3);
+  });
+
+  it("候補が0件のままの手動操作や、元の位置に戻った検索は履歴を増やさない", () => {
+    const { root, hit, goTo } = searching();
+    searchStore.setQuery("nothing");
+    root.dispatchEvent(new WheelEvent("wheel"));
+    goTo(190);
+    searchStore.closeSearch();
+    expect(historyStore.current.positions.rendered?.position.top).toBe(190);
+    searchStore.openSearch();
+    hit(690);
+    goTo(190);
+    expect(historyCandidate(-1)).toBeUndefined();
+    searchStore.closeSearch();
+    expect(historyStore.entries).toHaveLength(1);
+  });
+
+  it.each(["invalid", "timeout", "failure"] as const)(
+    "検索エラー %s の前に実移動があった場合だけ起点を残す",
+    (error) => {
+      const { hit } = searching();
+      searchStore.setResult(0, error);
+      searchStore.closeSearch();
+      expect(historyStore.entries).toHaveLength(1);
+      searchStore.openSearch();
+      hit(690);
+      searchStore.setResult(0, error);
+      searchStore.closeSearch();
+      expect(historyStore.entries.map((e) => e.positions.rendered?.position.top)).toEqual([
+        90, 690,
+      ]);
+    }
+  );
+
+  it("途中で移動してから該当なしになっても、最初の起点を失わない", () => {
+    const { hit } = searching();
+    hit(690);
+    searchStore.setQuery("none");
+    searchStore.setResult(0, null);
+    searchStore.closeSearch();
+    expect(historyCandidate(-1)?.location?.position.top).toBe(90);
+    expect(historyStore.current.positions.rendered?.position.top).toBe(690);
+  });
+
+  it("手動で中断する直前の実移動だけを観測し、移動前の中断は追加しない", () => {
+    const { root, view, end, goTo } = searching();
+    end.scrollIntoView = vi.fn();
+    view.scrollToMatch(end);
+    root.dispatchEvent(new WheelEvent("wheel"));
+    goTo(230);
+    searchStore.closeSearch();
+    expect(historyStore.entries).toHaveLength(1);
+    searchStore.openSearch();
+    view.scrollToMatch(end);
+    root.scrollTop = 450;
+    root.dispatchEvent(new WheelEvent("wheel"));
+    goTo(500);
+    searchStore.closeSearch();
+    expect(historyCandidate(-1)?.location?.position.top).toBe(230);
+    expect(historyStore.current.positions.rendered?.position.top).toBe(500);
+  });
+
+  it("前の停止通知が遅れても次の移動を検出し、停止後の手動操作を区別する", () => {
+    const { root, view, end, goTo } = searching();
+    end.scrollIntoView = vi.fn();
+    view.scrollToMatch(end);
+    root.dispatchEvent(new Event("scrollend"));
+    vi.advanceTimersByTime(260);
+    goTo(150);
+    expect(historyStore.search?.moved).toBe(false);
+    view.scrollToMatch(end);
+    root.dispatchEvent(new Event("scrollend"));
+    vi.advanceTimersByTime(70);
+    root.scrollTop = 420;
+    root.dispatchEvent(new Event("scroll"));
+    vi.advanceTimersByTime(160);
+    expect(historyCandidate(-1)?.location?.position.top).toBe(90);
+    searchStore.closeSearch();
+    expect(historyStore.current.positions.rendered?.position.top).toBe(420);
+  });
+
+  it("同じタブの再選択は継続し、表示モードを替える前に元の表示の訪問を確定する", () => {
+    const { hit } = searching();
+    hit(330);
+    tabStore.setActive("a");
+    expect(historyStore.search?.moved).toBe(true);
+    tabStore.updateTab("a", { viewMode: "source" });
+    expect(historyStore.search).toBeUndefined();
+    expect(historyStore.entries.map((e) => e.positions.rendered?.position.top)).toEqual([90, 330]);
+    expect(historyCandidate(-1)).toBeUndefined();
+    tabStore.updateTab("a", { viewMode: "rendered" });
+    expect(historyCandidate(-1)?.location?.position.top).toBe(90);
+  });
+
+  it("リンク・注釈への明示移動で検索だけを確定し、次の候補の起点を取り直す", () => {
+    const { paneId, hit, goTo } = searching();
+    hit(340);
+    store.interrupt(paneId);
+    goTo(530);
+    expect(historyStore.entries.map((e) => e.positions.rendered?.position.top)).toEqual([90, 530]);
+    searchStore.setResult(2, null);
+    searchStore.next();
+    hit(710);
+    searchStore.closeSearch();
+    expect(historyStore.entries.map((e) => e.positions.rendered?.position.top)).toEqual([
+      90, 530, 710,
+    ]);
+  });
+
+  it("非表示の目次項目へ移動できなくても進行中の検索を区切らない", () => {
+    const { end, hit, view } = searching();
+    hit(240);
+    end.hidden = true;
+    expect(view.jump(end, false)).toBe(false);
+    expect(historyStore.entries).toHaveLength(1);
+    end.hidden = false;
+    hit(690);
+    searchStore.closeSearch();
+    expect(historyStore.entries.map((e) => e.positions.rendered?.position.top)).toEqual([90, 690]);
+  });
+
+  it("検索に続く目次ジャンプでは検索先を一つ残して分岐する", () => {
+    const { root, hit, jumpTo } = searching();
+    hit(240);
+    jumpTo(690);
+    root.dispatchEvent(new Event("scrollend"));
+    searchStore.closeSearch();
+    expect(historyStore.entries.map((e) => e.positions.rendered?.position.top)).toEqual([
+      90, 240, 690,
+    ]);
+  });
+
+  it("閉じると元の文末に収まるときは候補にも現れない", () => {
+    const { root, goTo } = setup();
+    const panel = document.createElement("div");
+    panel.className = "find-panel";
+    panel.getBoundingClientRect = () => new DOMRect(0, 0, 400, 200);
+    root.before(panel);
+    cleanups.push(() => panel.remove());
+    goTo(1600);
+    searchStore.openSearch();
+    const view = store.active(workspaceStore.activePaneId)!;
+    panel.scrollIntoView = () => goTo(1800);
+    view.scrollToMatch(panel);
+    expect(historyStore.search?.moved).toBe(true);
+    expect(historyCandidate(-1)).toBeUndefined();
+    panel.remove();
+    goTo(1600);
+    searchStore.closeSearch();
+    expect(historyStore.entries).toHaveLength(1);
+  });
+});
 
 describe("目次の明示選択とフォーカス", () => {
   it("到着してから見出しに1回だけ渡し、次の移動で仮の tabindex を外す", async () => {

@@ -24,10 +24,10 @@ function zoom(driver, value) {
 }
 
 // 製品の位置記録とは別に、評価用文書の対象段落を一文字ずつ測る。
-function firstLine(driver, offset = null) {
+function firstLine(driver, offset = null, line = 99) {
   return driver.evaluate(`(() => {
     const root = document.querySelector(".markdown-body");
-    const paragraph = root.querySelector('p[data-source-line="99"]');
+    const paragraph = root.querySelector('p[data-source-line="${line}"]');
     const text = paragraph.firstChild;
     const selected = ${JSON.stringify(offset)};
     for (let i = 0; i < text.length; i++) {
@@ -117,6 +117,144 @@ async function verifyNavigation(driver, client, directory, jump) {
   await driver.waitFor(`Math.abs((${top(diagram.selector)}) - ${diagram.y}) <= 2`);
   await jump("時計の合わせ方");
   await move(-1, diagram);
+}
+
+// 3-B の評価文書で、履歴の件数と実際に読める行の両方を確かめる。
+async function verifySearchHistory(driver, client, jump) {
+  const chapter = "一分の幅を持たせる理由";
+  const hit = "三角の木片";
+  const root = `document.querySelector('.markdown-body')`;
+  const top = `${root}.scrollTop`;
+  const history = `(async()=>{
+    const {historyStore:h}=await import('/src/lib/stores/history.svelte.ts');
+    return {number:h.index+1,count:h.entries.length,id:h.current.id,previous:h.entries[h.index-1]?.id};
+  })()`;
+  const click = (selector) => pointer(driver, client, selector, "click");
+  const closed = `!document.querySelector('.find-panel, .markdown-body .search-match-current')`;
+  const close = async (button = false) => {
+    if (button) await click(".find-controls button:last-child");
+    else await press(client, "Escape", 27);
+    await driver.waitFor(closed);
+    return driver.evaluate(top);
+  };
+  const find = async (heading, type = false) => {
+    await press(client, "f", 70, CTRL, "KeyF");
+    await driver.waitFor("document.activeElement.matches('.find-panel input')");
+    if (type) await client.send("Input.insertText", { text: hit });
+    // 検索結果の選択だけでは移動完了にならない。表示領域内での一致行の中央揃えを待つ。
+    await driver.waitFor(`(()=>{
+      const root=${root}, mark=root.querySelector('.search-match-current');
+      if(mark?.textContent!==${JSON.stringify(hit)}) return false;
+      const r=mark.getBoundingClientRect(),b=root.getBoundingClientRect();
+      return Math.abs((r.top+r.bottom-b.top-b.bottom)/2)<=2;
+    })()`);
+    await driver.waitFor(
+      `document.querySelector('${back}')?.title.includes(${JSON.stringify(heading)})`
+    );
+    return driver.evaluate(top);
+  };
+  const move = async (d, y, button = false) => {
+    if (button) await click(d < 0 ? back : forward);
+    else await press(client, d < 0 ? "ArrowLeft" : "ArrowRight", d < 0 ? 37 : 39, ALT);
+    await driver.waitFor(`${closed} && document.activeElement.matches('.markdown-body') &&
+       Math.abs(${top} - ${y})<=2`);
+    await driver.waitFor(
+      `(async()=>!(await import('/src/lib/stores/history.svelte.ts')).historyStore.request)()`
+    );
+  };
+
+  // SH-01、SH-07。閉じた後は検索先に残り、前回語での自動移動も別の検索になる。
+  await jump("時計を二度写す");
+  await jump(chapter);
+  const origin = await driver.evaluate(top);
+  const before = await driver.evaluate(history);
+  const match = await find(chapter, true);
+  // 検索欄で再度 Ctrl+F を押すと、同じ欄の語だけを選択する。
+  await press(client, "f", 70, CTRL, "KeyF");
+  await driver.waitFor(`(() => {
+    const field = document.activeElement;
+    return document.querySelectorAll('.find-panel').length === 1 &&
+      field.matches('.find-panel input') && field.value === ${JSON.stringify(hit)} &&
+      field.selectionStart === 0 && field.selectionEnd === field.value.length;
+  })()`);
+  assert.deepEqual(await driver.evaluate(history), before);
+  assert.ok(Math.abs((await close()) - match) <= 2);
+  // 一連のスモークテストでは、前の文書の訪問で 50 件に達していることがある。
+  const after = await driver.evaluate(history);
+  assert.equal(after.count, Math.min(before.count + 1, 50));
+  assert.equal(after.number, after.count);
+  assert.equal(after.previous, before.id);
+  assert.notEqual(after.id, before.id);
+  await move(-1, origin);
+  await move(1, match);
+
+  // SH-03、SH-04、SH-09。既存の「進む」がある検索中に矢印で直接移動する。
+  await jump(chapter);
+  const base = await driver.evaluate(top);
+  await jump("水門の向こう");
+  const next = await driver.evaluate(top);
+  await jump("写真に残った余白");
+  const last = await driver.evaluate(top);
+  await move(-1, next);
+  await move(-1, base);
+  const second = await find(chapter);
+  await move(1, next, true);
+  await move(-1, second);
+  await move(-1, base);
+  await move(1, second);
+  await move(1, next);
+  await move(1, last);
+  await move(-1, next);
+  await move(-1, second);
+  await jump(afternoon);
+  assert.equal(await driver.evaluate(`!!document.querySelector('${forward}')`), false);
+  await move(-1, second);
+  await move(-1, base);
+
+  // SH-02。段落の途中で控えた文字と、閉じてから読み進めた位置を照合する。
+  const paragraph = `${root}.querySelector('p[data-source-line="107"]')`;
+  await driver.evaluate(
+    `${top} += ${paragraph}.getBoundingClientRect().top - ${root}.getBoundingClientRect().top + 14`
+  );
+  const marker = await firstLine(driver, null, 107);
+  assert.ok(marker.i > 0);
+  const start = await driver.evaluate(top);
+  await find(chapter);
+  const stopped = await close(true);
+  await driver.evaluate(`${top}+=96`);
+  const continued = await driver.evaluate(top);
+  assert.ok(continued > stopped);
+  await move(-1, start);
+  const actual = await firstLine(driver, marker.i, 107);
+  assert.ok(actual.y >= 0 && Math.abs(actual.y - marker.y) <= actual.lineHeight);
+  await move(1, continued);
+
+  // SH-12。複製先には履歴だけが渡り、戻っても元の本文と検索欄を維持する。
+  await jump(afternoon);
+  const [headingY] = await driver.evaluate(heights);
+  await find(afternoon);
+  // 入力欄では分割キーを横取りしない。検索を開いたまま隣のボタンへ移る。
+  await press(client, "Tab", 9);
+  await press(client, "\\", 220, CTRL, "Backslash");
+  await driver.waitFor(`document.querySelectorAll('.markdown-body').length===2 &&
+    !!document.querySelector('.pane-active:last-child .markdown-body h2') &&
+    !document.querySelector('.pane-active .find-panel') && !!document.querySelector('.find-panel') &&
+    document.querySelector('${back}')?.title.includes('${afternoon}')`);
+  await click(back);
+  await driver.waitFor(`document.activeElement.matches('.pane-active .markdown-body') &&
+    Math.abs((${heights})[1]-${headingY})<=3 && (${heights})[0]<0`);
+  await press(client, "ArrowLeft", 37, CTRL | ALT);
+  await driver.waitFor("!!document.querySelector('.pane-active .find-panel')");
+  await driver.evaluate(
+    "document.querySelector('.pane-active .markdown-body').focus({preventScroll:true})"
+  );
+  await press(client, "\\", 220, CTRL | SHIFT, "Backslash");
+  await driver.waitFor("document.querySelectorAll('.markdown-body').length===1");
+  await close(true);
+  await click(back);
+  await driver.waitFor(
+    `document.activeElement.matches('.markdown-body') && Math.abs((${heights})[0]-${headingY})<=3`
+  );
 }
 
 export async function verifyReadingPosition(driver, workDir, archive) {
@@ -261,6 +399,11 @@ export async function verifyReadingPosition(driver, workDir, archive) {
     await resize(1500);
     await driver.waitFor("!!document.querySelector('.outline-entry')");
     await verifyNavigation(driver, client, directory, jump);
+    await zoom(driver, 120);
+    await jump(photos);
+    await driver.waitFor("!!document.querySelector('.mermaid-rendered svg')");
+    await verifySearchHistory(driver, client, jump);
+    await zoom(driver, 100);
     await driver.evaluate("window.__e2e.resetSession()");
     await driver.evaluate(`window.__e2e.openArchive(${quoted(archive)})`);
     await driver.evaluate("window.__e2e.openArchiveEntry('guide/index.md')");

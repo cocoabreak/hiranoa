@@ -56,6 +56,7 @@ export function splitView(): void {
   const active = tabStore.tabs.find((tab) => tab.id === tabStore.activeTabId);
   if (!active) return;
   historyStore.interrupt(active);
+  tabStore.finishSearch();
   const position = readingPositionStore.preserve(workspaceStore.activePaneId);
   const section = historyStore.section(active);
   const target = workspaceStore.addPane();
@@ -137,7 +138,10 @@ export function unsplitView(): void {
         !tabStore.allTabs.some((candidate) => candidate.path === tab.path)
       )
         contentStore.delete(tab.path);
-    } else target.addOrActivate(tab);
+    } else {
+      // 合流は文書の切り替えではない。残す側で進行中の検索を途中確定させない。
+      target.addOrActivate(tab, !activeTabId);
+    }
   }
   if (activeTabId) target.setActive(activeTabId);
   workspaceStore.removePane(other);

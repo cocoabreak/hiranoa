@@ -25,6 +25,205 @@ describe("historyStore", () => {
     store = createHistoryStore();
   });
 
+  describe("文書内検索", () => {
+    const a = tab("a");
+    function preview(top: number, moved = true) {
+      const away = top !== store.search?.origin.position.top;
+      store.previewSearch(moved, { top, away, closedTop: top, closedAway: away });
+    }
+    function travel(direction: Direction) {
+      const candidate = store.peek(direction, [a]);
+      expect(candidate).toBeDefined();
+      expect(store.confirm(store.begin(candidate!, direction, () => true))).toBe(true);
+    }
+
+    it("検索前の位置を保持し、検索先を元の進む先の手前に挿入する", () => {
+      store.record(a);
+      store.jump(a, location(10), location(20));
+      store.jump(a, location(20), location(30));
+      store.record(tab("d"));
+      travel(-1);
+      travel(-1);
+      const before = store.entries.map((e) => e.id);
+      store.startSearch(a, location(22));
+      store.update(a, location(50));
+      preview(50);
+      store.startSearch(a, location(50));
+      expect(store.peek(-1, [a])?.location?.position.top).toBe(22);
+      expect(store.peek(1, [a])?.location?.position.top).toBe(30);
+      expect(store.entries.map((e) => e.id)).toEqual(before);
+      store.finishSearch(a, location(70), true);
+      store.finishSearch(a, location(70), true);
+      expect(store.index).toBe(2);
+      expect(store.entries.map((e) => e.positions.rendered?.position.top)).toEqual([
+        10,
+        22,
+        70,
+        30,
+        undefined,
+      ]);
+      expect(store.entries.filter((_, i) => i !== 2).map((e) => e.id)).toEqual(before);
+      travel(-1);
+      expect(store.current.positions.rendered?.position.top).toBe(22);
+      travel(1);
+      travel(1);
+      expect(store.current.positions.rendered?.position.top).toBe(30);
+      expect(store.peek(1, [a])?.entry.path).toBe("d");
+      store.jump(a, location(31), location(35));
+      expect(store.peek(1, [a])).toBeUndefined();
+    });
+
+    it("起点が唯一の履歴でも検索後は戻れ、他モードの位置は起点にだけ残る", () => {
+      store.record(a);
+      store.update({ ...a, viewMode: "source" }, location(7));
+      store.startSearch(a, location(12));
+      expect(store.peek(-1, [a])).toBeUndefined();
+      preview(32);
+      expect(store.peek(-1, [a])?.location).toEqual(location(12));
+      store.finishSearch(a, location(32), true);
+      expect(store.current.positions.source).toBeUndefined();
+      travel(-1);
+      expect(store.current.positions.source).toEqual(location(7));
+      expect(store.peek(1, [a])?.location).toEqual(location(32));
+    });
+
+    it.each([
+      [49, 0],
+      [49, 23],
+      [49, 48],
+      [50, 0],
+      [50, 1],
+      [50, 23],
+      [50, 49],
+    ])("%i件で添字 %i から検索しても直前の起点を必ず残す", (count, i) => {
+      store.record(a);
+      for (let n = 1; n < count; n++) store.jump(a, location(n - 1), location(n));
+      while (store.index > i) travel(-1);
+      const ids = store.entries.map((e) => e.id);
+      store.startSearch(a, location(i));
+      preview(80);
+      expect(store.entries).toHaveLength(count);
+      expect(store.peek(1, [a])?.entry.id).toBe(ids[i + 1]);
+      store.finishSearch(a, location(80), true);
+      expect(store.entries).toHaveLength(50);
+      expect(store.peek(-1, [a])?.entry.id).toBe(ids[i]);
+      expect(store.peek(1, [a])?.entry.id).toBe(ids[i + 1]);
+      expect(store.entries.filter((e) => e !== store.current).map((e) => e.id)).toEqual(
+        count === 49 ? ids : i === 0 ? ids.slice(0, -1) : ids.slice(1)
+      );
+    });
+
+    it("満杯の先頭からの検索で、別モードの先にある削除予定の末尾だけを候補から外す", () => {
+      const source = { ...a, viewMode: "source" as const };
+      store.record(a);
+      for (let n = 1; n < 49; n++) store.jump(source, location(n - 1), location(n));
+      store.record(tab("other"));
+      const first = store.entries[0];
+      store.confirm(store.begin({ entry: first, tab: a }, -1, () => true));
+      store.startSearch(a, location(0));
+      expect(store.peek(1, [a])?.entry.path).toBe("other");
+      preview(80);
+      expect(store.peek(1, [a])).toBeUndefined();
+      preview(0, false);
+      store.finishSearch(a, location(0), false);
+      expect(store.entries).toHaveLength(50);
+      expect(store.peek(1, [a])?.entry.path).toBe("other");
+    });
+
+    it("別文書の進む先を順にたどり、検索を重ねても以前の地点と位置を失わない", () => {
+      const c = tab("c"),
+        d = tab("d");
+      for (const [n, t] of [a, c, d].entries()) {
+        store.record(t);
+        store.update(t, location(10 + n));
+      }
+      const tail = store.entries.slice(1);
+      travel(-1);
+      travel(-1);
+      for (const top of [40, 80]) {
+        store.startSearch(a, location(10));
+        preview(top);
+        store.finishSearch(a, location(top), true);
+        travel(-1);
+      }
+      expect(store.entries.slice(3)).toEqual(tail);
+      expect(store.entries.map((e) => e.positions.rendered?.position.top)).toEqual([
+        10, 80, 40, 11, 12,
+      ]);
+      for (const t of [a, a, c, d]) {
+        const next = store.peek(1, [a, c, d])!;
+        expect(next.tab).toBe(t);
+        store.confirm(store.begin(next, 1, () => true));
+      }
+    });
+
+    it("再描画中に閉じると最後の同一版だけを使い、古い通知は新たな検索に適用しない", () => {
+      store.record(a);
+      store.startSearch(a, location(3));
+      preview(40);
+      store.update(a, location(40));
+      store.finishLastSearch(a, 1, true);
+      expect(store.peek(-1, [a])?.location).toEqual(location(3));
+      expect(store.current.positions.rendered).toEqual(location(40));
+      store.startSearch(a, location(40));
+      preview(90);
+      store.update(a, location(90));
+      store.finishSearch({ ...a, id: "old" }, location(30), true);
+      store.finishSearch({ ...a, viewMode: "source" }, location(30), true);
+      store.finishSearch(a, { ...location(30), revision: 0 }, true);
+      expect(store.search?.origin).toEqual(location(40));
+      store.finishLastSearch(a, 2, true);
+      expect(store.search).toBeUndefined();
+      expect(store.entries).toHaveLength(2);
+    });
+
+    it.each([true, false])(
+      "再描画中の文末では検索欄を閉じる場合だけ表示範囲を広げる（閉鎖 %s）",
+      (closed) => {
+        store.record(a);
+        store.startSearch(a, location(1200));
+        store.previewSearch(true, { top: 1400, away: true, closedTop: 1200, closedAway: false });
+        expect(store.peek(-1, [a])).toBeUndefined();
+        store.finishLastSearch(a, 1, closed);
+        expect(store.entries).toHaveLength(closed ? 1 : 2);
+        expect(store.current.positions.rendered?.position.top).toBe(closed ? 1200 : 1400);
+      }
+    );
+
+    it("起点の訪問IDが変わった後や検索できない表示には追加しない", () => {
+      store.record(a);
+      store.jump(a, location(1), location(2));
+      store.startSearch(a, location(2));
+      travel(-1);
+      store.finishSearch(a, location(99), true);
+      expect(store.current.positions.rendered).toEqual(location(1));
+      store.startSearch({ ...a, renderMode: "safe" }, location(1));
+      store.startSearch({ ...a, sample: true }, location(1));
+      expect(store.search).toBeUndefined();
+    });
+
+    it("移動なし、起点に戻った検索、当該タブを閉じた後の通知では追加しない", () => {
+      store.record(a);
+      store.jump(a, location(10), location(40));
+      travel(-1);
+      store.startSearch(a, location(10));
+      store.finishSearch(a, location(12), true);
+      expect(store.current.positions.rendered?.position.top).toBe(12);
+      store.startSearch(a, location(12));
+      preview(40);
+      preview(12, false);
+      expect(store.peek(-1, [a])).toBeUndefined();
+      store.finishSearch(a, location(12), false);
+      expect(store.entries).toHaveLength(2);
+      store.startSearch(a, location(12));
+      preview(75);
+      store.forget(a, true);
+      store.finishSearch(a, location(75), true);
+      expect(store.entries).toHaveLength(1);
+      expect(store.current.positions).toEqual({});
+    });
+  });
+
   it("描画中の版変更で失効した同一文書の地点を飛ばして確定する", () => {
     const a = tab("a");
     store.record(a);

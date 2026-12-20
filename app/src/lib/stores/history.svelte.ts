@@ -34,6 +34,23 @@ interface Visit {
   positions: Partial<Record<ScrollViewMode, Location>>;
 }
 
+interface SearchMeasurement {
+  top: number;
+  away: boolean;
+  closedTop: number;
+  closedAway: boolean;
+}
+
+interface SearchVisit {
+  id: number;
+  tabId: string;
+  mode: ScrollViewMode;
+  origin: Location;
+  last?: Location;
+  measurement?: SearchMeasurement;
+  moved: boolean;
+}
+
 export interface Candidate {
   entry: Visit;
   tab?: Tab;
@@ -58,8 +75,15 @@ export function createHistoryStore() {
   let entries = $state.raw<Visit[]>([]);
   let index = $state(-1);
   let staged = $state.raw<Location>();
+  let search: SearchVisit | undefined;
+  let searchBack = $state.raw<Location>();
   let request = $state.raw<Travel>();
   let sequence = 0;
+
+  function discardSearch() {
+    search = undefined;
+    searchBack = undefined;
+  }
 
   function append(entry: Visit) {
     entries = [...entries.slice(0, index + 1), entry].slice(-MAX_ENTRIES);
@@ -70,6 +94,16 @@ export function createHistoryStore() {
     const here = entries[index];
     if (request && !request.valid()) request = undefined;
     if (tab.sample || request || !here || here.documentId !== documentIdentity(tab)) return;
+    if (search) {
+      // 再描画中に検索を閉じた場合に備え、起点とは別に最後の有効な測定を残す。
+      if (
+        search.tabId === tab.id &&
+        search.mode === viewMode(tab) &&
+        search.origin.revision === location.revision
+      )
+        search.last = location;
+      return;
+    }
     entries = entries.with(index, {
       ...here,
       owner: tab.id,
@@ -77,13 +111,45 @@ export function createHistoryStore() {
     });
   }
 
+  function finishSearch(tab: Tab, destination: Location, away: boolean) {
+    const pending = search;
+    if (
+      !pending ||
+      pending.tabId !== tab.id ||
+      pending.mode !== viewMode(tab) ||
+      pending.origin.revision !== destination.revision
+    )
+      return;
+    discardSearch();
+    const here = entries[index];
+    if (request || here?.id !== pending.id || here.documentId !== documentIdentity(tab)) return;
+    if (!pending.moved || !away) {
+      update(tab, destination);
+      return;
+    }
+    update(tab, pending.origin);
+    const stop = {
+      ...here,
+      id: ++sequence,
+      owner: tab.id,
+      positions: { [pending.mode]: destination },
+    };
+    const visits = entries.toSpliced(index + 1, 0, stop);
+    // 常に起点と検索先を両方残す。先頭を落とす場合は現在の添字をそのまま使える。
+    const trim = visits.length > MAX_ENTRIES && index > 0 ? 1 : 0;
+    entries = visits.slice(trim, trim + MAX_ENTRIES);
+    index += 1 - trim;
+  }
+
   function record(tab: Tab | undefined) {
     if (!tab || tab.sample) {
+      discardSearch();
       request = undefined;
       staged = undefined;
       return;
     }
     const documentId = documentIdentity(tab);
+    if (search && (search.tabId !== tab.id || search.mode !== viewMode(tab))) discardSearch();
     // 履歴からの再オープンでも Source ID が変わり得る。表示名では判定しない。
     if (
       entries.some(
@@ -111,6 +177,7 @@ export function createHistoryStore() {
       return;
     }
     if (request?.preview?.tabId === tab.id || entries[index]?.documentId === documentId) return;
+    discardSearch();
     request = undefined;
     staged = undefined;
     append({ id: ++sequence, documentId, path: tab.path, title: tab.title, positions: {} });
@@ -130,15 +197,19 @@ export function createHistoryStore() {
       tabs.find((t) => !t.sample && documentIdentity(t) === entry.documentId);
     if (staged)
       return direction === -1 ? { entry: here, tab: findTab(here), location: staged } : undefined;
+    // 検索は後続を残す。満杯で先頭から検索したときだけ、挿入で外れる末尾を候補から除く。
+    if (searchBack && direction === -1)
+      return { entry: here, tab: findTab(here), location: searchBack };
+    const limit = searchBack && index === 0 ? MAX_ENTRIES - 1 : MAX_ENTRIES;
     let cursor = index + direction;
-    while (entries[cursor]) {
+    while (cursor < limit && entries[cursor]) {
       const first = entries[cursor];
       const tab = findTab(first);
       do {
         const dest = candidate(entries[cursor], tab);
         if (dest.location) return dest;
         cursor += direction;
-      } while (entries[cursor]?.documentId === first.documentId);
+      } while (cursor < limit && entries[cursor]?.documentId === first.documentId);
       if (first.documentId !== here.documentId) return { entry: first, tab };
     }
   }
@@ -188,6 +259,48 @@ export function createHistoryStore() {
     },
     get current() {
       return entries[index];
+    },
+    get search() {
+      return search;
+    },
+    startSearch(tab: Tab, origin: Location) {
+      const here = entries[index];
+      if (
+        search ||
+        staged ||
+        request ||
+        tab.sample ||
+        viewMode(tab) === "safe" ||
+        here?.documentId !== documentIdentity(tab)
+      )
+        return;
+      search = { id: here.id, tabId: tab.id, mode: viewMode(tab), origin, moved: false };
+    },
+    previewSearch(moved: boolean, measurement: SearchMeasurement) {
+      if (!search) return;
+      search.moved ||= moved;
+      // スクロール途中で本文が差し替わったときも、最後に観測した同一版の座標は使える。
+      // 文字・図の詳細位置はスクロールのたびに走査せず、停止時の update で保存する。
+      search.measurement = measurement;
+      searchBack = search.moved && measurement.closedAway ? search.origin : undefined;
+    },
+    finishSearch,
+    finishLastSearch(tab: Tab | undefined, revision: number, closed: boolean) {
+      if (!search) return;
+      if (
+        tab?.id !== search.tabId ||
+        search.mode !== viewMode(tab) ||
+        search.origin.revision !== revision
+      )
+        return discardSearch();
+      const { measurement, last } = search;
+      const top = closed ? measurement?.closedTop : measurement?.top;
+      const destination =
+        top !== undefined && (!last || Math.abs(top - last.position.top) >= 1)
+          ? { revision, position: { top, heading: "" } }
+          : last;
+      if (!destination) return discardSearch();
+      finishSearch(tab, destination, !!(closed ? measurement?.closedAway : measurement?.away));
     },
     get request() {
       return request;
@@ -256,6 +369,7 @@ export function createHistoryStore() {
     },
     // 本文の版が変わったときだけ照合。同じタブの他モードの記録は次の表示まで保留する。
     validate(tab: Tab, revision: number, resolve: (p: ReadingPosition) => Location | undefined) {
+      if (search?.tabId === tab.id && search.origin.revision !== revision) discardSearch();
       const mode = viewMode(tab);
       const documentId = documentIdentity(tab);
       if (
@@ -311,6 +425,7 @@ export function createHistoryStore() {
       return { travel: request, location: candidate(entries[at], tab).location };
     },
     forget(tab: Tab, wasActive = false) {
+      if (search?.tabId === tab.id) discardSearch();
       const doc = documentIdentity(tab);
       // 別文書の仮表示中、背後の起点を閉じてもその訪問 ID と移動要求は有効。
       if (request && (request.documentId === doc || wasActive)) request = undefined;
@@ -336,6 +451,7 @@ export function createHistoryStore() {
       return { visits: entries.slice(start, end + 1), offset: index - start };
     },
     seed(section: { visits: Visit[]; offset: number }, tabId: string) {
+      discardSearch();
       entries = section.visits.map((e) => ({ ...e, id: ++sequence, owner: e.owner && tabId }));
       index = section.offset;
     },

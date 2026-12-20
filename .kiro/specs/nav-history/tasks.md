@@ -1,5 +1,7 @@
 # 実装タスク: ナビゲーション履歴（戻る/進む）
 
+以下は初版の完了記録。目次と位置の統合は[第2グループのタスク](../reading-position-restoration/tasks.md)、検索先の挿入と既存の「進む」先の検証は[文書内検索のタスク](../in-file-search-history/tasks.md)で管理する。
+
 ## Phase 1: 履歴ストア
 
 - [x] 1.1 `stores/history.svelte.ts` — entries/index、record（連続重複排除・進む履歴破棄・上限50）、step、dropCurrent

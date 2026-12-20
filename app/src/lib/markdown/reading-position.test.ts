@@ -113,6 +113,8 @@ describe("閲覧位置の基準", () => {
     const saved = index.capture();
     expect(saved.anchor).toMatchObject({ blockIndex: 2, tag: "P", y: 10 });
     first.open = false;
+    expect(index.locate(saved, false)).toBeUndefined();
+    expect(first.open).toBe(false);
     expect(index.locate(saved)).toEqual({ top: 0 });
     expect(first.open).toBe(true);
     expect(other.open).toBe(false);

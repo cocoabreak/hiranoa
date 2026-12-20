@@ -18,6 +18,62 @@ afterEach(() => {
 });
 
 describe("ページ内検索バー", () => {
+  function pressFind(
+    input: HTMLInputElement,
+    options: ConstructorParameters<typeof KeyboardEvent>[1] = {}
+  ) {
+    const event = new KeyboardEvent("keydown", {
+      key: "f",
+      code: "KeyF",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+      ...options,
+    });
+    input.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+
+  it("検索欄の Ctrl+F は WebView2 の検索を止め、現在の候補を保って検索語を選択する", async () => {
+    render(SearchBar);
+    const input = screen.getByRole<HTMLInputElement>("textbox");
+    searchStore.setResult(3, null);
+    await fireEvent.keyDown(input, { key: "Enter" });
+    const version = searchStore.navVersion;
+    input.setSelectionRange(2, 2);
+    expect(pressFind(input)).toBe(true);
+    expect(pressFind(input, { repeat: true })).toBe(true);
+    expect(input).toHaveFocus();
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, input.value.length]);
+    expect(searchStore.currentIndex).toBe(1);
+    expect(searchStore.navVersion).toBe(version);
+    expect(screen.getAllByRole("search")).toHaveLength(1);
+  });
+
+  it("Ctrl+F を再度押しても確定待ちの検索語を古い値に戻さない", async () => {
+    render(SearchBar);
+    const input = screen.getByRole<HTMLInputElement>("textbox");
+    await fireEvent.input(input, { target: { value: "三角の木片" } });
+    expect(pressFind(input)).toBe(true);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, "三角の木片".length]);
+    expect(searchStore.query).toBe("first");
+    await vi.advanceTimersByTimeAsync(200);
+    expect(searchStore.query).toBe("三角の木片");
+  });
+
+  it("変換中の Ctrl+F では文字の選択を変えず、別のキー操作を横取りしない", async () => {
+    render(SearchBar);
+    const input = screen.getByRole<HTMLInputElement>("textbox");
+    input.setSelectionRange(1, 2);
+    expect(pressFind(input, { ctrlKey: false })).toBe(false);
+    expect(pressFind(input, { shiftKey: true })).toBe(false);
+    expect(pressFind(input, { altKey: true })).toBe(false);
+    expect(pressFind(input, { isComposing: true })).toBe(true);
+    await fireEvent.compositionStart(input);
+    expect(pressFind(input)).toBe(true);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([1, 2]);
+  });
+
   it("入力が保留中でも全文検索から移動したら新しい語を表示する", async () => {
     render(SearchBar);
     const input = screen.getByRole("textbox");
