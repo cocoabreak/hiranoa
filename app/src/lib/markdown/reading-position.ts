@@ -1,6 +1,7 @@
 import type { ScrollViewMode } from "$lib/stores/session-ui-state.svelte";
 import type { SafeOutlineHeading } from "$lib/types";
 import { logicalElementId } from "./view-dom";
+import { tableView } from "./table-scroll";
 
 const headings = "h1,h2,h3,h4,h5,h6";
 const diagram = ".viewer-plugin--mermaid";
@@ -162,6 +163,73 @@ function topOf(root: HTMLElement) {
   return root.getBoundingClientRect().top + root.clientTop;
 }
 
+// WebView2 は閉じた details の行にも展開中の矩形を返すことがある。
+// 行番号の対応は残し、見えないブロックを現在地の探索だけから除く。
+function visibleBox(node: HTMLElement) {
+  if (node.checkVisibility?.() === false) return;
+  const rect = node.getBoundingClientRect();
+  return rect.height ? rect : undefined;
+}
+
+// 高い行の一部だけが見える時は、罫線やセルの余白を読み始めにしない。
+function readableRow(row: HTMLElement, top: number, bottom: number) {
+  const view = tableView(row);
+  if (!view) return true;
+  const box = row.getBoundingClientRect();
+  if (box.bottom <= top || box.top >= bottom) return false;
+  if (box.top >= top && box.bottom <= bottom) return true;
+  const { left, right } = view.viewport.getBoundingClientRect();
+  const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!node.textContent?.trim() || node.parentElement?.closest(excluded)) continue;
+    range.selectNodeContents(node);
+    for (const rect of range.getClientRects()) {
+      if (
+        rect.height &&
+        rect.top >= top - 0.5 &&
+        rect.bottom <= bottom + 0.5 &&
+        rect.left < right &&
+        rect.right > left
+      )
+        return true;
+    }
+  }
+  for (const image of row.querySelectorAll("img,svg,math")) {
+    if (image.closest("button")) continue;
+    const rect = image.getBoundingClientRect();
+    if (rect.bottom > top && rect.top < bottom && rect.left < right && rect.right > left)
+      return true;
+  }
+  return false;
+}
+
+function rowTop(row: HTMLElement, top: number) {
+  const view = tableView(row);
+  const bar = view?.controls?.bar;
+  if (
+    !view ||
+    !bar?.classList.contains("is-sticky") ||
+    view.frame.getBoundingClientRect().top > top + 0.5
+  )
+    return top;
+  return Math.max(top, bar.getBoundingClientRect().bottom);
+}
+
+// 移動前に別の表が追従していても、復元先のバーの高さだけを使う。
+function restoreRow(row: HTMLElement, y: number, height: number) {
+  const view = tableView(row);
+  if (!view) return y;
+  const top = row.getBoundingClientRect().top;
+  const bar = view.controls?.bar;
+  const stickyHeight = bar?.classList.contains("is-sticky")
+    ? bar.getBoundingClientRect().height
+    : 0;
+  if (y < 0 && !readableRow(row, top - y, top - y + height - stickyHeight)) y = 0;
+  const distance = top - view.frame.getBoundingClientRect().top;
+  return y + Math.min(stickyHeight, Math.max(0, distance - y));
+}
+
 // 1 回の描画につき初回の操作時だけ索引を作る。座標は幅が変わるため毎回測る。
 export function readingPositions(
   root: HTMLElement,
@@ -203,19 +271,22 @@ export function readingPositions(
       hi = list.length;
     while (lo + 1 < hi) {
       const mid = (lo + hi) >>> 1;
-      // 閉じた details 内の矩形は原点にある。節内の順序は保ち、探索の比較だけから外す。
       let probe = mid;
-      while (probe < hi && !list[probe].node.getBoundingClientRect().height) probe++;
-      if (probe < hi && list[probe].node.getBoundingClientRect().top <= top) lo = probe;
+      let box = visibleBox(list[probe].node);
+      while (!box && probe + 1 < hi) box = visibleBox(list[++probe].node);
+      if (box && box.top <= top) lo = probe;
       else hi = mid;
     }
     for (let i = lo; i < list.length; i++) {
       const { node, section, blockIndex } = list[i];
-      const r = node.getBoundingClientRect();
+      const r = visibleBox(node);
+      if (!r) continue;
       if (r.top >= bottom) break;
-      if (!r.height || r.bottom <= top || !root.contains(node)) continue;
+      if (r.bottom <= top || !root.contains(node)) continue;
       const tag = kind(node);
-      const blockY = r.top - top;
+      const origin = tag === "TR" ? rowTop(node, top) : top;
+      if (tag === "TR" && !readableRow(node, origin, bottom)) continue;
+      const blockY = r.top - origin;
       const anchor: Anchor = {
         section,
         blockIndex,
@@ -281,6 +352,7 @@ export function readingPositions(
     const node = find(anchor);
     if (!node) return fallback;
     // 展開して読んでいた箇所へ戻る場合は、その箇所を含む折りたたみだけを開く。
+    let opened = false;
     for (
       let parent = node.parentElement;
       parent && parent !== root;
@@ -289,8 +361,10 @@ export function readingPositions(
       if (parent instanceof HTMLDetailsElement && !parent.open) {
         if (!reveal) return;
         parent.open = true;
+        opened = true;
       }
     }
+    if (opened) tableView(node)?.measure();
     const r = node.getBoundingClientRect();
     if (!r.height && anchor.ratio === undefined) return;
     const origin = topOf(root);
@@ -312,7 +386,9 @@ export function readingPositions(
       }
       return { top: scroll + r.top - origin + r.height * anchor.ratio - anchor.y };
     }
-    return { top: scroll + r.top - origin - anchor.blockY };
+    const offset =
+      anchor.tag === "TR" ? restoreRow(node, anchor.blockY, root.clientHeight) : anchor.blockY;
+    return { top: scroll + r.top - origin - offset };
   }
 
   return { capture, locate, matches };

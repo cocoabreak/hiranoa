@@ -15,6 +15,7 @@
   import { computeReadingStats } from "$lib/markdown/reading-stats";
   import { viewerPlugins } from "$lib/plugins";
   import { setupCodeCopy } from "$lib/markdown/code-copy";
+  import { setupTableScroll } from "$lib/markdown/table-scroll";
   import {
     localizeExpandButtons,
     setupImageLightboxTrigger,
@@ -132,6 +133,7 @@
   let cleanupPluginPostRender: (() => void)[] = [];
   // コードコピーのクリーンアップ関数
   let cleanupCodeCopy: (() => void) | null = null;
+  let tables: ReturnType<typeof setupTableScroll>;
   // 画像ライトボックストリガーのクリーンアップ関数
   let cleanupImageLightbox: (() => void) | null = null;
   let cleanupLinkPreview: (() => void) | null = null;
@@ -250,6 +252,8 @@
     cleanupPluginPostRender = [];
     cleanupCodeCopy?.();
     cleanupCodeCopy = null;
+    tables?.destroy();
+    tables = undefined;
     cleanupImageLightbox?.();
     cleanupImageLightbox = null;
     cleanupLinkPreview?.();
@@ -477,6 +481,13 @@
     const images =
       tab?.document && tab.source ? hydrateLocalImages(contentEl, tab.document, tab.source) : null;
     cleanupLocalImages = images?.cancel ?? null;
+    // 分割時に同じ本文の後処理が再実行されても、元の表の横位置を保つ。
+    if (!tables?.current()) {
+      tables?.destroy();
+      tables = setupTableScroll(contentEl, postRenderContext.locale, () =>
+        readingPositionStore.active(paneId)?.interrupt()
+      );
+    }
     return trackReading(images?.done);
   });
 

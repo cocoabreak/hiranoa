@@ -1,4 +1,5 @@
 import { resolveSourceRelativeMarkdownTarget } from "$lib/document-sources";
+import { isTableControl } from "$lib/markdown/table-scroll";
 import {
   getWikiLinkTarget,
   watchWikiLinkTarget,
@@ -23,7 +24,7 @@ function anchorFromEvent(
   container: HTMLElement,
   target: EventTarget | null
 ): HTMLAnchorElement | null {
-  if (!(target instanceof Element)) return null;
+  if (!(target instanceof Element) || isTableControl(target)) return null;
   const anchor = target.closest<HTMLAnchorElement>("a");
   return anchor && container.contains(anchor) ? anchor : null;
 }
@@ -128,7 +129,7 @@ export function setupLinkPreviewTrigger(
   function onPointerOver(event: PointerEvent): void {
     const anchor = anchorFromEvent(container, event.target);
     if (!anchor) return;
-    if (event.relatedTarget instanceof Node && anchor.contains(event.relatedTarget)) return;
+    if (anchorFromEvent(container, event.relatedTarget) === anchor) return;
     pointerActive = true;
     start(anchor, false);
   }
@@ -136,7 +137,7 @@ export function setupLinkPreviewTrigger(
   function onPointerOut(event: PointerEvent): void {
     const anchor = anchorFromEvent(container, event.target);
     if (!anchor || anchor !== activeAnchor) return;
-    if (event.relatedTarget instanceof Node && anchor.contains(event.relatedTarget)) return;
+    if (anchorFromEvent(container, event.relatedTarget) === anchor) return;
     pointerActive = false;
     leave(anchor);
   }
@@ -151,7 +152,7 @@ export function setupLinkPreviewTrigger(
   function onFocusOut(event: FocusEvent): void {
     const anchor = anchorFromEvent(container, event.target);
     if (!anchor || anchor !== activeAnchor) return;
-    if (event.relatedTarget instanceof Node && anchor.contains(event.relatedTarget)) return;
+    if (anchorFromEvent(container, event.relatedTarget) === anchor) return;
     focusActive = false;
     leave(anchor);
   }

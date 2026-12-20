@@ -7,13 +7,14 @@
 ## アーキテクチャ
 
 - **PDF出力**:
+  - [表の独立スクロール](../wide-table-scroll/design.md#本文と出力の保護)の操作バーを印刷時に隠し、囲いの画面用の幅・クリップ・追従を解除する。印刷終了時は同じ表示の表だけに直前の横位置を戻す。
   - ブラウザの印刷機能（`window.print()`）を利用し、印刷ダイアログから「PDFとして保存」させるアプローチ（最もシンプル）。
   - カスタムの印刷用CSS (`@media print`) で、サイドバー等のUI要素を隠し（各コンポーネントの `print:hidden`）、固定高のスクロールレイアウトを通常のブロックフローへ解除して全文を出力する（`app.css` の `.print-expand`）。改ページ制御（見出し直後・ブロック要素内での改ページ回避）もここで行う。
   - 遅延レンダリング対策として、プラグインインターフェースに `beforePrint(container, context)` フックを追加。印刷アクション（`printDocument()`）は全プラグインのbeforePrintを待ってから `window.print()` を呼ぶ。Mermaidはこのフックで画面外の未描画図を即時レンダリングする。
   - ダークテーマのまま印刷すると白地に薄色文字となるため、印刷ダイアログ表示中のみ `documentElement` の `dark` クラスを外してライトテーマで出力する。
   - 導線: コンテンツ領域のコンテキストメニュー / コマンドパレット（コマンド`export.print`）/ ネイティブメニュー「ファイル > 印刷 / PDFとして保存...」。`Ctrl+P`はquick-open-command-palette specでクイックオープンへ再割当した。
 - **HTML出力**:
-  - 現在レンダリングされている `innerHTML` と、必要なCSS（styleタグ）を結合して単一のHTMLファイル文字列を生成。
+  - [保存処理](../../../app/src/lib/actions/export-actions.ts)は `renderedHtml` を専用の `template` に展開し、必要な CSS と出力用の処理を適用する。画面側で後から加えた表の囲い、ボタン、現在の横位置は含めない。
   - WebViewは生成内容と形式、候補ファイル名だけを `save_text_export` へ渡す。保存ダイアログと書き込みはRustが行い、保存先パスはWebViewへ返さない。
 - **SVG/PNG出力**:
   - SVGはXML文字列を `save_text_export`、PNGはCanvasで生成したバイト列を `save_binary_export` へ渡す。

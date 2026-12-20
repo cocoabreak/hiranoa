@@ -46,7 +46,9 @@ export function documentLocation(source: DocumentSourceInfo, document: DocumentR
 // Keep generated controls and diagrams out of the reading text. Block boundaries
 // are explicit so inline formatting changes do not break a quote.
 const excluded = "button,svg,math,script,style,.katex,[hidden],[aria-hidden=true],textarea,select";
-const blocks = "p,li,h1,h2,h3,h4,h5,h6,pre,td,th,blockquote,div";
+// 表の画面用の囲いを改行と見なすと、caption 前後の既存の引用範囲が変わる。
+const blocks =
+  "p,li,h1,h2,h3,h4,h5,h6,pre,td,th,blockquote,div:not([data-hiranoa-screen=table], [data-hiranoa-screen=table] > div)";
 interface SectionIdentity {
   key?: string;
   parent?: SectionIdentity;

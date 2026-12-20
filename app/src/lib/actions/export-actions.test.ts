@@ -85,11 +85,13 @@ describe("native export commands", () => {
     ).toBeNull();
   });
 
-  it("HTML 出力にはコード・図・画像を残し、画面の操作部とフォーカス表示を含めない", async () => {
+  it("HTML 出力にはコード・図・画像・表を残し、画面の操作部とフォーカス表示を含めない", async () => {
     const raw = [
       "```typescript\nconst value = 7;\n```",
       "```mermaid\nflowchart LR\nA --> B\n```",
       "![本](book.png)",
+      '<table><caption>朝の記録表</caption><tr><th id="early">時刻</th><th id="photo">写真</th></tr>' +
+        '<tr><td>06:10</td><td headers="early photo">LAKE0614A0217</td></tr></table>',
     ].join("\n\n");
     const { html } = await createMarkdownRenderSession().render(raw, settingsStore.settings);
     await saveAsHtml({ title: "文書", path: "notes.md" }, html);
@@ -102,6 +104,10 @@ describe("native export commands", () => {
     expect(saved.querySelector("pre code")?.textContent).toContain("const value = 7;");
     expect(saved.querySelector(".mermaid-rendered svg")).not.toBeNull();
     expect(saved.querySelector("img")?.getAttribute("alt")).toBe("本");
+    expect(saved.querySelector("table caption")?.textContent).toBe("朝の記録表");
+    expect([...saved.querySelectorAll("th")].map((cell) => cell.id)).toEqual(["early", "photo"]);
+    expect(saved.querySelector('td[headers="early photo"]')?.textContent).toBe("LAKE0614A0217");
+    expect(saved.querySelector(".table-scroll-area,.table-scroll-bar")).toBeNull();
     expect(saved.querySelector("button, .pane-label, .pane-active, .active-tab")).toBeNull();
     expect(contents).not.toContain(":focus-visible");
     expect(contents).not.toContain("data-hiranoa-screen");

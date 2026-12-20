@@ -51,12 +51,21 @@ export function namespaceViewDom(
   // SVG、ラベル、ARIA、スタイルの参照を全ノードから探す必要はない。
   if (options.headingsOnly) return;
   const mapping = new Map<string, string>();
+  const tableHeaders = new Map<Element, Map<string, string>>();
   const svgMappings = new Map<Element, Map<string, string>>();
   const svgOwners = new Map<Element, Element>();
   // Index each ID once. Local maps never copy the whole document's ID set.
   for (const element of elements) {
     const previous = previousIds.get(element)!;
     if (!mapping.has(previous)) mapping.set(previous, element.id);
+    if (element.tagName === "TH") {
+      const table = element.closest("table");
+      if (table) {
+        const headers = tableHeaders.get(table) ?? new Map<string, string>();
+        if (!headers.has(previous)) headers.set(previous, element.id);
+        tableHeaders.set(table, headers);
+      }
+    }
     const svg = element.closest("svg");
     if (!svg) continue;
     let local = svgMappings.get(svg);
@@ -74,6 +83,12 @@ export function namespaceViewDom(
     if (!mapping.has(logical)) mapping.set(logical, actual);
   }
   for (const element of elements) {
+    if (element.tagName === "TH") {
+      const table = element.closest("table");
+      const headers = table && tableHeaders.get(table);
+      const id = logicalElementId(element);
+      if (headers && !headers.has(id)) headers.set(id, element.id);
+    }
     const svg = svgOwners.get(element);
     if (!svg) continue;
     const local = svgMappings.get(svg)!;
@@ -108,6 +123,16 @@ export function namespaceViewDom(
         const group = detailGroups.get(element) ?? attribute.value;
         detailGroups.set(element, group);
         element.setAttribute("name", `${scope}-${group}`);
+      } else if (attribute.name === "headers" && element instanceof HTMLTableCellElement) {
+        // 別の表や内側の表に同じ名前の見出しがあっても参照しない。
+        const table = element.closest("table");
+        const headers = table && tableHeaders.get(table);
+        const ids = attribute.value
+          .split(/\s+/)
+          .map((id) => id && headers?.get(id))
+          .filter(Boolean);
+        if (ids.length) element.headers = ids.join(" ");
+        else element.removeAttribute("headers");
       } else if (
         ["href", "xlink:href"].includes(attribute.name) &&
         attribute.value.startsWith("#")

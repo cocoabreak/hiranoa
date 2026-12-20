@@ -3,6 +3,13 @@ import type { SearchError } from "$lib/markdown/search-highlight";
 
 // 文書ビューの操作と読み上げで使う文言は、共通の起動用辞書から分けて読み込む。
 const ja = {
+  table: {
+    heading: "横スクロール",
+    left: "表を左へスクロール",
+    right: "表を右へスクロール",
+    controls: (number: number) => `表 ${number} の横スクロール`,
+    region: (number: number) => `表 ${number}`,
+  },
   search: {
     placeholder: "検索",
     regex: "正規表現",
@@ -61,6 +68,13 @@ const ja = {
   },
 };
 const en: typeof ja = {
+  table: {
+    heading: "Horizontal scroll",
+    left: "Scroll table left",
+    right: "Scroll table right",
+    controls: (number: number) => `Horizontal scrolling for table ${number}`,
+    region: (number: number) => `Table ${number}`,
+  },
   search: {
     placeholder: "Search",
     regex: "Regular expression",

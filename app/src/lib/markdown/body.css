@@ -1,6 +1,7 @@
 @media screen {
   .document-content.markdown-body {
-    padding-block: clamp(22px, 5.5cqw, 38px) max(15vh, 80px);
+    --reading-inset: clamp(22px, 5.5cqw, 38px);
+    padding-block: var(--reading-inset) max(15vh, 80px);
     padding-inline: max(clamp(18px, 7cqw, 55px), (100% - 790px) / 2);
   }
 }
@@ -190,6 +191,148 @@
 }
 .markdown-body tr:nth-child(even) td {
   background-color: hsl(var(--muted) / 0.4);
+}
+
+@media screen {
+  :where(.document-content).markdown-body [data-hiranoa-screen="table"] {
+    min-inline-size: 0;
+    margin-bottom: 1rem;
+
+    & > .table-scroll-area {
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+
+      & > table {
+        margin-bottom: 0;
+      }
+
+      /* 操作部・つまみのクリックを外側のリンクへ通さず、セル内の無効指定を保つ。 */
+      &.preserve-pointer-none {
+        pointer-events: auto;
+        & > table {
+          pointer-events: none;
+        }
+      }
+      &.inert-table {
+        overflow-x: hidden;
+      }
+    }
+
+    & > .table-scroll-bar.is-sticky + .table-scroll-area [id] {
+      scroll-margin-block-start: calc(var(--table-bar-height) + 4px);
+    }
+
+    & > .table-scroll-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 4px 12px;
+      padding: 5px 4px;
+      pointer-events: auto;
+      user-select: none;
+      cursor: default;
+      font: 500 13px/1.5 var(--ui);
+      color: hsl(var(--muted-foreground));
+      background: hsl(var(--background));
+      overflow-wrap: anywhere;
+
+      &.is-sticky {
+        position: sticky;
+        /* sticky の基準は本文の内側の余白を含む。上に行の一部を残さない。 */
+        top: calc(-1 * var(--reading-inset));
+        z-index: 2;
+      }
+
+      & > span::before {
+        content: attr(data-label);
+      }
+
+      & > div {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        justify-content: flex-end;
+        margin-left: auto;
+      }
+
+      & button {
+        display: grid;
+        place-items: center;
+        width: 36px;
+        height: 36px;
+        border: 1px solid hsl(var(--muted-foreground) / 0.75);
+        border-radius: 5px;
+        color: hsl(var(--foreground));
+        background: hsl(var(--background));
+      }
+
+      & svg {
+        width: 20px;
+        height: 20px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      & button:hover:not([aria-disabled]) {
+        background: hsl(var(--accent));
+        border-color: currentColor;
+      }
+
+      & button[aria-disabled] {
+        cursor: default;
+        border-color: hsl(var(--border));
+        color: hsl(var(--muted-foreground) / 0.6);
+        background: hsl(var(--muted) / 0.45);
+      }
+
+      @media (pointer: coarse) {
+        & button {
+          width: 44px;
+          height: 44px;
+        }
+      }
+
+      @media (forced-colors: active) {
+        & button {
+          color: ButtonText;
+          border-color: ButtonText;
+        }
+
+        & button[aria-disabled] {
+          color: GrayText;
+          border-color: GrayText;
+        }
+      }
+    }
+
+    & > .table-scroll-bar button:focus-visible,
+    & > .table-scroll-area:focus-visible,
+    & > .table-scroll-area a:focus-visible {
+      outline: 2px solid hsl(var(--ring));
+      outline-offset: 1px;
+      scroll-margin: 4px;
+
+      @media (forced-colors: active) {
+        outline-color: ButtonText;
+      }
+    }
+  }
+}
+
+@media print {
+  .document-content.markdown-body [data-hiranoa-screen="table"] {
+    &,
+    & > .table-scroll-area {
+      display: contents;
+    }
+    & > .table-scroll-bar {
+      display: none;
+    }
+  }
 }
 
 .markdown-body hr {

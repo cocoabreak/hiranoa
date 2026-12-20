@@ -10,6 +10,8 @@
 
 `buildToc`と同じ「レンダリング後の`contentEl`を読み取るだけの純粋な計算」として実装する。DOM複製はせず、`textContent`の文字数・CJK文字数を全体とコードブロック部分それぞれで数え、差し引きすることでコードブロックを除いた概算値を得る。
 
+[表の操作部](../wide-table-scroll/design.md#表と本文の境界)を付ける前に計測する。列名とセルの値は本文に含め、翻訳した操作部の文言は数えない。横移動や操作バーの表示切り替えで再集計しない。
+
 ```
 contentEl に {@html renderedHtml} 反映
   → 既存の後処理effect内で computeReadingStats(contentEl) を呼ぶ

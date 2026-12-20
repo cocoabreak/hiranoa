@@ -10,6 +10,7 @@ import { tabStore } from "$lib/stores/tab.svelte";
 import { navigateHistory, historyCandidate } from "./history-actions";
 import { tocStore } from "$lib/stores/toc.svelte";
 import { searchStore } from "$lib/stores/search.svelte";
+import { setupTableScroll } from "$lib/markdown/table-scroll";
 
 const cleanups: (() => void)[] = [];
 let resized: () => void;
@@ -110,6 +111,103 @@ function setup(loading = false) {
 }
 
 describe("文書内検索からの復帰", () => {
+  it("折りたたみ内の表への移動で必要な幅を測り、横移動だけなら進む先を保つ", () => {
+    const { root, paneId, jumpTo } = setup();
+    jumpTo(650);
+    root.dispatchEvent(new Event("scrollend"));
+    void navigateHistory(-1);
+    vi.advanceTimersByTime(100);
+    expect(historyCandidate(1)).toBeDefined();
+    const before = historyStore.entries.map((entry) => entry.id);
+    const view = store.active(paneId)!;
+    root.insertAdjacentHTML(
+      "beforeend",
+      `<details><summary>表</summary>
+      <table><tr><td><mark>写真</mark></td></tr></table></details><details><summary>別</summary></details>`
+    );
+    const [target, other] = root.querySelectorAll("details");
+    const tables = setupTableScroll(root, "ja", view.interrupt)!;
+    cleanups.push(tables.destroy);
+    const area = root.querySelector<HTMLElement>(".table-scroll-area")!;
+    const mark = root.querySelector("mark")!;
+    Object.defineProperties(area, {
+      clientWidth: { get: () => (target.open ? 300 : 0) },
+      scrollWidth: { value: 620 },
+    });
+    area.getBoundingClientRect = () => new DOMRect(0, 0, 300, 100);
+    mark.getBoundingClientRect = () =>
+      new DOMRect(480 - area.scrollLeft, 80, 80, target.open ? 20 : 0);
+    mark.scrollIntoView = vi.fn();
+    searchStore.openSearch();
+    searchStore.setQuery("写真");
+    expect(target.open).toBe(false);
+    view.scrollToMatch(mark);
+    expect(target.open).toBe(true);
+    expect(other.open).toBe(false);
+    expect(mark.scrollIntoView).toHaveBeenCalledWith({
+      behavior: "smooth",
+      block: "center",
+      inline: "nearest",
+    });
+    expect(area.scrollLeft).toBe(262);
+    expect(historyStore.search?.moved).toBe(false);
+    root.querySelector("button")!.click();
+    expect(area.scrollLeft).toBe(22);
+    expect(historyStore.search).toBeDefined();
+    target.open = false;
+    vi.advanceTimersByTime(500);
+    expect(target.open).toBe(false);
+    searchStore.closeSearch();
+    expect(historyStore.entries.map((entry) => entry.id)).toEqual(before);
+    expect(historyCandidate(1)).toBeDefined();
+  });
+
+  it("中央がバーに隠れる場合は、残りの高さに一致を収める", () => {
+    const { root, view } = searching();
+    root.insertAdjacentHTML(
+      "beforeend",
+      "<table style='line-height:30px'><tr><td><mark>ABC</mark></td></tr></table>"
+    );
+    const tables = setupTableScroll(root, "en", view.interrupt)!;
+    cleanups.push(tables.destroy);
+    const area = root.querySelector<HTMLElement>(".table-scroll-area")!;
+    Object.defineProperties(area, { clientWidth: { value: 145 }, scrollWidth: { value: 500 } });
+    Object.defineProperty(area.parentElement!, "offsetHeight", { value: 750 });
+    const mark = root.querySelector("mark")!;
+    mark.getBoundingClientRect = () => new DOMRect(390, 320, 60, 40);
+    area.getBoundingClientRect = () => new DOMRect(0, 50, 145, 700);
+    mark.scrollIntoView = vi.fn();
+    view.scrollToMatch(mark);
+    const bar = area.previousElementSibling!;
+    Object.defineProperty(bar, "offsetHeight", { value: 100 });
+    root.scrollTo = vi.fn();
+    view.scrollToMatch(mark);
+    // 高さ 200 の下半分に、40 px の一致が 130〜170 px で収まる。
+    expect(root.scrollTo).toHaveBeenLastCalledWith({
+      top: root.scrollTop + 320 - 130,
+      behavior: "smooth",
+    });
+    searchStore.closeSearch();
+  });
+
+  it("表示できない表への検索で折りたたみを元に戻し、移動しない", () => {
+    const { root, view } = searching();
+    root.insertAdjacentHTML(
+      "beforeend",
+      `<details open name="n"><summary>前</summary></details>
+      <details name="n"><summary>表</summary><table><tr><td><mark>写真</mark></td></tr></table></details>`
+    );
+    const tables = setupTableScroll(root, "ja", view.interrupt)!;
+    cleanups.push(tables.destroy);
+    const mark = root.querySelector("mark")!;
+    mark.scrollIntoView = vi.fn();
+    view.scrollToMatch(mark);
+    expect(mark.scrollIntoView).not.toHaveBeenCalled();
+    expect([...root.querySelectorAll("details")].map((el) => el.open)).toEqual([true, false]);
+    searchStore.closeSearch();
+    expect(historyStore.entries).toHaveLength(1);
+  });
+
   function searching() {
     const ui = setup();
     const view = store.active(ui.paneId)!;

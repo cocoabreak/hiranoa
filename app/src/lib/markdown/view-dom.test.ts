@@ -4,6 +4,30 @@ import { buildToc, scrollToAnchor } from "./toc-dom";
 import { prepareCustomCss } from "$lib/custom-css/scope";
 
 describe("independent document DOM", () => {
+  it("表ごとに複数の headers と th の対応を保ち、別表・入れ子・外部を参照しない", () => {
+    const root = document.createElement("main");
+    root.innerHTML = `<p id="out">別要素</p>
+      <table><tr><th id="photo">写真</th><th id="only">番号</th></tr></table>
+      <table><tr><th id="early">朝</th><th id="photo" headers="early">写真</th>
+        <td headers="early  photo only foreign out missing">A
+          <table><tr><th id="foreign">別</th><td headers="photo">B</td></tr></table>
+        </td></tr></table>`;
+    const right = root.cloneNode(true) as HTMLElement;
+    namespaceViewDom(root, "left");
+    namespaceViewDom(right, "copy");
+    namespaceViewDom(right, "right");
+    namespaceViewDom(right, "right");
+    for (const [index, pane] of [root, right].entries()) {
+      const headers = pane.querySelectorAll("th");
+      const cells = pane.querySelectorAll("td");
+      expect(headers[2].id).toBe(index ? "right-early" : "left-early");
+      expect(headers[3].id).not.toBe(headers[0].id);
+      expect(headers[3].headers).toBe(headers[2].id);
+      expect(cells[0].headers).toBe(`${headers[2].id} ${headers[3].id}`);
+      expect(cells[1]).not.toHaveAttribute("headers");
+    }
+  });
+
   it("見出しの名前と説明を同じ本文の参照に限定し、外部の参照だけなら属性を外す", () => {
     const root = document.createElement("main");
     root.innerHTML =

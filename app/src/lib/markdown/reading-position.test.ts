@@ -231,6 +231,25 @@ describe("閲覧位置の基準", () => {
     expect(readingPositions(root, "rendered").locate(saved)?.top).toBe(50);
   });
 
+  it("閉じた表の行に矩形が残っていても、次の見える段落を復元する", () => {
+    const root = pane(
+      "<details><summary>一覧</summary><table><tr><td>A</td></tr><tr><td>B</td></tr></table></details><p>続き</p>"
+    );
+    const rows = root.querySelectorAll("tr");
+    for (const row of rows) Object.defineProperty(row, "checkVisibility", { value: () => false });
+    position(rows[0], -25);
+    position(rows[1], 8);
+    const p = root.querySelector("p")!;
+    position(p, 14);
+    mockLetters(p, 4, 20);
+    const index = readingPositions(root, "rendered");
+    const saved = index.capture();
+    expect(saved.anchor).toMatchObject({ tag: "P", blockIndex: 2 });
+    position(p, 24);
+    expect(index.locate(saved)?.top).toBe(10);
+    expect(root.querySelector("details")!.open).toBe(false);
+  });
+
   it("表は行を基準にして横位置を変更しない", () => {
     const root = pane("<table><tbody><tr><td>A</td></tr><tr><td>B</td></tr></tbody></table>");
     const rows = root.querySelectorAll("tr");

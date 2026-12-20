@@ -126,6 +126,8 @@ HTMLレンダリング、`{@html}`、Mermaid、KaTeX、Shiki、外部画像読�
 コンテナの`pointerover`、`pointerout`、`focusin`、`focusout`を委譲で処理する。
 cleanupでタイマーとリスナーを必ず解除する。
 
+[横長の表の操作部](../wide-table-scroll/design.md#html-表の見出しとリンク)や横スクロール領域自身を、表を囲むリンクのホバー・フォーカス対象から除く。リンクと操作部の間の移動は `relatedTarget` も同じ規則で判定する。セル内のリンクに対するプレビューは従来どおりとする。
+
 対象判定:
 
 - `a.wiki-link`で信頼済みWeakMapに`pending | resolved | missing`状態がある
