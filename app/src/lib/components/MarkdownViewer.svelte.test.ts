@@ -18,6 +18,7 @@ import { documentAnchorStore } from "$lib/stores/document-anchor.svelte";
 import { captureOpenTarget, navigateOpenedAnchor, splitView } from "$lib/actions/workspace-actions";
 import { navigateHistory } from "$lib/actions/history-actions";
 import { scrollToAnchor } from "$lib/markdown/toc-dom";
+import { tableView } from "$lib/markdown/table-scroll";
 import MarkdownViewer from "./MarkdownViewer.svelte";
 
 vi.mock("$lib/markdown/engine", () => ({ createMarkdownRenderSession: vi.fn() }));
@@ -349,7 +350,12 @@ describe("描画待ちの移動要求", () => {
     await screen.findByText("次の文書");
   });
 
-  async function searchView(wait?: Promise<void>, initial?: Promise<void>, redraw?: Promise<void>) {
+  async function searchView(
+    wait?: Promise<void>,
+    initial?: Promise<void>,
+    redraw?: Promise<void>,
+    html = "<p>word word</p>"
+  ) {
     vi.useFakeTimers({
       toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"],
     });
@@ -358,7 +364,7 @@ describe("描画待ちの移動要求", () => {
       render: vi.fn(async () => {
         await (rendered ? redraw : initial);
         rendered = true;
-        return { html: "<p>word word</p>", frontmatter: null };
+        return { html, frontmatter: null };
       }),
       cancel: vi.fn(),
     });
@@ -399,6 +405,49 @@ describe("描画待ちの移動要求", () => {
     await vi.advanceTimersByTimeAsync(80);
     return { root, scrolled };
   }
+
+  it.each(["走査中", "移動待ち"])(
+    "表の標準の左右キーで検索の予約だけを取り消す（%s）",
+    async (stage) => {
+      const scan = Promise.withResolvers<void>();
+      const { root, scrolled } = await searchView(
+        scan.promise,
+        undefined,
+        undefined,
+        "<table><tr><td>word</td><td>word</td></tr></table>"
+      );
+      const table = tableView(root.querySelector("table")!)!;
+      Object.defineProperties(table.viewport, {
+        clientWidth: { value: 150 },
+        scrollWidth: { value: 600 },
+      });
+      table.measure();
+      searchStore.openSearch();
+      searchStore.setQuery("word");
+      await tick();
+      expect(searchStore.searching).toBe(true);
+      if (stage === "移動待ち") {
+        scan.resolve();
+        await vi.advanceTimersByTimeAsync(20);
+        expect(searchStore.matchCount).toBe(2);
+      }
+      table.viewport.focus();
+      const arrow = new KeyboardEvent("keydown", {
+        key: "ArrowRight",
+        bubbles: true,
+        cancelable: true,
+      });
+      table.viewport.dispatchEvent(arrow);
+      expect(arrow.defaultPrevented).toBe(false);
+      table.viewport.scrollLeft = 40;
+      scan.resolve();
+      await vi.advanceTimersByTimeAsync(300);
+      expect(scrolled).not.toHaveBeenCalled();
+      expect(historyStore.search).toBeDefined();
+      expect(table.viewport.scrollLeft).toBe(40);
+      expect(searchStore.matchCount).toBe(2);
+    }
+  );
 
   it("初回描画中の検索では復元後の行を使い、一覧・次候補を重複して扱わない", async () => {
     const initial = Promise.withResolvers<void>();

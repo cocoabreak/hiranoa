@@ -8,7 +8,9 @@
 
 ## 1. 概要
 
-`.markdown-body`（`MarkdownViewer.svelte` のコンテンツ領域）の `font-size` を百分率で可変にする。既存のCSSは見出し・段落等が `em` 単位でコンテンツ領域基準の相対サイズになっているため、コンテナ自体の `font-size` を変えるだけで内部要素全体が連動して拡大縮小される。
+`.markdown-body`（`MarkdownViewer.svelte` のコンテンツ領域）の `font-size` を百分率で可変にする。既存のCSSは見出し・段落等が `em` 単位でコンテンツ領域基準の相対サイズになっているため、コンテナ自体の `font-size` を変えると本文が連動して拡大縮小される。
+
+[横長の表](../wide-table-scroll/design.md#幅の判定)のセルも同じ倍率を使う。倍率変更後は各ペインで表の実幅を測り直す。表の操作バーにはアプリの UI 寸法を使い、本文の倍率を掛けない。表上の `Shift`＋ホイールと既存の `Ctrl`＋ホイールを区別する。
 
 ```
 ズーム率(%) → contentEl の style="font-size: {zoom}%" → 内部のem単位要素が連動して拡大縮小

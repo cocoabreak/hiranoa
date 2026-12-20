@@ -155,6 +155,10 @@ export function findTextMatches(
 // elements so links, styles, and event listeners survive a search.
 const continuations = new WeakMap<HTMLElement, HTMLElement[]>();
 
+export function matchParts(mark: HTMLElement) {
+  return [mark, ...(continuations.get(mark) ?? [])];
+}
+
 export function setCurrentMatch(mark: HTMLElement, current: boolean) {
   mark.classList.toggle("search-match-current", current);
   for (const part of continuations.get(mark) ?? []) {

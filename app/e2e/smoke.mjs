@@ -16,6 +16,7 @@ import { setPanels, verifyFocusVisibility } from "./focus-visibility.mjs";
 import { verifyAccessibleReading } from "./accessible-reading.mjs";
 import { verifyColorVisibility } from "./color-visibility.mjs";
 import { verifyReadingPosition } from "./reading-position.mjs";
+import { verifyWideTable } from "./wide-table-scroll.mjs";
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const artifactsDir = path.join(appDir, "e2e", "artifacts");
@@ -688,6 +689,9 @@ try {
 
   await test("目次・ファイル・文書内検索の履歴と分割後の閲覧位置を本文で確認する", () =>
     verifyReadingPosition(driver, workDir, fixtures.directoryArchive));
+
+  await test("分割した表の最終列から次の段落へ進み、検索前の行にも戻れる", () =>
+    verifyWideTable(driver, workDir));
 
   await test("左右同一文書のIDと表示状態を分離し、片側クローズ後も本文を残す", async () => {
     await driver.evaluate("window.__e2e.resetSession()");
