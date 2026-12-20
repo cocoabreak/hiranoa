@@ -2,6 +2,8 @@
   import "$lib/markdown/body.css";
   import { onMount, onDestroy, tick } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
+  import { localizeExpandButtons } from "$lib/markdown/image-lightbox-trigger";
+  import { lightboxStore } from "$lib/stores/lightbox.svelte";
   import { focusTrap } from "$lib/actions/focus-trap";
   import { i18n } from "$lib/i18n/index.svelte";
   import { settingsStore } from "$lib/stores/settings.svelte";
@@ -345,6 +347,8 @@
   aria-modal="true"
   aria-busy={busy}
   aria-labelledby="history-title"
+  inert={lightboxStore.open}
+  use:localizeExpandButtons={i18n.locale}
   tabindex="-1"
   use:focusTrap={{ onEscape: close }}
   onkeydown={key}

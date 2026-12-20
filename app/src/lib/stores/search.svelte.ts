@@ -1,4 +1,5 @@
 import { createPaneScopedStore } from "./workspace.svelte";
+import type { SearchError } from "$lib/markdown/search-highlight";
 import type { SearchResultItem } from "$lib/markdown/search-results";
 
 export interface PersistedSearchState {
@@ -17,7 +18,10 @@ function createSearchStore() {
   let scrollOnChange = $state(true);
   let matchCount = $state(0);
   let currentIndex = $state(-1); // -1 = マッチなし
-  let error = $state<string | null>(null);
+  let error = $state<SearchError | null>(null);
+  let sourceError = $state<SearchError | null>(null);
+  let searching = $state(false);
+  let resultVersion = $state(0);
   let truncated = $state(false);
   let results = $state<SearchResultItem[]>([]);
   let resultsTruncated = $state(false);
@@ -55,6 +59,18 @@ function createSearchStore() {
     },
     get error() {
       return error;
+    },
+    get sourceError() {
+      return sourceError;
+    },
+    get searching() {
+      return searching;
+    },
+    get resultVersion() {
+      return resultVersion;
+    },
+    beginSearch() {
+      searching = true;
     },
     get truncated() {
       return truncated;
@@ -104,6 +120,8 @@ function createSearchStore() {
       matchCount = 0;
       currentIndex = -1;
       error = null;
+      sourceError = null;
+      searching = false;
       truncated = false;
       results = [];
       resultsTruncated = false;
@@ -113,8 +131,8 @@ function createSearchStore() {
       targetLine = null;
       lineRequestValid = undefined;
     },
-    setQuery(q: string) {
-      scrollOnChange = true;
+    setQuery(q: string, scroll = true) {
+      scrollOnChange = scroll;
       query = q;
     },
     // 同じ語・同じ行の再選択も、消費時のクリアとは別の移動指示として通知する。
@@ -162,6 +180,8 @@ function createSearchStore() {
       matchCount = 0;
       currentIndex = -1;
       error = null;
+      sourceError = null;
+      searching = false;
       truncated = false;
       results = [];
       resultsTruncated = false;
@@ -171,13 +191,16 @@ function createSearchStore() {
       targetLine = null;
       lineRequestValid = undefined;
     },
-    setResult(count: number, err: string | null, wasTruncated = false) {
+    setResult(count: number, err: SearchError | null, wasTruncated = false, originalError = err) {
+      sourceError = originalError;
       matchCount = count;
       error = err;
       truncated = wasTruncated;
       currentIndex = count > 0 ? 0 : -1;
     },
     setResults(items: SearchResultItem[], wasTruncated: boolean, limitedByFragments = false) {
+      searching = false;
+      resultVersion++;
       fragmentLimited = limitedByFragments;
       results = items;
       resultsTruncated = wasTruncated;

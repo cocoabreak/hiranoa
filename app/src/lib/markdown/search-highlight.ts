@@ -1,10 +1,12 @@
 import { searchSnippet, textRuns, type SearchResultItem } from "./search-text";
 
+export type SearchError = "invalid" | "timeout" | "failure";
+
 export interface HighlightResult {
   marks: HTMLElement[];
   hits: SearchResultItem[];
   fragmentLimited: boolean;
-  error: string | null;
+  error: SearchError | null;
   truncated: boolean;
 }
 
@@ -15,7 +17,7 @@ export interface MatchRange {
 
 export interface TextSearchResponse {
   matches: MatchRange[][];
-  error: string | null;
+  error: SearchError | null;
   truncated: boolean;
 }
 
@@ -89,7 +91,7 @@ function findRegexMatchesSync(
   } catch (error) {
     return {
       matches: [],
-      error: error instanceof Error ? error.message : "無効な正規表現です",
+      error: error instanceof SyntaxError ? "invalid" : "failure",
       truncated: false,
     };
   }
@@ -108,37 +110,29 @@ function findRegexMatches(
   }
 
   return new Promise((resolve) => {
-    const worker = new Worker(new URL("./search-regex.worker.ts", import.meta.url), {
-      type: "module",
-    });
-    const abort = () => {
+    let worker: Worker | undefined;
+    const abort = () => finish({ matches: [], error: null, truncated: false });
+    const fail = () => finish({ matches: [], error: "failure", truncated: false });
+    function finish(result: TextSearchResponse) {
       window.clearTimeout(timeout);
-      worker.terminate();
-      resolve({ matches: [], error: null, truncated: false });
-    };
+      signal?.removeEventListener("abort", abort);
+      worker?.terminate();
+      resolve(result);
+    }
+    const timeout = window.setTimeout(
+      () => finish({ matches: [], error: "timeout", truncated: false }),
+      REGEX_TIMEOUT_MS
+    );
     signal?.addEventListener("abort", abort, { once: true });
-    const timeout = window.setTimeout(() => {
-      signal?.removeEventListener("abort", abort);
-      worker.terminate();
-      resolve({
-        matches: [],
-        error: "正規表現の処理時間が上限を超えました",
-        truncated: false,
-      });
-    }, REGEX_TIMEOUT_MS);
-    worker.onmessage = (event: MessageEvent<TextSearchResponse>) => {
-      signal?.removeEventListener("abort", abort);
-      window.clearTimeout(timeout);
-      worker.terminate();
-      resolve(event.data);
-    };
-    worker.onerror = () => {
-      signal?.removeEventListener("abort", abort);
-      window.clearTimeout(timeout);
-      worker.terminate();
-      resolve({ matches: [], error: "正規表現の処理に失敗しました", truncated: false });
-    };
-    worker.postMessage({ texts, query, maxMatches });
+    try {
+      worker = new Worker(new URL("./search-regex.worker.ts", import.meta.url), { type: "module" });
+      worker.onmessage = (event: MessageEvent<TextSearchResponse>) => finish(event.data);
+      worker.onerror = fail;
+      worker.addEventListener("messageerror", fail);
+      worker.postMessage({ texts, query, maxMatches });
+    } catch {
+      fail();
+    }
   });
 }
 

@@ -101,11 +101,11 @@ describe("Mermaid post renderer", () => {
       expect(source.outerHTML).toBe(svg);
       try {
         diagram.querySelector<HTMLButtonElement>("button")!.click();
-        expect(lightboxStore.content).toEqual({
-          type: "svg",
-          screen,
-          html: "<svg><a><text>A</text></a></svg>",
-        });
+        const content = lightboxStore.content;
+        expect(content).toMatchObject({ type: "svg", screen });
+        expect(content?.type === "svg" && content.svg.outerHTML).toBe(
+          "<svg><a><text>A</text></a></svg>"
+        );
         expect(source.outerHTML).toBe(svg);
       } finally {
         lightboxStore.close();

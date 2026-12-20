@@ -1,10 +1,13 @@
+import { tick } from "svelte";
+
 type SvgScreen = "mermaid" | "mermaid-custom";
 type LightboxContent =
-  { type: "image"; src: string; alt: string } | { type: "svg"; html: string; screen?: SvgScreen };
+  | { type: "image"; src: string; alt: string }
+  | { type: "svg"; svg: SVGSVGElement; screen: SvgScreen };
 
 function createLightboxStore() {
-  let originRoot: Element | null = null;
-  let content = $state<LightboxContent | null>(null);
+  let origin: { root: HTMLElement; button: HTMLButtonElement } | null = null;
+  let content = $state.raw<LightboxContent | null>(null);
 
   return {
     get content() {
@@ -13,23 +16,29 @@ function createLightboxStore() {
     get open() {
       return content !== null;
     },
-    openImage(src: string, alt: string, origin?: Element) {
-      originRoot = origin?.closest(".markdown-body") ?? null;
-      content = { type: "image", src, alt };
-    },
-    openSvg(html: string, origin?: Element, screen?: SvgScreen) {
-      originRoot = origin?.closest(".markdown-body") ?? null;
-      content = { type: "svg", html, screen };
+    show(item: LightboxContent, root: HTMLElement, button: HTMLButtonElement) {
+      origin = { root, button };
+      content = item;
     },
     closeFrom(root: Element) {
-      if (originRoot === root) {
+      if (origin?.root === root) {
         content = null;
-        originRoot = null;
+        origin = null;
       }
     },
-    close() {
-      originRoot = null;
+    async close() {
+      const from = origin;
       content = null;
+      // 背景の inert が外れてから、起動元が残っている場合だけ戻す。
+      await tick();
+      if (!from || from !== origin) return;
+      origin = null;
+      if (
+        document.activeElement === document.body &&
+        from.button.isConnected &&
+        from.root.contains(from.button)
+      )
+        from.button.focus({ preventScroll: true });
     },
   };
 }

@@ -39,6 +39,8 @@ describe("SafeModeView", () => {
 
     const anchor = container.querySelector("#safe-heading-0");
     expect(anchor).toBeInTheDocument();
+    expect(anchor).toHaveAccessibleName("# title");
+    expect(anchor).toHaveAttribute("aria-level", "1");
     expect(container.querySelector("pre")?.textContent).toBe(raw);
   });
 });

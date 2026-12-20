@@ -32,6 +32,11 @@
   $effect(() => {
     if (!compact || !settingsStore.settings.tocVisible) panels.closeTocDrawer();
   });
+  let followingHeading = false;
+  function trapDrawer(node: HTMLElement) {
+    followingHeading = false;
+    return focusTrap(node, { onEscape: closeDrawer, restoreFocus: () => !followingHeading });
+  }
   function closeDrawer() {
     panels.closeTocDrawer();
   }
@@ -72,7 +77,11 @@
     >
   </div>
   {#if showNotes && view}{@render view.list(closeDrawer)}{:else}<TOCView
-      onselect={closeDrawer}
+      drawer={compact}
+      onselect={() => {
+        followingHeading = compact;
+        closeDrawer();
+      }}
     />{/if}
 {/snippet}
 {#if settingsStore.settings.tocVisible}
@@ -92,7 +101,7 @@
           aria-modal="true"
           aria-label={showNotes ? m.annotations.title : m.sidebar.toc}
           tabindex="-1"
-          use:focusTrap={{ onEscape: closeDrawer }}
+          use:trapDrawer
           class="absolute inset-y-0 right-0 flex max-w-[85%] flex-col border-l bg-background shadow-xl"
           style="width: 360px"
         >

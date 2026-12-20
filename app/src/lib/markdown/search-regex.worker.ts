@@ -1,18 +1,14 @@
+import type { TextSearchResponse } from "./search-highlight";
+
 interface RegexSearchRequest {
   texts: string[];
   query: string;
   maxMatches: number;
 }
 
-interface RegexSearchResponse {
-  matches: { index: number; length: number }[][];
-  error: string | null;
-  truncated: boolean;
-}
-
 self.onmessage = (event: MessageEvent<RegexSearchRequest>) => {
   const { texts, query, maxMatches } = event.data;
-  const response: RegexSearchResponse = { matches: [], error: null, truncated: false };
+  const response: TextSearchResponse = { matches: [], error: null, truncated: false };
   try {
     const regex = new RegExp(query, "gi");
     let total = 0;
@@ -35,7 +31,7 @@ self.onmessage = (event: MessageEvent<RegexSearchRequest>) => {
       if (response.truncated) break;
     }
   } catch (error) {
-    response.error = error instanceof Error ? error.message : String(error);
+    response.error = error instanceof SyntaxError ? "invalid" : "failure";
   }
   postMessage(response);
 };

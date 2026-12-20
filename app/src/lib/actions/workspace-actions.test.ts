@@ -79,12 +79,14 @@ describe("split workspace", () => {
       navigate: () => true,
       leave: vi.fn(),
       capture: vi.fn(() => ({ top: 500, heading: "current" })),
-      jump: () =>
+      jump: () => {
         history.jump(
           tab,
           { revision: 1, position: { top: previous, heading: "before" } },
           { revision: 1, position: { top: 500, heading: "current" } }
-        ),
+        );
+        return true;
+      },
       restore: vi.fn(),
       interrupt: vi.fn(),
     };

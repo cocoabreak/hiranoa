@@ -77,7 +77,7 @@ describe("applyHighlights", () => {
     container.innerHTML = "<p>hello</p>";
     const { marks, error } = await applyHighlights(container, "(", true);
     expect(marks).toHaveLength(0);
-    expect(error).not.toBeNull();
+    expect(error).toBe("invalid");
   });
 
   it("大文字小文字の変換で長さが変わる文字があっても元の位置を強調する", async () => {
@@ -148,12 +148,42 @@ describe("clearHighlights", () => {
 });
 
 describe("per-view regex cancellation", () => {
+  it.each(["constructor", "postMessage", "onerror", "onmessageerror"])(
+    "%s の失敗を構文エラーや時間超過と混同しない",
+    async (stage) => {
+      const terminate = vi.fn();
+      vi.stubGlobal(
+        "Worker",
+        class extends EventTarget {
+          terminate = terminate;
+          onerror?: () => void;
+          constructor() {
+            super();
+            if (stage === "constructor") throw Error("no worker");
+          }
+          postMessage() {
+            if (stage === "postMessage") throw Error("failed");
+            if (stage === "onerror") this.onerror?.();
+            if (stage === "onmessageerror") this.dispatchEvent(new MessageEvent("messageerror"));
+          }
+        }
+      );
+      try {
+        const result = await findTextMatches(["text"], "text", true);
+        expect(result.error).toBe("failure");
+        expect(terminate).toHaveBeenCalledTimes(stage === "constructor" ? 0 : 1);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }
+  );
   it("片側のキャンセルがそのWorkerだけを終了する", async () => {
     const workers: { terminate: ReturnType<typeof vi.fn> }[] = [];
-    class TestWorker {
+    class TestWorker extends EventTarget {
       terminate = vi.fn();
       postMessage = vi.fn();
       constructor() {
+        super();
         workers.push(this);
       }
     }

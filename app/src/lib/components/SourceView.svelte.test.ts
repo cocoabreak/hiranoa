@@ -23,6 +23,7 @@ describe("SourceView", () => {
     expect(container.querySelector("img")).toBeNull();
     expect(container.querySelector("code")?.textContent).toBe(raw);
     expect(container.querySelector("#safe-heading-0")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("# 見出し");
   });
 
   it("全文をクリップボードへコピーする", async () => {

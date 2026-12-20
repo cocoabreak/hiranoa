@@ -12,7 +12,8 @@ import {
 import { createFixtures } from "./fixtures.mjs";
 import { verifyReadingHome, verifyDecoratedSearch, verifyNarrowSearch } from "./reading-shell.mjs";
 import { verifyAnnotationMigration } from "./annotation-migration.mjs";
-import { verifyFocusVisibility } from "./focus-visibility.mjs";
+import { setPanels, verifyFocusVisibility } from "./focus-visibility.mjs";
+import { verifyAccessibleReading } from "./accessible-reading.mjs";
 import { verifyColorVisibility } from "./color-visibility.mjs";
 import { verifyReadingPosition } from "./reading-position.mjs";
 
@@ -343,6 +344,17 @@ try {
       const hasFocus = (selector) =>
         driver.evaluate(`document.activeElement.matches(${JSON.stringify(selector)})`);
       await focus(close);
+      const controls = `${dialog} [role=group] button`;
+      assert.equal(await driver.evaluate(`document.querySelectorAll('${controls}').length`), 7);
+      for (let i = 0; i < 7; i++) {
+        await pressKey("Tab", 9);
+        assert.equal(
+          await driver.evaluate(
+            `document.activeElement===document.querySelectorAll('${controls}')[${i}]`
+          ),
+          true
+        );
+      }
       await pressKey("Tab", 9);
       assert.equal(await hasFocus(close), true);
       await driver.evaluate(
@@ -651,6 +663,18 @@ try {
     await open("openLargeMarkdownInSafeMode", fixtures.atLimit);
     assert.equal((await state()).activeTab.renderMode, "safe");
     await driver.waitFor(`document.querySelector('[role="main"]')?.innerText.includes('At limit')`);
+    const previous = await setPanels(driver, false, true, "toc");
+    try {
+      await driver.waitFor(`document.querySelector('.outline-entry[title="At limit"]')`);
+      await driver.click('.outline-entry[title="At limit"]');
+      await driver.waitFor(
+        `document.activeElement.matches('.safe-mode pre [role=heading][aria-level="1"]') && document.activeElement.textContent==='# At limit'`
+      );
+      await driver.key("Ctrl+F");
+      assert.equal(await driver.evaluate(`!!document.querySelector(".find-panel")`), false);
+    } finally {
+      await setPanels(driver, ...previous);
+    }
   });
 
   await test("キー操作中の本文ボタンと分割時の操作対象を見分けられる", () =>
@@ -658,6 +682,9 @@ try {
 
   await test("配色に応じて検索・注釈、行番号と図の矢印を見分けられる", () =>
     verifyColorVisibility(driver, workDir));
+
+  await test("図と画像の操作、目次の読み始め、検索の通知を確認する", () =>
+    verifyAccessibleReading(driver, workDir));
 
   await test("目次・ファイル履歴の往復と分割後の閲覧位置を本文で確認する", () =>
     verifyReadingPosition(driver, workDir, fixtures.directoryArchive));

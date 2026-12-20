@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderMarkdown } from "./engine";
 import { buildSearchResults, mergeSearchResults, searchPage } from "./search-results";
 import { applyHighlights, MAX_SEARCH_MATCHES } from "./search-highlight";
@@ -201,4 +201,75 @@ describe("searchPage", () => {
     expect((await result).marks).toEqual([]);
     expect(root.innerHTML).toBe("read me");
   });
+});
+
+describe("検索の制限と部分的な失敗", () => {
+  it.each([499, 500, 501])("%i 件で本文と一覧の打ち切りを判定する", async (count) => {
+    const raw = "q ".repeat(count);
+    const root = document.createElement("p");
+    root.textContent = raw;
+    const page = await searchPage(root, raw, "q", false, false, new AbortController().signal);
+    expect(page.marks).toHaveLength(Math.min(500, count));
+    expect(page.truncated).toBe(count >= 500);
+    expect(page.results.truncated).toBe(count >= 500);
+  });
+
+  it("リンク先にだけ多数一致するときは本文と一覧の件数上限を分ける", async () => {
+    const raw = "q\n\n[参照](#" + "q".repeat(500) + ")";
+    const root = document.createElement("main");
+    root.innerHTML = '<p data-source-line="1">q</p><p data-source-line="3"><a>参照</a></p>';
+    const page = await searchPage(root, raw, "q", false, false, new AbortController().signal);
+    expect(page.marks).toHaveLength(1);
+    expect(page.truncated).toBe(false);
+    expect(page.results.truncated).toBe(true);
+    expect(page.results.items).toHaveLength(500);
+  });
+
+  it.each([true, false])(
+    "片側の 500ms 超過で他方の結果を失わない (原文の時間超過 %s)",
+    async (sourceTimeout) => {
+      vi.useFakeTimers();
+      const terminate = vi.fn();
+      class WorkerStub extends EventTarget {
+        terminate = terminate;
+        onmessage?: (e: { data: unknown }) => void;
+        postMessage({ texts }: { texts: string[] }) {
+          const source = texts[0].startsWith("#");
+          if (source === sourceTimeout) return;
+          this.onmessage?.({
+            data: {
+              matches: [[{ index: source ? 2 : 0, length: 2 }]],
+              error: null,
+              truncated: false,
+            },
+          });
+        }
+      }
+      vi.stubGlobal("Worker", WorkerStub);
+      try {
+        const root = document.createElement("main");
+        root.innerHTML = '<h1 data-source-line="1">記録</h1>';
+        const result = searchPage(
+          root,
+          "# 記録",
+          "記録",
+          true,
+          false,
+          new AbortController().signal
+        );
+        await vi.advanceTimersByTimeAsync(499);
+        expect(terminate).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(1);
+        const page = await result;
+        expect(terminate).toHaveBeenCalledTimes(2);
+        expect(page.error).toBe(sourceTimeout ? null : "timeout");
+        expect(page.sourceError).toBe(sourceTimeout ? "timeout" : null);
+        expect(page.marks).toHaveLength(sourceTimeout ? 1 : 0);
+        expect(page.results.items).toHaveLength(sourceTimeout ? 0 : 1);
+      } finally {
+        vi.unstubAllGlobals();
+        vi.useRealTimers();
+      }
+    }
+  );
 });

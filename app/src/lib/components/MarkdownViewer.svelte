@@ -15,7 +15,10 @@
   import { computeReadingStats } from "$lib/markdown/reading-stats";
   import { viewerPlugins } from "$lib/plugins";
   import { setupCodeCopy } from "$lib/markdown/code-copy";
-  import { setupImageLightboxTrigger } from "$lib/markdown/image-lightbox-trigger";
+  import {
+    localizeExpandButtons,
+    setupImageLightboxTrigger,
+  } from "$lib/markdown/image-lightbox-trigger";
   import { setupLinkPreviewTrigger } from "$lib/actions/link-preview";
   import { historyStore, documentIdentity } from "$lib/stores/history.svelte";
   import { mountReadingView } from "$lib/actions/reading-view";
@@ -37,6 +40,8 @@
   } from "$lib/actions/file-actions";
   import { authorizePath } from "$lib/actions/security";
   import { showViewerContextMenu } from "$lib/actions/context-menu";
+  import { lightboxStore } from "$lib/stores/lightbox.svelte";
+  import { hasFocusTrap } from "$lib/actions/focus-trap";
   import { searchStore as sharedsearchStore } from "$lib/stores/search.svelte";
   import { clearHighlights, setCurrentMatch } from "$lib/markdown/search-highlight";
   import { searchPage } from "$lib/markdown/search-results";
@@ -374,7 +379,7 @@
       frontmatterStore.set(null);
       if (safeMode) {
         searchStore.setResult(0, null);
-        searchStore.setResults([], false);
+        untrack(() => searchStore.setResults([], false));
       }
 
       return trackReading();
@@ -382,8 +387,9 @@
 
     // 空の文書も履歴の移動先になる。DOM 拡張は不要だが位置とフォーカスを確定する。
     if (loading || !html) {
+      // 読み込み表示に替わった時点で、前の本文と拡大表示の関連を外す。
+      cleanupDomEnhancements();
       if (!html) {
-        cleanupDomEnhancements();
         tocStore.setHeadings([]);
         readingStatsStore.set(null);
         frontmatterStore.set(null);
@@ -396,17 +402,19 @@
     // 見出しに ID を付与して TOC を構築
     const headings = buildToc(contentEl);
     namespaceViewDom(contentEl, `view-${paneId}`, { headingsOnly: simpleDocument });
+    const headingElements = [...contentEl.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")];
     tocStore.setHeadings(
-      headings.map((heading) => ({
+      headings.map((heading, index) => ({
         ...heading,
         referenceId: heading.id,
-        id: `view-${paneId}-${heading.id}`,
+        // 本文内の他の要素と ID が競合したときも、分離後の実際の見出しを使う。
+        id: headingElements[index].id,
       }))
     );
     readingStatsStore.set(computeReadingStats(contentEl));
 
     // IntersectionObserver でスクロール追随
-    setupObserver(contentEl);
+    setupObserver(headingElements);
 
     // プラグインのDOM後処理（遅延Mermaid等）。前回分をクリーンアップしてから再セットアップ。
     // 無効なプラグインはfenceが動いておらずマーカー要素が存在しないため自然にno-opになる。
@@ -469,6 +477,10 @@
     return trackReading(images?.done);
   });
 
+  function canScrollToMatch() {
+    return workspaceStore.activePaneId === paneId && !lightboxStore.open && !hasFocusTrap();
+  }
+
   // 現在地マッチにクラス付けする。scroll=trueのときのみビューを動かす
   function markCurrentMatch(scroll: boolean) {
     clearTimeout(searchScrollTimer);
@@ -477,12 +489,12 @@
     currentMarkedElement = el ?? null;
     if (el) {
       setCurrentMatch(el, true);
-      if (scroll) {
+      if (scroll && canScrollToMatch()) {
         readingPositionStore.interrupt(paneId);
         // スクロール位置復元の requestAnimationFrame と競合して
         // スクロールがキャンセルされるのを防ぐため、少し遅らせて実行する
         searchScrollTimer = setTimeout(() => {
-          if (currentMarkedElement === el && el.isConnected)
+          if (currentMarkedElement === el && el.isConnected && canScrollToMatch())
             el.scrollIntoView({ behavior: "smooth", block: "center" });
         }, 50);
       }
@@ -511,8 +523,13 @@
     else selectClosestMarkToLine(line);
   }
 
-  // 前回の検索条件（タブ切り替えだけによる再走査かどうかの判定用。$stateにすると
-  // このeffect自身の再トリガー要因になってしまうため通常変数にする）
+  // 描画中に確定した語は同じ版の描画完了後に通知する。読み込み中かどうかは別に渡す。
+  const searchView = $derived({
+    id: activeTab?.id,
+    content: activeContent,
+    mode: scrollViewMode,
+  });
+  // タブ切り替えだけによる再走査と区別する。effect の再実行を避けるため通常変数にする。
   let prevSearchQuery = "";
   let prevUseRegex = false;
   let prevSearchOpen = false;
@@ -545,8 +562,7 @@
     // タブ切り替えによる再走査では、既存のスクロール位置復元と競合しないよう
     // ハイライト・件数だけ更新しビューは動かさない。
     const searchParamsChanged =
-      searchStore.scrollOnChange &&
-      (query !== prevSearchQuery || useRegex !== prevUseRegex || isOpen !== prevSearchOpen);
+      query !== prevSearchQuery || useRegex !== prevUseRegex || isOpen !== prevSearchOpen;
     prevSearchQuery = query;
     prevUseRegex = useRegex;
     prevSearchOpen = isOpen;
@@ -554,7 +570,14 @@
     // 描画待ちの間にタブを切り替えても、移動指示まで次の検索に渡さない。
     void searchStore.lineRequestVersion;
     const targetLine = untrack(() => searchStore.takeTargetLine());
-    if (!tabId || safeMode || !isOpen || !query) {
+    // 非操作時に確定した語へ、描画待ちの古い行指定や自動スクロールを引き継がない。
+    if (
+      !tabId ||
+      safeMode ||
+      !isOpen ||
+      !query ||
+      (!searchStore.scrollOnChange && targetLine === null)
+    ) {
       pendingSearchMove = undefined;
     } else if (searchParamsChanged || targetLine !== null) {
       pendingSearchMove = {
@@ -574,30 +597,42 @@
       pendingSearchMove = undefined;
     }
     if (!contentEl || loading) return;
-    const move = pendingSearchMove;
+    const move =
+      renderError === null && pendingSearchMove && untrack(canScrollToMatch)
+        ? pendingSearchMove
+        : undefined;
     pendingSearchMove = undefined;
     currentMarks = [];
     currentMarkedElement = null;
 
     if (safeMode || !isOpen || !query) {
       searchStore.setResult(0, null);
-      searchStore.setResults([], false);
+      untrack(() => searchStore.setResults([], false));
       return;
     }
 
-    const searchRoot = sourceMode
-      ? (contentEl.querySelector<HTMLElement>("[data-source-content]") ?? contentEl)
-      : contentEl;
+    const searchRoot =
+      renderError !== null
+        ? null
+        : sourceMode
+          ? (contentEl.querySelector<HTMLElement>("[data-source-content]") ?? contentEl)
+          : contentEl;
 
     if (move) untrack(() => readingPositionStore.interrupt(paneId));
     const navigationAtSearch = navigationVersion;
     const controller = new AbortController();
+    searchStore.beginSearch();
     void searchPage(searchRoot, rawForResults, query, useRegex, sourceMode, controller.signal).then(
       (result) => {
-        if (generation !== searchGeneration) return;
+        if (generation !== searchGeneration || controller.signal.aborted) return;
         currentMarks = result.marks;
         matchLines = result.lines;
-        searchStore.setResult(currentMarks.length, result.error, result.truncated);
+        searchStore.setResult(
+          currentMarks.length,
+          result.error,
+          result.truncated,
+          result.sourceError
+        );
         searchStore.setResults(
           result.results.items,
           result.results.truncated,
@@ -605,7 +640,8 @@
         );
 
         untrack(() => {
-          const shouldMove = !!move && navigationVersion === navigationAtSearch;
+          const shouldMove =
+            !!move && navigationVersion === navigationAtSearch && canScrollToMatch();
           if (shouldMove && move.targetLine !== null) selectClosestMarkToLine(move.targetLine);
           markCurrentMatch(shouldMove);
         });
@@ -617,7 +653,7 @@
       clearTimeout(searchScrollTimer);
       controller.abort();
       // 片方の Worker だけ先に完了した場合も、古い断片を残さない。
-      clearHighlights(searchRoot, true);
+      if (searchRoot) clearHighlights(searchRoot, true);
       currentMarks = [];
       currentMarkedElement = null;
     };
@@ -642,9 +678,8 @@
     markCurrentMatch(true);
   });
 
-  function setupObserver(container: HTMLElement) {
+  function setupObserver(els: HTMLElement[]) {
     observer?.disconnect();
-    const els = container.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6");
     if (els.length === 0) return;
 
     observer = new IntersectionObserver(
@@ -832,7 +867,7 @@
         >
       </div>
     {:else}
-      <SearchBar {paneId} />
+      <SearchBar {paneId} view={searchView} loading={isLoading} />
     {/if}
   {/if}
 
@@ -855,6 +890,7 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <div
     bind:this={contentEl}
+    use:localizeExpandButtons={i18n.locale}
     data-view-scope={paneId}
     aria-busy={isLoading}
     tabindex="-1"

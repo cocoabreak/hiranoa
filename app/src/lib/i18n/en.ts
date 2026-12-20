@@ -305,23 +305,6 @@ export const en: typeof ja = {
     emptyPrompt: "Open a file to see its outline",
     outlineLimited: "This document has many headings; the outline shows the first 2,000.",
   },
-  search: {
-    placeholder: "Search",
-    regex: "Regular expression",
-    regexToggle: "Toggle regular expression mode",
-    invalid: "Invalid",
-    prev: "Previous match",
-    next: "Next match",
-    closeBar: "Close search bar",
-    toggleResults: "Toggle search results",
-    results: "Search results",
-    line: (line: number) => `Line ${line}`,
-    resultsLimited: "Showing the first 500 results",
-    highlightLimited: "Highlight limit reached. Try a more specific search.",
-  },
-  lightbox: {
-    dialogTitle: "Expanded image",
-  },
   about: {
     title: "About Hiranoa",
     version: (version: string) => `Version ${version}`,

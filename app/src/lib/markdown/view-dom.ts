@@ -116,14 +116,16 @@ export function namespaceViewDom(
         if (element.tagName.toLowerCase() === "a") continue;
         const id = references.get(attribute.value.slice(1));
         if (id) element.setAttribute(attribute.name, `#${id}`);
-      } else if (["for", "aria-labelledby", "aria-describedby"].includes(attribute.name)) {
-        element.setAttribute(
-          attribute.name,
-          attribute.value
-            .split(/\s+/)
-            .map((id) => references.get(id) ?? id)
-            .join(" ")
-        );
+      } else if (
+        ["for", "aria-labelledby", "aria-describedby", "aria-owns"].includes(attribute.name)
+      ) {
+        // 見出しの名前には子リンクや aria-owns の対象も含まれる。参照を同じ本文内に限る。
+        const ids = attribute.value
+          .split(/\s+/)
+          .map((id) => references.get(id) ?? (attribute.name === "for" ? id : ""))
+          .filter(Boolean);
+        if (ids.length) element.setAttribute(attribute.name, ids.join(" "));
+        else element.removeAttribute(attribute.name);
       } else if (attribute.name !== "id" && attribute.name !== "data-logical-id") {
         const value = attribute.value.replace(
           /url\(["']?#([^\s)'"]+)["']?\)/g,

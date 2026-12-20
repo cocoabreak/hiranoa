@@ -84,12 +84,16 @@ export async function verifyDecoratedSearch(driver, workDir) {
   const input = ".find-panel input";
   await driver.key("Ctrl+F");
   await driver.waitFor(`document.activeElement.matches('${input}')`);
-  const query = (value) =>
-    driver.evaluate(`(() => {
-    const input = document.querySelector('${input}');
-    input.value = ${JSON.stringify(value)};
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  })()`);
+  const query = async (value) => {
+    await driver.evaluate(`(() => {
+      const input = document.querySelector('${input}');
+      input.value = ${JSON.stringify(value)};
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    // 前の検索と一致文字列が同じでも、新しい条件の結果がそろってから照合する。
+    if (value)
+      await driver.waitFor('!!document.querySelector(".find-panel [role=status]")?.textContent');
+  };
   await query("朝の光が水面");
   await driver.waitFor(
     `${current} === '朝の光が水面' && document.querySelectorAll('mark.search-match').length === 3`

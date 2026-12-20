@@ -263,7 +263,8 @@
 }
 
 @media screen {
-  .document-content.markdown-body :is(.code-copy-button, .lightbox-trigger-button):focus-visible {
+  .document-content.markdown-body :is(.code-copy-button, .lightbox-trigger-button):focus-visible,
+  .history-document.markdown-body .lightbox-trigger-button:focus-visible {
     opacity: 1;
     transition: none;
     color: hsl(var(--foreground));

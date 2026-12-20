@@ -10,14 +10,13 @@
   import MetadataTree from "./MetadataTree.svelte";
   import MetadataSources from "./MetadataSources.svelte";
 
-  let { onselect }: { onselect?: () => void } = $props();
+  let { onselect, drawer = false }: { onselect?: () => void; drawer?: boolean } = $props();
 
   const m = $derived(i18n.m);
   const paneId = $derived(workspaceStore.activePaneId);
   function scrollTo(id: string) {
     const target = workspaceStore.root(paneId)?.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
-    if (!target) return;
-    readingPositionStore.jump(paneId, target);
+    if (!target || !readingPositionStore.jump(paneId, target, drawer)) return;
     tocStore.setActiveId(id);
     onselect?.();
   }
