@@ -4,6 +4,7 @@ import {
   highlightRanges,
   MAX_SEARCH_MATCHES,
   type MatchRange,
+  type SearchError,
 } from "./search-highlight";
 
 import { extractFrontmatter } from "./frontmatter";
@@ -12,7 +13,7 @@ export type { SearchResultItem } from "./search-text";
 
 export interface SearchResultList {
   items: SearchResultItem[];
-  error: string | null;
+  error: SearchError | null;
   truncated: boolean;
 }
 
@@ -148,7 +149,7 @@ export function mergeSearchResults(
 
 /** Keep source-view regex anchors, result rows, and highlights on the same lines. */
 export async function searchPage(
-  root: HTMLElement,
+  root: HTMLElement | null,
   raw: string,
   query: string,
   useRegex: boolean,
@@ -156,6 +157,19 @@ export async function searchPage(
   signal: AbortSignal
 ) {
   const source = buildSearchResults(raw, query, useRegex, signal);
+  // 描画できなかった本文の代わりにエラーの説明文を検索しない。原文の行は利用できる。
+  if (!root) {
+    const { items, truncated, error } = await source;
+    return {
+      marks: [],
+      lines: [],
+      error: "failure" as const,
+      sourceError: error,
+      truncated: false,
+      fragmentLimited: false,
+      results: { items, truncated },
+    };
+  }
   if (sourceMode) {
     const result = await source;
     const marks: HTMLElement[] = [];
@@ -173,6 +187,7 @@ export async function searchPage(
       truncated: result.truncated || fragmentLimited,
       fragmentLimited,
       error: result.error,
+      sourceError: result.error,
       results: { items, truncated: result.truncated },
     };
   }
@@ -188,7 +203,8 @@ export async function searchPage(
     lines: rendered.hits.map((hit, i) => hit.line || original.items[i]?.line || 0),
     truncated: rendered.truncated,
     fragmentLimited: rendered.fragmentLimited,
-    error: rendered.error ?? original.error,
+    error: rendered.error,
+    sourceError: original.error,
     results: mergeSearchResults(original, rendered.hits),
   };
 }

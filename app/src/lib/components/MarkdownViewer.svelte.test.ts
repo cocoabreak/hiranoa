@@ -4,6 +4,9 @@ import { tick } from "svelte";
 import { showViewerContextMenu } from "$lib/actions/context-menu";
 import { createMarkdownRenderSession } from "$lib/markdown/engine";
 import { searchPage } from "$lib/markdown/search-results";
+import { lightboxStore } from "$lib/stores/lightbox.svelte";
+import { i18n } from "$lib/i18n/index.svelte";
+import { readingMessages } from "$lib/i18n/reading";
 import { searchStore } from "$lib/stores/search.svelte";
 import { contentStore } from "$lib/stores/content.svelte";
 import { readingPositionStore } from "$lib/stores/reading-position.svelte";
@@ -29,96 +32,107 @@ class Observer {
   disconnect() {}
 }
 
-it.each(["wheel", "switch", "none", "switch-before-render", "wait-for-render"])(
-  "遅れて完了した全文検索の行選択は新しい手動操作を優先する（%s）",
-  async (action) => {
-    vi.stubGlobal("IntersectionObserver", Observer);
-    vi.stubGlobal("ResizeObserver", Observer);
-    const rendering = action === "switch-before-render" || action === "wait-for-render";
-    const interrupt = vi.spyOn(readingPositionStore, "interrupt");
-    let show!: () => void;
-    const ready = new Promise<void>((resolve) => {
-      show = resolve;
-    });
-    vi.mocked(createMarkdownRenderSession).mockReturnValue({
-      render: vi.fn(async (raw: string) => {
-        if (rendering && raw === "match") await ready;
-        return { html: "<p>match</p>", frontmatter: null };
-      }),
-      cancel: vi.fn(),
-    });
-    let finish!: () => void;
-    const pending = new Promise<void>((resolve) => {
-      finish = resolve;
-    });
-    vi.mocked(searchPage).mockImplementation(async (root) => {
-      await pending;
-      const mark = document.createElement("mark");
-      mark.scrollIntoView = vi.fn();
-      root.append(mark);
-      return {
-        marks: [mark],
-        lines: [5],
-        error: null,
-        truncated: false,
-        fragmentLimited: false,
-        results: { items: [], truncated: false },
-      };
-    });
-    const path = "search.md";
-    const paneId = workspaceStore.activePaneId;
-    const tabs = tabStore.forPane(paneId);
-    const search = searchStore.forPane(paneId);
-    tabs.addOrActivate({ id: path, path, title: path });
-    contentStore.set(path, { raw: "match", safeOutline: [], safeOutlineTruncated: false });
-    try {
-      render(MarkdownViewer, { paneId });
-      if (rendering) expect(screen.getByRole("main")).toHaveAttribute("aria-busy", "true");
-      else await screen.findByText("match");
-      const version = search.navVersion;
-      search.openSearch();
-      search.setRegex(true);
-      search.setTargetLine(5);
-      search.setQuery("mat.*");
-      await tick();
-      if (rendering) {
-        expect(searchPage).not.toHaveBeenCalled();
-        expect(search.targetLine).toBeNull();
-      } else await waitFor(() => expect(searchPage).toHaveBeenCalled());
-      interrupt.mockClear();
-      if (action === "wheel") await fireEvent.wheel(screen.getByRole("main"), { deltaY: 100 });
-      if (action === "switch" || action === "switch-before-render") {
-        contentStore.set("other.md", {
-          raw: "other match",
-          safeOutline: [],
-          safeOutlineTruncated: false,
-        });
-        tabs.addOrActivate({ id: "other", path: "other.md", title: "other" });
-        await waitFor(() =>
-          expect(vi.mocked(searchPage).mock.calls.at(-1)?.[1]).toBe("other match")
-        );
-        if (action === "switch") expect(vi.mocked(searchPage).mock.calls[0][5].aborted).toBe(true);
-      }
-      show();
-      finish();
-      await waitFor(() => expect(search.matchCount).toBe(1));
+it.each([
+  "wheel",
+  "switch",
+  "none",
+  "switch-before-render",
+  "wait-for-render",
+  "replace-query-before-render",
+])("遅れて完了した全文検索の行選択は新しい手動操作を優先する（%s）", async (action) => {
+  vi.stubGlobal("IntersectionObserver", Observer);
+  vi.stubGlobal("ResizeObserver", Observer);
+  const rendering =
+    action === "switch-before-render" ||
+    action === "wait-for-render" ||
+    action === "replace-query-before-render";
+  const interrupt = vi.spyOn(readingPositionStore, "interrupt");
+  let show!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    show = resolve;
+  });
+  vi.mocked(createMarkdownRenderSession).mockReturnValue({
+    render: vi.fn(async (raw: string) => {
+      if (rendering && raw === "match") await ready;
+      return { html: "<p>match</p>", frontmatter: null };
+    }),
+    cancel: vi.fn(),
+  });
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  vi.mocked(searchPage).mockImplementation(async (root) => {
+    if (!root) throw new Error("Expected a rendered document");
+    await pending;
+    const mark = document.createElement("mark");
+    mark.scrollIntoView = vi.fn();
+    root.append(mark);
+    return {
+      marks: [mark],
+      lines: [5],
+      error: null,
+      sourceError: null,
+      truncated: false,
+      fragmentLimited: false,
+      results: { items: [], truncated: false },
+    };
+  });
+  const path = "search.md";
+  const paneId = workspaceStore.activePaneId;
+  const tabs = tabStore.forPane(paneId);
+  const search = searchStore.forPane(paneId);
+  tabs.addOrActivate({ id: path, path, title: path });
+  contentStore.set(path, { raw: "match", safeOutline: [], safeOutlineTruncated: false });
+  try {
+    render(MarkdownViewer, { paneId });
+    if (rendering) expect(screen.getByRole("main")).toHaveAttribute("aria-busy", "true");
+    else await screen.findByText("match");
+    const version = search.navVersion;
+    search.openSearch();
+    search.setRegex(true);
+    search.setTargetLine(5);
+    search.setQuery("mat.*");
+    await tick();
+    if (rendering) {
+      expect(searchPage).not.toHaveBeenCalled();
       expect(search.targetLine).toBeNull();
-      const shouldMove = action === "none" || action === "wait-for-render";
-      expect(search.navVersion).toBe(version + (shouldMove ? 1 : 0));
-      if (!shouldMove) expect(interrupt).not.toHaveBeenCalled();
-    } finally {
-      interrupt.mockRestore();
-      cleanup();
-      search.restoreSessionState(null);
-      tabs.close("other");
-      contentStore.delete("other.md");
-      tabs.close(path);
-      contentStore.delete(path);
-      vi.mocked(searchPage).mockReset();
-      vi.unstubAllGlobals();
+    } else await waitFor(() => expect(searchPage).toHaveBeenCalled());
+    interrupt.mockClear();
+    if (action === "replace-query-before-render") {
+      search.setQuery("別の語", false);
+      await tick();
     }
+    if (action === "wheel") await fireEvent.wheel(screen.getByRole("main"), { deltaY: 100 });
+    if (action === "switch" || action === "switch-before-render") {
+      contentStore.set("other.md", {
+        raw: "other match",
+        safeOutline: [],
+        safeOutlineTruncated: false,
+      });
+      tabs.addOrActivate({ id: "other", path: "other.md", title: "other" });
+      await waitFor(() => expect(vi.mocked(searchPage).mock.calls.at(-1)?.[1]).toBe("other match"));
+      if (action === "switch") expect(vi.mocked(searchPage).mock.calls[0][5].aborted).toBe(true);
+    }
+    show();
+    finish();
+    await waitFor(() => expect(search.matchCount).toBe(1));
+    expect(search.targetLine).toBeNull();
+    const shouldMove = action === "none" || action === "wait-for-render";
+    expect(search.navVersion).toBe(version + (shouldMove ? 1 : 0));
+    if (!shouldMove) expect(interrupt).not.toHaveBeenCalled();
+  } finally {
+    interrupt.mockRestore();
+    cleanup();
+    search.restoreSessionState(null);
+    tabs.close("other");
+    contentStore.delete("other.md");
+    tabs.close(path);
+    contentStore.delete(path);
+    vi.mocked(searchPage).mockReset();
+    vi.unstubAllGlobals();
   }
-);
+});
 
 it("描画エラーをマークアップにせずテキストで表示する", async () => {
   const markup = "<strong>Rendering failed</strong>";
@@ -209,9 +223,133 @@ describe("描画待ちの移動要求", () => {
     }
   );
 
+  it("文書の初回描画中に確定した検索を、描画後の本文と一覧がそろってから通知する", async ({
+    onTestFinished,
+  }) => {
+    // jsdom では検索結果ボタンのスクロールを実行できない。
+    const prototype = HTMLButtonElement.prototype;
+    if (!("scrollIntoView" in prototype)) {
+      Object.defineProperty(prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
+      onTestFinished(() => {
+        Reflect.deleteProperty(prototype, "scrollIntoView");
+      });
+    }
+    const gate = Promise.withResolvers<void>();
+    vi.mocked(createMarkdownRenderSession).mockReturnValue({
+      render: vi.fn(async () => {
+        await gate.promise;
+        return { html: "<p>朝</p>", frontmatter: null };
+      }),
+      cancel: vi.fn(),
+    });
+    vi.mocked(searchPage).mockImplementation(async (root) => {
+      if (!root) throw new Error("Expected a rendered document");
+      const mark = document.createElement("mark");
+      mark.scrollIntoView = vi.fn();
+      root.append(mark);
+      return {
+        marks: [mark],
+        lines: [1],
+        error: null,
+        sourceError: null,
+        truncated: false,
+        fragmentLimited: false,
+        results: {
+          items: [{ line: 1, match: "朝", before: "", after: "", markIndex: 0 }],
+          truncated: false,
+        },
+      };
+    });
+    tabStore.addOrActivate(first);
+    render(MarkdownViewer);
+    searchStore.openSearch();
+    const input = await screen.findByRole("textbox");
+    await fireEvent.input(input, { target: { value: "朝" } });
+    await fireEvent.keyDown(input, { key: "Enter" });
+    expect(searchPage).not.toHaveBeenCalled();
+    gate.resolve();
+    const position = readingMessages[i18n.locale].search.position(1, 1, false);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(position));
+    expect(input).toHaveFocus();
+  });
+
+  it("描画エラーは本文の一致に数えず、原文だけを引き続き検索できる", async () => {
+    const gate = Promise.withResolvers<void>();
+    vi.mocked(createMarkdownRenderSession).mockReturnValue({
+      render: vi.fn(async () => {
+        await gate.promise;
+        throw new Error("render-failed");
+      }),
+      cancel: vi.fn(),
+    });
+    const actual = await vi.importActual<typeof import("$lib/markdown/search-results")>(
+      "$lib/markdown/search-results"
+    );
+    vi.mocked(searchPage).mockImplementation(actual.searchPage);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      tabStore.addOrActivate(first);
+      render(MarkdownViewer);
+      searchStore.openSearch();
+      const input = await screen.findByRole("textbox");
+      const find = async (value: string) => {
+        await fireEvent.input(input, { target: { value } });
+        await fireEvent.keyDown(input, { key: "Enter" });
+      };
+      await find("render-failed");
+      gate.resolve();
+      const alert = await screen.findByRole("alert");
+      const m = readingMessages[i18n.locale].search;
+      const status = screen.getByRole("status");
+      await waitFor(() => expect(status).toHaveTextContent(m.partialError(true, "failure")));
+      expect(status).not.toHaveTextContent(m.none);
+      expect(alert).toHaveTextContent("render-failed");
+      expect(alert.querySelector("mark")).toBeNull();
+      expect(searchStore.matchCount).toBe(0);
+      await find("first");
+      await waitFor(() => expect(status).toHaveTextContent(m.inSource(1, false)));
+      expect(searchStore.results[0]).toMatchObject({ line: 1, match: "first" });
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it("別の文書の描画完了を待たずに前の画像の拡大表示を閉じる", async () => {
+    const gate = Promise.withResolvers<void>();
+    vi.mocked(createMarkdownRenderSession).mockReturnValue({
+      render: vi.fn(async (raw: string) => {
+        if (raw === "second") await gate.promise;
+        return {
+          html:
+            raw === "first"
+              ? '<div class="markdown-body"><img alt="表紙"></div>'
+              : "<h2>次の文書</h2>",
+          frontmatter: null,
+        };
+      }),
+      cancel: vi.fn(),
+    });
+    tabStore.addOrActivate(first);
+    const { container } = render(MarkdownViewer);
+    const trigger = await waitFor(() => {
+      const button = container.querySelector<HTMLButtonElement>(".lightbox-trigger-button");
+      expect(button).not.toBeNull();
+      return button!;
+    });
+    await fireEvent.click(trigger);
+    expect(lightboxStore.open).toBe(true);
+    tabStore.addOrActivate(second);
+    await tick();
+    expect(trigger.isConnected).toBe(false);
+    expect(lightboxStore.open).toBe(false);
+    gate.resolve();
+    await screen.findByText("次の文書");
+  });
+
   it("同じ検索語の別の行をソース表示で選択し、次のタブに行指定を持ち越さない", async () => {
     vi.mocked(createMarkdownRenderSession).mockReturnValue({ render: vi.fn(), cancel: vi.fn() });
     vi.mocked(searchPage).mockImplementation(async (root) => {
+      if (!root) throw new Error("Expected a rendered document");
       const marks = [1, 15].map(() => {
         const mark = document.createElement("mark");
         mark.scrollIntoView = vi.fn();
@@ -222,6 +360,7 @@ describe("描画待ちの移動要求", () => {
         marks,
         lines: [1, 15],
         error: null,
+        sourceError: null,
         truncated: false,
         fragmentLimited: false,
         results: { items: [], truncated: false },

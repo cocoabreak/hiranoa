@@ -128,7 +128,7 @@ async function drawDiagram(
     el.innerHTML = svg;
     if (svgTools && scope) svgTools.namespaceGeneratedSvg(el, `view-${scope}`, viewRoot);
     el.classList.replace("mermaid-processing", "mermaid-rendered");
-    lightbox?.setupMermaidView(el, defaultTheme);
+    if (viewRoot) lightbox?.setupMermaidView(el, defaultTheme, viewRoot);
   } catch (e) {
     if (!isCurrent()) return;
     if (!restricted && !mayLoadImages()) {

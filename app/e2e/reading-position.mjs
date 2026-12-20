@@ -155,6 +155,11 @@ export async function verifyReadingPosition(driver, workDir, archive) {
       await enter();
     } else await click(outline(title));
     await driver.waitFor("window.__readingScrollEnded");
+    await driver.waitFor(
+      `document.activeElement.matches(".markdown-body :is(h1,h2,h3,h4,h5,h6)") &&
+       (!document.querySelector(".pane-active") || !!document.activeElement.closest(".pane-active")) &&
+       document.activeElement.textContent.trim()===${JSON.stringify(title)}`
+    );
   };
   const returned = () =>
     driver.waitFor(`document.activeElement.matches('.markdown-body') &&

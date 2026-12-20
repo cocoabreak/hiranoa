@@ -38,10 +38,12 @@
     <span>{copied ? m.viewer.sourceCopied : m.viewer.copySource}</span>
   </button>
   <pre><code data-source-content
-      >{#each segments as segment, index (index)}{#if segment.heading}<span
+      >{#each segments as segment, index (index)}{#if segment.heading && segment.text}<span
             id={segment.heading.id}
             class="source-heading-anchor"
-            aria-hidden="true"></span>{/if}{segment.text}{/each}</code
+            role="heading"
+            aria-level={segment.heading.level}>{segment.text}</span
+          >{:else}{segment.text}{/if}{/each}</code
     ></pre>
 </section>
 

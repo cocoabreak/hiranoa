@@ -4,6 +4,45 @@ import { buildToc, scrollToAnchor } from "./toc-dom";
 import { prepareCustomCss } from "$lib/custom-css/scope";
 
 describe("independent document DOM", () => {
+  it("見出しの名前と説明を同じ本文の参照に限定し、外部の参照だけなら属性を外す", () => {
+    const root = document.createElement("main");
+    root.innerHTML =
+      '<h2 aria-labelledby="nav-back-detail title" aria-describedby="view-other-detail">朝</h2>' +
+      '<p id="title">朝の記録</p><p id="note">詳細</p>' +
+      '<h3 aria-labelledby="outside" aria-describedby="note outside title">写真</h3>';
+    namespaceViewDom(root, "left");
+    namespaceViewDom(root, "left");
+    const first = root.querySelector("h2")!,
+      second = root.querySelector("h3")!;
+    expect(first).toHaveAttribute("aria-labelledby", "left-title");
+    expect(first).not.toHaveAttribute("aria-describedby");
+    expect(second).not.toHaveAttribute("aria-labelledby");
+    expect(second).toHaveAttribute("aria-describedby", "left-note left-title");
+  });
+
+  it("見出しの子リンクや aria-owns 経由でも、本文外の案内を読み上げ名に混ぜない", () => {
+    const outside = document.createElement("span");
+    outside.id = "nav-back-detail";
+    outside.textContent = "履歴の説明";
+    const root = document.createElement("main");
+    root.innerHTML =
+      '<h2 aria-owns="nav-back-detail"><a href="#next" aria-labelledby="nav-back-detail" aria-describedby="nav-back-detail">写真</a></h2>' +
+      '<p id="next" aria-owns="note nav-back-detail">本文</p><span id="note">注記</span>';
+    document.body.append(outside, root);
+    try {
+      namespaceViewDom(root, "left");
+      const heading = root.querySelector("h2");
+      expect(heading).toHaveAccessibleName("写真");
+      expect(heading).not.toHaveAttribute("aria-owns");
+      expect(root.querySelector("a")).not.toHaveAttribute("aria-labelledby");
+      expect(root.querySelector("a")).not.toHaveAttribute("aria-describedby");
+      expect(root.querySelector("p")).toHaveAttribute("aria-owns", "left-note");
+    } finally {
+      root.remove();
+      outside.remove();
+    }
+  });
+
   it("折りたたみの同名グループは同じ本文内だけで共有し、繰り返し処理しても変えない", () => {
     const names = ["left", "right"].map((pane) => {
       const root = document.createElement("main");

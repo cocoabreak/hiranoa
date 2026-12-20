@@ -1,6 +1,6 @@
 <script lang="ts">
   import { i18n } from "$lib/i18n/index.svelte";
-  import { splitSourceAtHeadings } from "$lib/markdown/source-segments";
+  import { splitSafeSource } from "$lib/markdown/source-segments";
   import type { SafeOutlineHeading } from "$lib/types";
 
   let {
@@ -10,7 +10,7 @@
   }: { raw: string; headings: SafeOutlineHeading[]; onRequestFull: () => void } = $props();
   const m = $derived(i18n.m);
 
-  const segments = $derived(splitSourceAtHeadings(raw, headings));
+  const blocks = $derived(splitSafeSource(raw, headings));
 </script>
 
 <section class="safe-mode" aria-labelledby="safe-mode-title">
@@ -21,10 +21,14 @@
     </div>
     <button type="button" onclick={onRequestFull}>{m.viewer.safeModeShowFull}</button>
   </div>
-  <pre>{#each segments as segment, index (index)}{#if segment.heading}<span
-          id={segment.heading.id}
-          class="safe-heading-anchor"
-          aria-hidden="true"></span>{/if}{segment.text}{/each}</pre>
+  <pre>{#each blocks as segments, block (block)}<span class="source-block"
+        >{#each segments as segment, index (index)}{#if segment.heading && segment.text}<span
+              id={segment.heading.id}
+              class="safe-heading-anchor"
+              role="heading"
+              aria-level={segment.heading.level}>{segment.text}</span
+            >{:else}{segment.text}{/if}{/each}</span
+      >{/each}</pre>
 </section>
 
 <style>
@@ -67,6 +71,12 @@
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     font-size: 0.875em;
     line-height: 1.6;
+  }
+  /* ブロック境界に選択・コピー用の改行を増やさない。 */
+  .source-block {
+    display: inline-block;
+    width: 100%;
+    vertical-align: top;
   }
   .safe-heading-anchor {
     scroll-margin-top: 1rem;

@@ -12,7 +12,7 @@ export interface ReadingView extends Identity {
   current(): boolean;
   capture(): ReadingPosition;
   restore(position: ReadingPosition): void;
-  jump(target: HTMLElement): void;
+  jump(target: HTMLElement, drawer: boolean): boolean;
   interrupt(): void;
   leave(): void;
   navigate(): boolean;
@@ -67,10 +67,12 @@ export function createReadingPositionStore() {
       pending.delete(paneId);
       active(paneId)?.interrupt();
     },
-    jump(paneId: string, target: HTMLElement) {
+    jump(paneId: string, target: HTMLElement, drawer = false) {
       const view = active(paneId);
-      if (view) view.jump(target);
-      else target.scrollIntoView({ behavior: "smooth" });
+      if (view) return view.jump(target, drawer);
+      if (views.has(paneId)) return false;
+      target.scrollIntoView({ behavior: "smooth" });
+      return true;
     },
     preserve(paneId: string) {
       const view = active(paneId);

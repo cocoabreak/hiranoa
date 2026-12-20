@@ -7,6 +7,7 @@ import { sessionUiStateStore, type ScrollViewMode } from "$lib/stores/session-ui
 import { tocStore } from "$lib/stores/toc.svelte";
 import { workspaceStore } from "$lib/stores/workspace.svelte";
 import type { SafeOutlineHeading, Tab } from "$lib/types";
+import { headingFocus, revealHeading } from "./heading-focus";
 import { hasFocusTrap } from "./focus-trap";
 import { navigateHistory } from "./history-actions";
 
@@ -42,17 +43,32 @@ export function mountReadingView(options: ViewOptions) {
   let inactive = false;
   let presented = false;
   let navigationVersion = 0;
-  let jump: { from: Location; start: number; moved: boolean } | undefined;
+  let jump:
+    | { from: Location; start: number; moved: boolean; element: HTMLElement; drawer: boolean }
+    | undefined;
   let jumpStop: ReturnType<typeof setTimeout> | undefined;
   const alive = () => !inactive && current();
   const visible = () => alive() && root.clientWidth > 0 && root.clientHeight > 0;
 
+  const focus = headingFocus(
+    root,
+    () => visible() && workspaceStore.activePaneId === paneId,
+    toc.setActiveId
+  );
+
+  // 本文では見出し以外の要素も同じ ID を持ち得る。原文のアンカーは抽出順の ID。
+  function outlineHeading(logical: string) {
+    if (!logical) return;
+    return mode === "rendered"
+      ? toc.headings.find((h) => h.referenceId === logical)
+      : toc.headings.find((h) => h.id === `view-${paneId}-${logical}`);
+  }
+
   function location(position: ReadingPosition): Location {
-    const id = "view-" + paneId + "-" + position.heading;
     return {
       revision,
       position,
-      heading: position.heading && toc.headings.find((h) => h.id === id)?.text,
+      heading: outlineHeading(position.heading)?.text,
     };
   }
 
@@ -84,9 +100,10 @@ export function mountReadingView(options: ViewOptions) {
     }
   }
 
-  function finishJump() {
+  function finishJump(arrived = false) {
+    if (!arrived) focus.cancel();
     if (!jump) return;
-    const { from, start } = jump;
+    const { from, start, element, drawer } = jump;
     clearTimeout(jumpStop);
     jump = undefined;
     history.stage();
@@ -94,6 +111,7 @@ export function mountReadingView(options: ViewOptions) {
       last = positions.capture();
       history.jump(tab, from, location(last));
     }
+    if (arrived) void focus.arrive(element, drawer);
   }
 
   function interrupt(event?: Event) {
@@ -123,6 +141,7 @@ export function mountReadingView(options: ViewOptions) {
 
   function restore(position: ReadingPosition, travel?: NonNullable<typeof history.request>) {
     if (!alive()) return;
+    focus.cancel();
     cancel();
     last = position;
     if (!visible()) {
@@ -148,7 +167,7 @@ export function mountReadingView(options: ViewOptions) {
         if (!travel || !history.confirm(travel)) return;
         confirmed = true;
         const heading = position.anchor ? position.heading : positions.capture().heading;
-        toc.setActiveId(heading ? "view-" + paneId + "-" + heading : null);
+        toc.setActiveId(outlineHeading(heading)?.id ?? null);
         if (workspaceStore.activePaneId === paneId && !hasFocusTrap())
           root.focus({ preventScroll: true });
       },
@@ -171,26 +190,31 @@ export function mountReadingView(options: ViewOptions) {
         if (!tab.sample) history.stage(moved ? jump.from : undefined);
       }
       clearTimeout(jumpStop);
-      jumpStop = setTimeout(finishJump, JUMP_IDLE_MS);
+      jumpStop = setTimeout(() => finishJump(true), JUMP_IDLE_MS);
     }
     record();
   }
 
   function settled() {
     onScroll();
-    finishJump();
+    finishJump(true);
     remember();
   }
 
-  function jumpTo(element: HTMLElement) {
-    if (!jump) {
-      interrupt();
-      jump = { from: location(positions.capture()), start: root.scrollTop, moved: false };
-    }
+  function jumpTo(element: HTMLElement, drawer: boolean) {
+    if (!visible() || workspaceStore.activePaneId !== paneId) return false;
+    // 折りたたみの排他展開で位置が変わる前に、最初の出発地点を保存する。
+    const from = jump?.from ?? location(positions.capture());
+    const start = jump?.start ?? root.scrollTop;
+    if (!revealHeading(root, element)) return false;
+    if (!jump) interrupt();
+    jump = { from, start, moved: jump?.moved ?? false, element, drawer };
+    focus.request();
     clearTimeout(jumpStop);
-    jumpStop = setTimeout(finishJump, JUMP_START_MS);
+    jumpStop = setTimeout(() => finishJump(true), JUMP_START_MS);
     element.scrollIntoView({ behavior: "smooth" });
-    if (root.scrollTop !== jump.start) onScroll();
+    if (root.scrollTop !== start) onScroll();
+    return true;
   }
 
   function navigate() {
@@ -294,6 +318,7 @@ export function mountReadingView(options: ViewOptions) {
     clearTimeout(jumpStop);
     if (jump) untrack(finishJump);
     inactive = true;
+    focus.destroy();
     handlers.abort();
     resize.disconnect();
     cancel();

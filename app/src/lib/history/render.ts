@@ -4,6 +4,7 @@ import { protectExternalImages } from "$lib/markdown/external-images";
 import { interceptPreviewLink, PREVIEW_LINK_SELECTOR } from "$lib/markdown/preview-links";
 import { buildToc, scrollToAnchor } from "$lib/markdown/toc-dom";
 import { namespaceViewDom } from "$lib/markdown/view-dom";
+import { lightboxStore } from "$lib/stores/lightbox.svelte";
 import { viewerPlugins } from "$lib/plugins";
 import type { MermaidLayout } from "$lib/types";
 import type { Locale } from "$lib/i18n/index.svelte";
@@ -120,6 +121,7 @@ export function createHistoryRenderer() {
     root.addEventListener("click", click);
     root.addEventListener("auxclick", interceptPreviewLink);
     cleanup.push(() => {
+      lightboxStore.closeFrom(root);
       root.removeEventListener("click", click);
       root.removeEventListener("auxclick", interceptPreviewLink);
     });

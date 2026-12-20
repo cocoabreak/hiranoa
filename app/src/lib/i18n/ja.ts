@@ -309,23 +309,6 @@ export const ja = {
     emptyPrompt: "ファイルを開くと目次が表示されます",
     outlineLimited: "見出しが多いため、目次は先頭2,000件まで表示しています",
   },
-  search: {
-    placeholder: "検索",
-    regex: "正規表現",
-    regexToggle: "正規表現モード切り替え",
-    invalid: "無効",
-    prev: "前候補",
-    next: "次候補",
-    closeBar: "検索バーを閉じる",
-    toggleResults: "検索結果一覧を切り替え",
-    results: "検索結果",
-    line: (line: number) => `${line}行`,
-    resultsLimited: "先頭500件まで表示しています",
-    highlightLimited: "強調表示の上限に達しました。検索語を絞ってください。",
-  },
-  lightbox: {
-    dialogTitle: "画像の拡大表示",
-  },
   about: {
     title: "Hiranoaについて",
     version: (version: string) => `バージョン ${version}`,

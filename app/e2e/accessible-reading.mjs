@@ -1,0 +1,299 @@
+import assert from "node:assert/strict";
+import { copyFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { URL } from "node:url";
+import { press, pointer, setPanels } from "./focus-visibility.mjs";
+
+const CTRL = 2,
+  SHIFT = 8;
+const outline = (title) => `.outline-entry[title="${title}"]`;
+const click = (driver, client, selector) => pointer(driver, client, selector, "click");
+const zoom = async (driver, percent) =>
+  driver.evaluate(`(async()=>{
+  const {settingsStore:s}=await import('/src/lib/stores/settings.svelte.ts');
+  const previous=s.settings.contentZoom;
+  s.setContentZoom(${percent});
+  return previous;
+})()`);
+const viewport = (client, width, height) =>
+  client.send("Emulation.setDeviceMetricsOverride", {
+    width,
+    height,
+    mobile: false,
+    deviceScaleFactor: 1,
+  });
+
+async function lightbox(driver, client) {
+  const diagram = ".mermaid-rendered .lightbox-trigger-button";
+  const image = ".lightbox-trigger-wrapper .lightbox-trigger-button";
+  const close = "[role=dialog] > button";
+  const percent = `document.querySelector(".lightbox .percent")?.textContent`;
+  const matrix = `new DOMMatrixReadOnly(getComputedStyle(document.querySelector(".lightbox .stage > div")).transform)`;
+  const open = async (selector) => {
+    await driver.evaluate(
+      `document.querySelector(${JSON.stringify(selector)}).focus({preventScroll:true})`
+    );
+    await press(client, "Enter", 13);
+    await driver.waitFor(`document.activeElement.matches('${close}') && ${percent}==='100%'`);
+  };
+  const closed = (selector) =>
+    driver.waitFor(
+      `!document.querySelector(".lightbox") && document.activeElement.matches('${selector}')`
+    );
+  await driver.click(outline("写真の仕分け"));
+  await driver.waitFor(
+    `document.querySelector('${diagram}') && document.querySelector('${image}')?.previousElementSibling?.naturalWidth>0`,
+    { timeoutMs: 30_000 }
+  );
+  const previous = await zoom(driver, 150);
+  try {
+    await open(diagram);
+    const svg = ".lightbox [data-hiranoa-screen] > svg";
+    assert.equal(
+      await driver.evaluate(`(()=>{
+      const copy=document.querySelector('${svg}');
+      return ["aria-labelledby","aria-describedby"].every(key=>{
+        const id=copy.getAttribute(key);
+        return id && copy.contains(document.getElementById(id)) && document.querySelectorAll('#'+CSS.escape(id)).length===1;
+      });
+    })()`),
+      true
+    );
+    await press(client, "+", 107, CTRL, "NumpadAdd");
+    await driver.waitFor(`${percent}==='120%'`);
+    await press(client, "ArrowRight", 39);
+    await driver.waitFor(`Math.abs(${matrix}.e+90)<0.1`);
+    await press(client, "=", 187, CTRL, "Equal");
+    await press(client, "+", 187, SHIFT, "Equal");
+    await driver.waitFor(`${percent}==='173%'`);
+    await press(client, "ArrowRight", 39, SHIFT);
+    await driver.waitFor(`Math.abs(${matrix}.e+327.6)<0.1`);
+    await press(client, "-", 109, CTRL, "NumpadSubtract");
+    await driver.waitFor(`${percent}==='144%'`);
+    // ネイティブメニューのアクセラレーターはキーとは別の経路で届く。
+    await driver.evaluate(
+      `window.__TAURI_INTERNALS__.invoke("plugin:event|emit", {event:"menu-action",payload:"search.open"})`
+    );
+    await press(client, "f", 70, CTRL, "KeyF");
+    await press(client, "Tab", 9, CTRL);
+    await press(client, "0", 48, CTRL, "Digit0");
+    await driver.waitFor(`${matrix}.isIdentity && !document.querySelector(".find-panel")`);
+    // 操作バーで押して背景で離すと共通の親に click が届く。
+    const point = await driver.evaluate(`(()=>{
+      const box=document.querySelector(".lightbox button:has(.lucide-plus)").getBoundingClientRect();
+      return {x:box.x+box.width/2,y:box.y+box.height/2};
+    })()`);
+    for (const [type, x, buttons] of [
+      ["mousePressed", point.x, 1],
+      ["mouseMoved", 24, 1],
+      ["mouseReleased", 24, 0],
+    ]) {
+      await client.send("Input.dispatchMouseEvent", {
+        type,
+        x,
+        y: point.y,
+        button: "left",
+        buttons,
+        clickCount: 1,
+      });
+    }
+    assert.equal(await driver.evaluate(percent), "100%");
+    await press(client, "Escape", 27);
+    await closed(diagram);
+    assert.equal(await zoom(driver, previous), 150);
+    await open(image);
+    const controls = ".lightbox [role=group] button";
+    for (let i = 6; i >= 0; i--) {
+      await press(client, "Tab", 9, SHIFT);
+      assert.equal(
+        await driver.evaluate(
+          `document.activeElement===document.querySelectorAll('${controls}')[${i}]`
+        ),
+        true
+      );
+    }
+    await press(client, "Tab", 9, SHIFT);
+    await driver.waitFor(`document.activeElement.matches('${close}')`);
+    await driver.waitFor(`document.querySelector(".lightbox img")?.naturalWidth===128`);
+    assert.equal(
+      await driver.evaluate(
+        `document.querySelector(".lightbox img").getBoundingClientRect().width`
+      ),
+      128
+    );
+    await viewport(client, 360, 356);
+    await driver.waitFor(`(()=>{
+      const bar=document.querySelector(".controls"), box=bar.getBoundingClientRect();
+      const stage=document.querySelector(".stage").getBoundingClientRect();
+      return bar.firstElementChild.offsetTop<bar.lastElementChild.offsetTop && stage.bottom<=box.top && box.bottom<=innerHeight && box.left>=0 && box.right<=innerWidth;
+    })()`);
+    const button = (s) => click(driver, client, ".lightbox .controls " + s);
+    for (let i = 0; i < 5; i++) await button("button:has(.lucide-plus)");
+    await button("button:has(.lucide-arrow-right)");
+    await driver.waitFor(`${matrix}.e<0`);
+    await button(".fit");
+    await driver.waitFor(`${matrix}.isIdentity`);
+    await click(driver, client, close);
+    await closed(image);
+  } finally {
+    if (await driver.evaluate('!!document.querySelector(".lightbox")')) await driver.click(close);
+    await zoom(driver, previous);
+    await viewport(client, 1200, 800);
+  }
+}
+
+async function outlineFocus(driver, client, open) {
+  const follow = async (title, selector = "h2", space = false) => {
+    await driver.waitFor(`!!document.querySelector('${outline(title)}')`);
+    await driver.evaluate(`document.querySelector('${outline(title)}').focus()`);
+    if (space) await press(client, " ", 32, 0, "Space");
+    else await press(client, "Enter", 13);
+    await driver.waitFor(`document.activeElement.matches('.markdown-body ${selector}') &&
+      document.activeElement.textContent.includes(${JSON.stringify(title)}) &&
+      document.activeElement.tabIndex===-1`);
+  };
+  // 移動中の見出しを通過した後も、目次と本文の現在地が一致する。
+  await follow("午後の読み合わせ");
+  await follow("午後の読み合わせ");
+  assert.equal(
+    await driver.evaluate('document.querySelector(".outline-entry[aria-current]")?.title'),
+    "午後の読み合わせ"
+  );
+  await viewport(client, 600, 680);
+  await driver.waitFor("!document.querySelector('.outline-entry')");
+  await press(client, "j", 74, CTRL, "KeyJ");
+  await follow("写真の仕分け");
+  await driver.waitFor("!document.querySelector('#toc-drawer')");
+  await press(client, "j", 74, CTRL, "KeyJ");
+  await driver.waitFor("!!document.querySelector('#toc-drawer .outline-entry')");
+  await press(client, "Escape", 27);
+  await driver.waitFor(
+    'document.activeElement.matches(".markdown-body h2") && document.activeElement.textContent==="写真の仕分け"'
+  );
+  await viewport(client, 1200, 800);
+  const source =
+    "🌿\n\n# 観察\n\n<details><summary>外側</summary><details><summary>内側</summary><h2>鳥の記録</h2></details></details>\n\n<h2 hidden>非表示</h2>\n\n## 付録\n";
+  await open("folds.md", source);
+  await follow("鳥の記録", "h2", true);
+  assert.equal(
+    await driver.evaluate("document.querySelectorAll('.markdown-body details[open]').length"),
+    2
+  );
+  await driver.evaluate(`document.querySelector('${outline("非表示")}').focus()`);
+  await press(client, "Enter", 13);
+  await driver.waitFor(
+    `document.activeElement.matches('${outline("非表示")}') && document.querySelector('.outline-entry[aria-current]')?.title==='鳥の記録'`
+  );
+  await driver.click("footer button[aria-pressed]");
+  await driver.waitFor("!!document.querySelector('[data-source-content]')");
+  await follow("付録", ".source-heading-anchor");
+  assert.equal(
+    await driver.evaluate("document.querySelector('[data-source-content]').textContent"),
+    source
+  );
+  await driver.click("footer button[aria-pressed]");
+  await driver.waitFor("!!document.querySelector('.markdown-body h2')");
+}
+
+async function searchSpeech(driver, client) {
+  const input = ".find-panel input";
+  const status = 'document.querySelector(".find-panel [role=status]")?.textContent';
+  const expectMessage = (message) => driver.waitFor(`${status}===${JSON.stringify(message)}`);
+  const query = async (text, message) => {
+    await driver.evaluate(`(()=>{
+      const input=document.querySelector('${input}');
+      input.focus();
+      input.value=${JSON.stringify(text)};
+      input.dispatchEvent(new Event("input",{bubbles:true}));
+    })()`);
+    await expectMessage(message);
+    assert.equal(await driver.evaluate(`document.activeElement.matches('${input}')`), true);
+  };
+  await press(client, "f", 70, CTRL, "KeyF");
+  await driver.waitFor(`document.activeElement.matches('${input}')`);
+  assert.equal(await driver.evaluate(status), "");
+  const first = "2件のうち、1件目";
+  await query("朝の光が水面", first);
+  await press(client, "Enter", 13);
+  await expectMessage("2件のうち、2件目");
+  await press(client, "Enter", 13, SHIFT);
+  await expectMessage(first);
+  await click(driver, client, ".find-panel button:has(.lucide-arrow-down)");
+  await expectMessage("2件のうち、2件目");
+  await click(driver, client, ".find-panel button:has(.lucide-arrow-up)");
+  await expectMessage(first);
+  await query("book.png", "本文に一致なし。原文に1件あります");
+  await press(client, "Escape", 27);
+  await driver.click("footer button[aria-pressed]");
+  await driver.waitFor("!!document.querySelector('[data-source-content]')");
+  await press(client, "f", 70, CTRL, "KeyF");
+  await driver.waitFor(
+    `document.activeElement.matches('${input}') && document.querySelector(".result-row")?.innerText.startsWith("57行")`
+  );
+  assert.equal(await driver.evaluate(status), "");
+  await press(client, "Escape", 27);
+  await driver.waitFor("!document.querySelector('[data-source-content] mark')");
+  await driver.click("footer button[aria-pressed]");
+  await driver.waitFor("!!document.querySelector('.markdown-body h2')");
+  await press(client, "f", 70, CTRL, "KeyF");
+  await driver.waitFor(`document.activeElement.matches('${input}')`);
+  await query("小さな入江", first);
+  await click(driver, client, ".find-panel .result-row:nth-child(2)");
+  await expectMessage("原文の69ぎょうめ。本文は2件のうち、2件目");
+  await query("zzz", "一致する箇所はありません");
+  assert.deepEqual(
+    await driver.evaluate(
+      `[...document.querySelectorAll(".find-panel [aria-live], .find-panel [role=status]")].map(s=>s.getAttribute("aria-atomic"))`
+    ),
+    ["true"]
+  );
+  await driver.click(".find-panel [aria-pressed]");
+  await query("[", "正規表現が正しくありません");
+  await driver.click(".find-panel [aria-pressed]");
+  await query("朝の光が水面", first);
+  await press(client, "Escape", 27);
+  await driver.waitFor("!document.querySelector('.find-panel')");
+}
+
+function language(driver, locale) {
+  return driver.evaluate(`(async()=>{
+    const {settingsStore:s}=await import('/src/lib/stores/settings.svelte.ts');
+    const previous=s.settings.language;
+    s.setLanguage(${JSON.stringify(locale)});
+    return previous;
+  })()`);
+}
+
+export async function verifyAccessibleReading(driver, workDir) {
+  await driver.evaluate("window.__e2e.resetSession()");
+  const client = await driver.connect();
+  const previous = await setPanels(driver, false, true, "toc");
+  const previousLanguage = await language(driver, "ja");
+  const dir = path.join(workDir, "fixtures");
+  const open = async (name, text) => {
+    const file = path.join(dir, name);
+    if (text !== undefined) writeFileSync(file, text);
+    await driver.evaluate(
+      `window.__e2e.openMarkdownFile(${JSON.stringify(file.replaceAll("\\", "/"))})`
+    );
+  };
+  try {
+    await viewport(client, 1200, 800);
+    for (const name of ["field-notes.md", "book.png"])
+      copyFileSync(
+        new URL(`../../docs/accessibility/stage-c/${name}`, import.meta.url),
+        path.join(dir, name)
+      );
+    await open("field-notes.md");
+    await driver.waitFor(`!!document.querySelector('${outline("写真の仕分け")}')`);
+    await lightbox(driver, client);
+    await searchSpeech(driver, client);
+    await outlineFocus(driver, client, open);
+  } finally {
+    await client.send("Emulation.clearDeviceMetricsOverride");
+    client.close();
+    await driver.evaluate("window.__e2e.resetSession()");
+    await setPanels(driver, ...previous);
+    await language(driver, previousLanguage);
+  }
+}

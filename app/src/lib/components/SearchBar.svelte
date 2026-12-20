@@ -1,18 +1,30 @@
 <script lang="ts">
   import { searchStore as sharedsearchStore } from "$lib/stores/search.svelte";
+  import { readingMessages } from "$lib/i18n/reading";
   import { i18n } from "$lib/i18n/index.svelte";
 
+  import { describeSearch } from "$lib/markdown/search-status";
+  import { lightboxStore } from "$lib/stores/lightbox.svelte";
+  import { hasFocusTrap } from "$lib/actions/focus-trap";
   import { workspaceStore } from "$lib/stores/workspace.svelte";
   import { onDestroy, tick, untrack } from "svelte";
   import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Regex, Search, X } from "@lucide/svelte";
-  let { paneId = workspaceStore.activePaneId }: { paneId?: string } = $props();
+  let {
+    paneId = workspaceStore.activePaneId,
+    view,
+    loading = false,
+  }: { paneId?: string; view?: { id?: string }; loading?: boolean } = $props();
   const searchStore = untrack(() => sharedsearchStore.forPane(paneId));
 
-  const m = $derived(i18n.m);
+  const m = $derived(readingMessages[i18n.locale]);
+  // loading の変化と、親が発行した文書・表示モードの版の変化を分ける。
+  const currentView = $derived(view);
+  const tabId = $derived(currentView?.id);
 
   let inputEl: HTMLInputElement;
   let localQuery = $state(searchStore.query);
   let debounceTimer: ReturnType<typeof setTimeout>;
+  let notifyInput = false;
   let resultsExpanded = $state(true);
   let resultsEl = $state<HTMLElement>();
   onDestroy(() => clearTimeout(debounceTimer));
@@ -28,7 +40,10 @@
     const query = searchStore.query;
     untrack(() => {
       clearTimeout(debounceTimer);
-      if (localQuery !== query) localQuery = query;
+      if (localQuery !== query) {
+        localQuery = query;
+        silence();
+      }
     });
   });
 
@@ -50,25 +65,131 @@
     });
   });
 
+  const INPUT_DELAY_MS = 150;
+  const NOTIFY_DELAY_MS = 110;
+  let composing = $state(false);
+  let request = $state.raw<{ initial: boolean; version: number }>();
+  let live = $state.raw<{ text: string; version: number }>();
+  const pending = $derived(
+    loading || composing || localQuery !== searchStore.query || searchStore.searching
+  );
+  const active = $derived(
+    searchStore.open && workspaceStore.activePaneId === paneId && !lightboxStore.open
+  );
+  const report = $derived(describeSearch(searchStore, m.search, true));
+  const spoken = $derived(
+    active && !pending && live?.version === searchStore.resultVersion ? live.text : ""
+  );
+
+  function silence() {
+    notifyInput = false;
+    request = undefined;
+    live = undefined;
+  }
+
+  function announce(kind: "query" | "move") {
+    const version = searchStore.resultVersion + (kind === "query" ? 1 : 0);
+    // 初回の通知前に移動したら、未通知の失敗理由・上限を最後の位置に添える。
+    const initial = kind === "query" || (request?.version === version && request.initial);
+    silence();
+    if (!active || !searchStore.query || hasFocusTrap()) return;
+    // 検索は本文と一覧がそろうのを待つ。前後・行の選択は現在の結果を使う。
+    request = { initial, version };
+  }
+
+  $effect(() => {
+    // 同じタブでの表示切り替えと再描画では、反映待ちの入力を残す。
+    void currentView;
+    void i18n.locale;
+    void active;
+    void searchStore.focusTick;
+    untrack(silence);
+  });
+
+  // 描画の開始時に以前の結果を破棄する。待機中に確定した新しい検索は完了まで残す。
+  $effect(() => {
+    if (loading) untrack(silence);
+  });
+
+  $effect(() => {
+    void tabId;
+    void searchStore.open;
+    untrack(() => {
+      clearTimeout(debounceTimer);
+      if (!composing) localQuery = searchStore.query;
+    });
+  });
+
+  $effect(() => {
+    const job = request;
+    if (!job || pending || !active || !searchStore.query) return;
+    if (searchStore.resultVersion !== job.version || searchStore.selectedResultLine !== null)
+      return;
+    // 原文の行を選んだときは、最寄りの一致への移動も同じ操作にまとめる。
+    const text = job.initial
+      ? report.message
+      : describeSearch(searchStore, m.search, false).message;
+    const timer = setTimeout(() => {
+      if (
+        !hasFocusTrap() &&
+        request === job &&
+        active &&
+        !pending &&
+        searchStore.resultVersion === job.version
+      )
+        live = { text, version: job.version };
+      request = undefined;
+    }, NOTIFY_DELAY_MS);
+    return () => clearTimeout(timer);
+  });
+
+  function commit() {
+    clearTimeout(debounceTimer);
+    if (searchStore.query === localQuery) return;
+    const move = notifyInput && active && !hasFocusTrap();
+    searchStore.setQuery(localQuery, move);
+    if (move) announce("query");
+  }
+
   function handleInput() {
     clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(() => searchStore.setQuery(localQuery), 150);
+    silence();
+    if (!composing) {
+      // フォーカスが検索欄の外へ移っても入力は反映し、古い通知だけを取り消す。
+      notifyInput = true;
+      debounceTimer = setTimeout(commit, INPUT_DELAY_MS);
+    }
+  }
+
+  function changeRegex() {
+    if (composing) return;
+    clearTimeout(debounceTimer);
+    searchStore.setQuery(localQuery);
+    searchStore.toggleRegex();
+    announce("query");
+  }
+
+  function move(back: boolean) {
+    if (pending || !searchStore.matchCount) return;
+    if (back) searchStore.prev();
+    else searchStore.next();
+    announce("move");
+  }
+
+  function chooseRow(index: number, line: number) {
+    searchStore.selectResult(index, line);
+    announce("move");
   }
 
   function handleKeydown(e: KeyboardEvent) {
-    if (e.isComposing) return;
+    if (e.isComposing || composing) return;
     if (e.key === "Escape") {
       e.stopPropagation();
       searchStore.closeSearch();
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (searchStore.query !== localQuery) {
-        clearTimeout(debounceTimer);
-        searchStore.setQuery(localQuery);
-        return;
-      }
-      if (e.shiftKey) searchStore.prev();
-      else searchStore.next();
+      if (searchStore.query !== localQuery) commit();
+      else move(e.shiftKey);
     }
   }
 </script>
@@ -76,8 +197,21 @@
 <div
   class="find-panel shrink-0 overflow-hidden border-b bg-chrome text-xs print:hidden"
   role="search"
+  onfocusout={(event) => {
+    if (
+      !(event.relatedTarget instanceof Node) ||
+      !event.currentTarget.contains(event.relatedTarget)
+    )
+      silence();
+  }}
 >
-  <div class="flex items-center gap-1 px-2 py-1.5">
+  {#if active}
+    <span role="status" lang={i18n.locale} aria-atomic="true" class="sr-only">{spoken}</span>
+  {/if}
+  {#if !spoken && !pending && searchStore.query}
+    <span lang={i18n.locale} class="sr-only">{report.message}</span>
+  {/if}
+  <div class="find-controls flex items-center gap-1 px-2 py-1.5">
     <div
       class="flex min-w-0 flex-1 items-center gap-1.5 rounded-md border border-input bg-background px-2 focus-within:border-primary focus-within:ring-1 focus-within:ring-primary"
     >
@@ -85,6 +219,14 @@
       <input
         bind:this={inputEl}
         bind:value={localQuery}
+        oncompositionstart={() => {
+          composing = true;
+          handleInput();
+        }}
+        oncompositionend={() => {
+          composing = false;
+          handleInput();
+        }}
         oninput={handleInput}
         onkeydown={handleKeydown}
         type="text"
@@ -95,7 +237,7 @@
     </div>
 
     <button
-      onclick={() => searchStore.toggleRegex()}
+      onclick={changeRegex}
       class="icon-button"
       class:bg-accent={searchStore.useRegex}
       title={m.search.regex}
@@ -105,26 +247,33 @@
       <Regex size={15} />
     </button>
 
-    <span class="min-w-[44px] text-center text-[11px] text-muted-foreground" aria-live="polite">
-      {#if searchStore.error}
-        {m.search.invalid}
+    <span class="min-w-[44px] text-center text-[11px] text-muted-foreground" aria-hidden="true">
+      {#if pending}
+        …
+      {:else if report.errorLabel}
+        {report.errorLabel}
+      {:else if searchStore.fragmentLimited && !searchStore.matchCount}
+        —
       {:else if searchStore.matchCount === 0}
         0/0
       {:else}
-        {searchStore.currentIndex + 1}/{searchStore.matchCount}{searchStore.truncated ? "+" : ""}
+        {searchStore.currentIndex + 1}/{searchStore.matchCount}{searchStore.truncated &&
+        !searchStore.fragmentLimited
+          ? "+"
+          : ""}
       {/if}
     </span>
 
     <button
-      onclick={() => searchStore.prev()}
-      disabled={searchStore.matchCount === 0}
+      onclick={() => move(true)}
+      disabled={pending || searchStore.matchCount === 0}
       class="icon-button"
       title={m.search.prev}
       aria-label={m.search.prev}><ArrowUp size={15} /></button
     >
     <button
-      onclick={() => searchStore.next()}
-      disabled={searchStore.matchCount === 0}
+      onclick={() => move(false)}
+      disabled={pending || searchStore.matchCount === 0}
       class="icon-button"
       title={m.search.next}
       aria-label={m.search.next}><ArrowDown size={15} /></button
@@ -140,12 +289,20 @@
     <button
       onclick={() => searchStore.closeSearch()}
       class="icon-button"
-      title={m.common.close}
+      title={i18n.m.common.close}
       aria-label={m.search.closeBar}><X size={15} /></button
     >
   </div>
 
-  {#if resultsExpanded && localQuery && localQuery === searchStore.query}
+  {#if !pending && report.warning}
+    <p
+      class="border-t px-3 py-1.5 text-xs"
+      aria-hidden={!spoken || spoken.includes(report.warning)}
+    >
+      {report.warning}
+    </p>
+  {/if}
+  {#if resultsExpanded && localQuery && !pending}
     <div class="border-t" role="region" aria-label={m.search.results}>
       {#if searchStore.results.length > 0}
         <div bind:this={resultsEl} class="max-h-[min(24vh,10rem)] overflow-y-auto px-1.5 py-1">
@@ -156,7 +313,7 @@
               class:border-primary={selectedRow === index}
               class:bg-accent={selectedRow === index}
               aria-current={selectedRow === index ? "true" : undefined}
-              onclick={() => searchStore.selectResult(index, result.line)}
+              onclick={() => chooseRow(index, result.line)}
             >
               <span class="current-indicator" aria-hidden="true"
                 >{selectedRow === index ? "▶" : ""}</span
@@ -173,18 +330,24 @@
             </button>
           {/each}
         </div>
-        {#if searchStore.resultsTruncated && !searchStore.fragmentLimited}
-          <p class="border-t px-3 py-1.5 text-xs text-muted-foreground" role="status">
+        {#if report.listLimited}
+          <p
+            class="border-t px-3 py-1.5 text-xs text-muted-foreground"
+            aria-hidden={!spoken || spoken.includes(m.search.resultsLimited)}
+          >
             {m.search.resultsLimited}
           </p>
         {/if}
-      {:else if !searchStore.error && !searchStore.fragmentLimited}
-        <p class="px-3 py-3 text-xs text-muted-foreground">0/0</p>
+      {:else if !report.warning && !searchStore.fragmentLimited}
+        <p class="px-3 py-3 text-xs text-muted-foreground" aria-hidden="true">0/0</p>
       {/if}
     </div>
   {/if}
-  {#if searchStore.fragmentLimited}
-    <p class="border-t px-3 py-1.5 text-xs text-muted-foreground" role="status">
+  {#if !pending && searchStore.fragmentLimited}
+    <p
+      class="border-t px-3 py-1.5 text-xs text-muted-foreground"
+      aria-hidden={!spoken || spoken.includes(m.search.highlightLimited)}
+    >
       {m.search.highlightLimited}
     </p>
   {/if}
@@ -230,7 +393,7 @@
     .find-panel :global(.lucide-search) {
       display: none;
     }
-    .find-panel > div:first-child {
+    .find-panel > .find-controls {
       gap: 1px;
       padding-inline: 3px;
     }

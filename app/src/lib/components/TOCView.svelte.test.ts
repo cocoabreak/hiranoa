@@ -42,12 +42,14 @@ describe("目次と戻る・進む", () => {
       capture: () => ({ top: 0, heading: "" }),
       interrupt: vi.fn(),
       leave: vi.fn(),
-      jump: () =>
+      jump: () => {
         historyStore.jump(
           tab,
           { revision: 0, position: { top: 50, heading: "intro" }, heading: "時計を二度写す" },
           { revision: 0, position: { top: 210, heading: "photos" }, heading: "写真の仕分け" }
-        ),
+        );
+        return true;
+      },
       restore: vi.fn(),
       navigate: vi.fn(() => {
         const arrival = historyStore.arrival(tab);
@@ -145,6 +147,31 @@ describe("目次と戻る・進む", () => {
     expect(back).toHaveAccessibleDescription("one.md");
     contentStore.delete(a.path);
   });
+  it("右クリックや無効な移動でドロワーを閉じず、有効な選択だけを確定する", async () => {
+    const view = attach();
+    const jump = vi.spyOn(view, "jump").mockReturnValueOnce(false).mockReturnValue(true);
+    const onselect = vi.fn();
+    const root = document.createElement("main");
+    const target = document.createElement("h3");
+    target.id = "intro";
+    root.append(target);
+    workspaceStore.setRoot(workspaceStore.activePaneId, root);
+    tocStore.setActiveId("previous");
+    render(TOCView, { onselect, drawer: true });
+    const entry = screen.getByRole("button", { name: "時計を二度写す" });
+    entry.focus();
+    await fireEvent.contextMenu(entry);
+    expect(jump).not.toHaveBeenCalled();
+    await fireEvent.click(entry);
+    expect(jump).toHaveBeenCalledWith(target, true);
+    expect(entry).toHaveFocus();
+    expect(tocStore.activeId).toBe("previous");
+    expect(onselect).not.toHaveBeenCalled();
+    await fireEvent.click(entry);
+    expect(tocStore.activeId).toBe("intro");
+    expect(onselect).toHaveBeenCalledOnce();
+  });
+
   it("見出し選択後にonselectを呼び出す", async () => {
     const onselect = vi.fn();
     const target = document.createElement("div");

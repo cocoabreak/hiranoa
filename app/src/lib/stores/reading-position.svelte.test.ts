@@ -16,7 +16,7 @@ function createView(tabId: string, overrides: Partial<ReadingView> = {}): Readin
     navigate: vi.fn(() => true),
     leave: vi.fn(),
     capture: () => current,
-    jump: vi.fn(),
+    jump: vi.fn(() => true),
     restore: vi.fn(),
     interrupt: vi.fn(),
     ...overrides,
@@ -30,7 +30,9 @@ describe("閲覧ビューと分割の一時位置", () => {
       right = createView("tab2");
     store.attach("left", left);
     store.jump("left", button);
-    expect(left.jump).toHaveBeenCalledWith(button);
+    expect(left.jump).toHaveBeenCalledWith(button, false);
+    store.jump("left", button, true);
+    expect(left.jump).toHaveBeenLastCalledWith(button, true);
     store.queue("right", "tab2", store.preserve("left"));
     expect(left.leave).toHaveBeenCalledOnce();
     expect(left.restore).toHaveBeenCalledWith(current);

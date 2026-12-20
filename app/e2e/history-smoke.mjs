@@ -46,7 +46,7 @@ function git(...args) {
 }
 function markdown(timeout, extra) {
   return (
-    `---\ntitle: Guide\n---\n# Connection guide\n\nTimeout: ${timeout} seconds.\n\n${extra}\n\n[Jump to last step](#step-34) · [Other document](../secret.md)\n\n![Versioned image](assets/example.svg)\n\n\`\`\`mermaid\ngraph LR\n  A[Start] --> B[Done]\n\`\`\`\n\nMath: $\\frac{1}{2}$.\n\n` +
+    `---\ntitle: Guide\n---\n# Connection guide\n\nTimeout: ${timeout} seconds.\n\n${extra}\n\n[Jump to last step](#step-34) · [Other document](../secret.md)\n\n![Versioned image](assets/example.svg)\n\n<div class="markdown-body">\n\n\`\`\`mermaid\ngraph LR\n  A[Start] --> B[Done]\n\`\`\`\n\n</div>\n\nMath: $\\frac{1}{2}$.\n\n` +
     '\n```mermaid\n%%{init: {"themeCSS":".node rect {fill:url(https://example.invalid/history-probe.svg)}"}}%%\nflowchart TD\nA[probe]\n```\n\n' +
     `| Setting | Package name |\n| --- | --- |\n| Theme | ${"Example".repeat(40)} |\n\n` +
     Array.from({ length: 35 }, (_, i) => `## Step ${i}\n\nRead section ${i}.\n`).join("\n") +
@@ -198,8 +198,23 @@ try {
   await driver.waitFor(
     `document.querySelectorAll('.history-document img[src^="data:"]').length === 2`
   );
+  // プレビューの差し替え中に古い図や、別のペインの同名ボタンへ戻らない。
+  const expand = ".history-document .markdown-body .mermaid-rendered .lightbox-trigger-button";
+  const enlarge = async () => {
+    await driver.waitFor(`document.querySelector('${expand}')`, { timeoutMs: 30000 });
+    assert.equal(await driver.click(expand), "OK");
+    await driver.waitFor(
+      `document.activeElement.matches('.lightbox > button') && document.querySelector('.history-view').inert`
+    );
+  };
+  const disposed = () =>
+    driver.waitFor(
+      `!document.querySelector('.lightbox') && !document.activeElement.matches('.lightbox-trigger-button')`
+    );
+  await enlarge();
   writeFileSync(asset, svg("#336655", "refreshed-image"));
   await button("Refresh comparison");
+  await disposed();
   await waitReady();
   await driver.waitFor(
     `(()=>{const img=document.querySelectorAll('.history-document img')[1];return img?.src.startsWith('data:')&&atob(img.src.split(',')[1]).includes('refreshed-image')})()`
@@ -305,7 +320,9 @@ try {
   );
   client.close();
   globalThis.console.log("PASS source diff / corresponding scroll / narrow layout");
+  await enlarge();
   await button("Close comparison");
+  await disposed();
   await driver.waitFor(`!document.querySelector('.history-view')`);
   const after = await evaluate(
     `(async()=>({tabs:(await import('/src/lib/stores/tab.svelte.ts')).tabStore.allTabs.map(t=>t.id),panes:[...(await import('/src/lib/stores/workspace.svelte.ts')).workspaceStore.paneIds]}))()`

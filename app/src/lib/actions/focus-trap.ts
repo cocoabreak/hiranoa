@@ -1,5 +1,27 @@
 export interface FocusTrapOptions {
   onEscape: () => void;
+  restoreFocus?: () => boolean;
+}
+
+// 目次からの移動先は blur 時に tabindex を外す。ドロワーを取り消した場合は
+// 同じビューの寿命内だけ、復帰時に同じ方法でフォーカスを渡す。
+const temporaryTargets = new WeakMap<HTMLElement, AbortSignal>();
+export function focusReadingTarget(element: HTMLElement, lifetime: AbortSignal) {
+  if (lifetime.aborted) return;
+  if (!element.hasAttribute("tabindex")) {
+    element.tabIndex = -1;
+    temporaryTargets.set(element, lifetime);
+    const release = () => {
+      element.removeEventListener("blur", release);
+      lifetime.removeEventListener("abort", release);
+      temporaryTargets.delete(element);
+      if (element.getAttribute("tabindex") === "-1") element.removeAttribute("tabindex");
+    };
+    element.addEventListener("blur", release);
+    lifetime.addEventListener("abort", release, { once: true });
+    element.focus({ preventScroll: true });
+    if (document.activeElement !== element) release();
+  } else element.focus({ preventScroll: true });
 }
 
 const activeTraps = new Set<HTMLElement>();
@@ -28,6 +50,7 @@ export function focusTrap(node: HTMLElement, initial: FocusTrapOptions) {
   let options = initial;
   const previousFocus =
     document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const previousLifetime = previousFocus && temporaryTargets.get(previousFocus);
 
   queueMicrotask(() => {
     if (!node.isConnected || !activeTraps.has(node)) return;
@@ -70,11 +93,13 @@ export function focusTrap(node: HTMLElement, initial: FocusTrapOptions) {
       node.removeEventListener("keydown", handleKeydown);
       // A different trigger can take focus while replacing one drawer with another.
       if (
+        options.restoreFocus?.() !== false &&
         previousFocus?.isConnected &&
         (node.contains(document.activeElement) || document.activeElement === document.body)
-      )
-        // 本文で開いた目次やパレットを閉じる際、選択した移動先を上書きしない。
-        previousFocus.focus({ preventScroll: true });
+      ) {
+        if (previousLifetime) focusReadingTarget(previousFocus, previousLifetime);
+        else previousFocus.focus({ preventScroll: true });
+      }
     },
   };
 }

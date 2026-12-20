@@ -12,7 +12,6 @@
   import WorkspaceView from "$lib/components/WorkspaceView.svelte";
   import { workspaceStore } from "$lib/stores/workspace.svelte";
   import StatusBar from "$lib/components/StatusBar.svelte";
-  import Lightbox from "$lib/components/Lightbox.svelte";
   import SessionRestoreToast from "$lib/components/SessionRestoreToast.svelte";
   import UpdateNotification from "$lib/components/UpdateNotification.svelte";
   import QuickOpen from "$lib/components/QuickOpen.svelte";
@@ -22,6 +21,7 @@
   import { tabStore } from "$lib/stores/tab.svelte";
   import { explorerStore } from "$lib/stores/explorer.svelte";
   import { uiStore } from "$lib/stores/ui.svelte";
+  import Lightbox from "$lib/components/Lightbox.svelte";
   import { lightboxStore } from "$lib/stores/lightbox.svelte";
   import { sessionRestorePromptStore } from "$lib/stores/session-restore-prompt.svelte";
   import { historyStore } from "$lib/stores/history.svelte";
@@ -496,6 +496,7 @@
     function handleMouseUp(e: MouseEvent) {
       if (e.button !== 3 && e.button !== 4) return;
       e.preventDefault();
+      if (lightboxStore.open) return;
       runCommand(e.button === 3 ? "nav.back" : "nav.forward");
     }
 
@@ -514,6 +515,17 @@
 
   $effect(() => {
     function handleKeydown(e: KeyboardEvent) {
+      if (lightboxStore.open) {
+        // ダイアログ以外に届いたキーも背後に渡さない。
+        if (e.key === "Escape" && !e.isComposing) void lightboxStore.close();
+        if (
+          keymap[comboFromEvent(e) ?? ""] ||
+          e.key === "F5" ||
+          ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r")
+        )
+          e.preventDefault();
+        return;
+      }
       if (uiStore.layoutsOpen || uiStore.gitHistory || sessionRestorePromptStore.restoring) {
         if (uiStore.gitHistory && keymap[comboFromEvent(e) ?? ""]) e.preventDefault();
         if (e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r"))
@@ -646,7 +658,12 @@
 
     keepListener(
       listen<string>("menu-action", (event) => {
-        if (uiStore.layoutsOpen || uiStore.gitHistory || sessionRestorePromptStore.restoring)
+        if (
+          lightboxStore.open ||
+          uiStore.layoutsOpen ||
+          uiStore.gitHistory ||
+          sessionRestorePromptStore.restoring
+        )
           return;
         runCommand(event.payload);
       })
@@ -659,7 +676,10 @@
   });
 </script>
 
-<div class="print-expand flex h-screen flex-col overflow-hidden bg-background text-foreground">
+<div
+  inert={lightboxStore.open}
+  class="print-expand flex h-screen flex-col overflow-hidden bg-background text-foreground"
+>
   <Titlebar />
   <div class="print-expand flex min-h-0 flex-1" inert={sessionRestorePromptStore.restoring}>
     <ActivityBar />

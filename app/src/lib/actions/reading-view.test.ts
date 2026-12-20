@@ -1,4 +1,5 @@
 import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
+import { tick } from "svelte";
 import { mountReadingView } from "./reading-view";
 import { focusTrap } from "./focus-trap";
 import { workspaceStore } from "$lib/stores/workspace.svelte";
@@ -69,6 +70,14 @@ function setup(loading = false) {
   const tab = { id: "a", path: "a.md", title: "a" };
   tabStore.addOrActivate(tab);
   historyStore.record(tab);
+  tocStore.setHeadings(
+    ["start", "end"].map((referenceId) => ({
+      referenceId,
+      id: `view-${paneId}-${referenceId}`,
+      text: referenceId,
+      level: 2,
+    }))
+  );
   const stop = mountReadingView({
     paneId,
     root,
@@ -98,6 +107,77 @@ function setup(loading = false) {
     resize: (value: number) => (width = value),
   };
 }
+
+describe("目次の明示選択とフォーカス", () => {
+  it("到着してから見出しに1回だけ渡し、次の移動で仮の tabindex を外す", async () => {
+    const { root, end, jumpTo } = setup();
+    const focus = vi.spyOn(end, "focus");
+    root.focus();
+    jumpTo(690);
+    expect(root).toHaveFocus();
+    root.dispatchEvent(new Event("scrollend"));
+    tocStore.setActiveId("start");
+    await tick();
+    expect(end).toHaveFocus();
+    expect(end).toHaveAttribute("tabindex", "-1");
+    expect(tocStore.activeId).toBe("end");
+    root.dispatchEvent(new Event("scrollend"));
+    await tick();
+    expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+    root.focus();
+    expect(end).not.toHaveAttribute("tabindex");
+    jumpTo(690);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(end).toHaveFocus();
+  });
+
+  it.each(["wheel", "focus", "replace", "invisible", "keypress"])(
+    "移動中の %s で読み上げ位置の変更を取り消す",
+    async (kind) => {
+      const { root, end, jumpTo, replace, hide } = setup();
+      jumpTo(690);
+      if (kind === "wheel") root.dispatchEvent(new WheelEvent("wheel"));
+      if (kind === "focus") root.focus();
+      if (kind === "replace") replace();
+      if (kind === "invisible") hide();
+      if (kind === "keypress") document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" }));
+      root.dispatchEvent(new Event("scrollend"));
+      await vi.advanceTimersByTimeAsync(300);
+      expect(end).not.toHaveFocus();
+      expect(end).not.toHaveAttribute("tabindex");
+    }
+  );
+
+  it("入れ子の折りたたみは対象の祖先だけを開き、隠された選択先は履歴を変えない", async () => {
+    const { root, end, paneId, jumpTo } = setup();
+    const parent = document.createElement("details");
+    const inner = document.createElement("details");
+    const other = document.createElement("details");
+    inner.append(end);
+    parent.append(inner);
+    root.append(parent, other);
+    end.hidden = true;
+    expect(store.jump(paneId, end)).toBe(false);
+    expect(parent.open).toBe(false);
+    expect(historyCandidate(-1, paneId)).toBeUndefined();
+    end.hidden = false;
+    jumpTo(690);
+    expect([parent.open, inner.open, other.open]).toEqual([true, true, false]);
+    root.dispatchEvent(new Event("scrollend"));
+    await tick();
+    expect(end).toHaveFocus();
+    expect(historyCandidate(-1, paneId)?.location?.position.top).toBe(90);
+  });
+
+  it("ドロワーを閉じてから見出しだけが消えたときは同じ本文に戻す", async () => {
+    const { root, end, paneId } = setup();
+    end.scrollIntoView = vi.fn();
+    expect(store.jump(paneId, end, true)).toBe(true);
+    end.remove();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(root).toHaveFocus();
+  });
+});
 
 describe("表示中のタブと目次移動", () => {
   it("再描画中に失効した地点を飛ばして別文書へ戻っても、出発地点を先頭で上書きしない", async () => {
@@ -235,6 +315,19 @@ describe("表示中のタブと目次移動", () => {
     }
     jumpTo(110);
     expect(historyCandidate(-1, paneId)?.location?.position.top).toBe(30);
+  });
+
+  it("見出しの ID が他の要素と重複していても履歴の説明と目次の現在地を見出しに戻す", () => {
+    const { root, paneId, jumpTo } = setup();
+    const id = `view-${paneId}-start--duplicate-1`;
+    tocStore.setHeadings([{ id, referenceId: "start", text: "冒頭", level: 2 }]);
+    jumpTo(690);
+    root.dispatchEvent(new Event("scrollend"));
+    expect(historyCandidate(-1, paneId)?.location?.heading).toBe("冒頭");
+    void navigateHistory(-1);
+    vi.advanceTimersByTime(80);
+    expect(tocStore.activeId).toBe(id);
+    expect(root).toHaveFocus();
   });
 
   it("実移動時だけ記録して到着後の再選択では保持し、本文に戻る", () => {
