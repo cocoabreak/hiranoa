@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { navigateHistory, historyCandidate } from "./history-actions";
+import { navigateHistory, historyCandidate, navigationFor } from "./history-actions";
 import { openMarkdownFile, openSourceMarkdown } from "./file-actions";
 import { authorizeArchivePath } from "./security";
 import { documentKey, registerZipSource, rememberDocument } from "$lib/document-sources";
 import { historyStore } from "$lib/stores/history.svelte";
+import { searchStore } from "$lib/stores/search.svelte";
 import { workspaceStore } from "$lib/stores/workspace.svelte";
 import { tabStore } from "$lib/stores/tab.svelte";
 import type { DocumentSourceInfo, Tab } from "$lib/types";
@@ -68,6 +69,43 @@ beforeEach(() => {
 });
 
 describe("navigateHistory", () => {
+  it("再描画中の検索を一度だけ閉じて起点へ戻り、さらに戻る際の ZIP 再認可も省略しない", async () => {
+    closedZip();
+    const current = file("current.md");
+    const navigation = navigationFor(workspaceStore.activePaneId);
+    searchStore.openSearch();
+    searchStore.setQuery("word");
+    historyStore.startSearch(current, {
+      revision: 0,
+      heading: "検索前",
+      position: { top: 60, heading: "before" },
+    });
+    historyStore.previewSearch(true, { top: 710, away: true, closedTop: 710, closedAway: true });
+    historyStore.update(current, {
+      revision: 0,
+      heading: "検索先",
+      position: { top: 710, heading: "after" },
+    });
+    expect(navigation.label(-1)).toBe("検索前");
+    await navigateHistory(1);
+    expect(searchStore.open).toBe(true);
+    expect(historyStore.entries).toHaveLength(3);
+    await navigateHistory(-1);
+    expect(searchStore.open).toBe(false);
+    expect(searchStore.query).toBe("word");
+    expect(display().id).toBe(current.id);
+    expect(historyStore.current.positions.rendered?.position.top).toBe(60);
+    expect(navigation.label(1)).toBe("検索先");
+    expect(authorizeArchivePath).not.toHaveBeenCalled();
+    vi.mocked(authorizeArchivePath).mockResolvedValue(false);
+    await navigateHistory(-1);
+    expect(authorizeArchivePath).toHaveBeenCalledOnce();
+    expect(tabStore.activeTabId).toBe(current.id);
+    expect(historyStore.current.positions.rendered?.position.top).toBe(60);
+    expect(historyStore.entries).toHaveLength(4);
+    expect(navigation.label(1)).toBe("検索先");
+  });
+
   it("解除済みZIPソースを再登録し、現在の履歴キーを新しいSource IDへ更新する", async () => {
     closedZip();
     vi.mocked(openSourceMarkdown).mockImplementationOnce(async (_, source, _confirm, target) => {

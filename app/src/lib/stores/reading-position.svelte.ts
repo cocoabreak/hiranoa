@@ -13,6 +13,10 @@ export interface ReadingView extends Identity {
   capture(): ReadingPosition;
   restore(position: ReadingPosition): void;
   jump(target: HTMLElement, drawer: boolean): boolean;
+  startSearch(): void;
+  scrollToMatch(target: HTMLElement, fromGlobal?: boolean): "waiting" | void;
+  stopSearchMove(): void;
+  finishSearch(): void;
   interrupt(): void;
   leave(): void;
   navigate(): boolean;
@@ -65,7 +69,9 @@ export function createReadingPositionStore() {
     },
     interrupt(paneId: string) {
       pending.delete(paneId);
-      active(paneId)?.interrupt();
+      const view = active(paneId);
+      view?.interrupt();
+      view?.finishSearch();
     },
     jump(paneId: string, target: HTMLElement, drawer = false) {
       const view = active(paneId);

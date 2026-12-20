@@ -5,6 +5,7 @@ import { readingPositionStore } from "$lib/stores/reading-position.svelte";
 import { tabStore } from "$lib/stores/tab.svelte";
 import { contentStore } from "$lib/stores/content.svelte";
 import { panels } from "./panels.svelte";
+import { searchStore } from "$lib/stores/search.svelte";
 
 // ペインの取得と候補の参照を分離する。遅延生成したストアでも最初の訪問から
 // Titlebar の両方向の derived が entries と現在地の変更を購読できるようにする。
@@ -37,6 +38,9 @@ export async function navigateHistory(direction: Direction): Promise<void> {
   if (!historyCandidate(direction, paneId)) return;
   const pending = history.request;
   if (pending?.valid() && !pending.retry && pending.direction === direction) return;
+
+  const search = searchStore.forPane(paneId);
+  if (search.open) search.closeSearch();
 
   // 進行中の滑らかなスクロールをここで精算し、実際の停止位置から引き直す。
   const view = readingPositionStore.active(paneId);

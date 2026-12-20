@@ -1,4 +1,7 @@
+import { flushSync } from "svelte";
 import { createPaneScopedStore } from "./workspace.svelte";
+import { readingPositionStore } from "./reading-position.svelte";
+import { tabStore } from "./tab.svelte";
 import type { SearchError } from "$lib/markdown/search-highlight";
 import type { SearchResultItem } from "$lib/markdown/search-results";
 
@@ -10,7 +13,7 @@ export interface PersistedSearchState {
 
 const MAX_PERSISTED_QUERY_LENGTH = 10_000;
 
-function createSearchStore() {
+function createSearchStore(paneId: string) {
   let open = $state(false);
   let focusTick = $state(0);
   let query = $state("");
@@ -108,12 +111,19 @@ function createSearchStore() {
     get focusTick() {
       return focusTick;
     },
-    openSearch() {
+    openSearch(from?: "global") {
+      const view = readingPositionStore.active(paneId);
+      // 全文検索の最初の行指定は、開いた文書の到着位置として扱う。
+      if (from === "global") tabStore.forPane(paneId).finishSearch();
+      else if (!open) view?.startSearch();
       focusTick++;
       scrollOnChange = true;
       open = true;
     },
     closeSearch() {
+      const wasOpen = open;
+      const view = open ? readingPositionStore.active(paneId) : undefined;
+      view?.stopSearchMove();
       scrollOnChange = true;
       // queryは残す（再度Ctrl+Fで開いたときに前回検索語を再利用できる）
       open = false;
@@ -130,8 +140,13 @@ function createSearchStore() {
       selectedResultLine = null;
       targetLine = null;
       lineRequestValid = undefined;
+      // 一覧を外して本文の高さが確定してから、直後の「戻る」より先に確定する。
+      if (view) flushSync();
+      if (wasOpen) tabStore.forPane(paneId).finishSearch(true);
     },
     setQuery(q: string, scroll = true) {
+      if (scroll && open && q && q !== query && targetLine === null)
+        readingPositionStore.active(paneId)?.startSearch();
       scrollOnChange = scroll;
       query = q;
     },
@@ -143,11 +158,13 @@ function createSearchStore() {
     },
     takeTargetLine() {
       const line = !lineRequestValid || lineRequestValid() ? targetLine : null;
+      if (targetLine !== null && line === null) scrollOnChange = false;
       targetLine = null;
       lineRequestValid = undefined;
       return line;
     },
     selectResult(index: number, line: number) {
+      readingPositionStore.active(paneId)?.startSearch();
       selectedResultIndex = index;
       selectedResultLine = line;
       resultSelectionVersion++;
@@ -160,6 +177,7 @@ function createSearchStore() {
       navVersion++;
     },
     toggleRegex() {
+      if (open) readingPositionStore.active(paneId)?.startSearch();
       scrollOnChange = true;
       useRegex = !useRegex;
     },
@@ -208,12 +226,14 @@ function createSearchStore() {
     },
     next() {
       if (matchCount === 0) return;
+      readingPositionStore.active(paneId)?.startSearch();
       currentIndex = (currentIndex + 1) % matchCount;
       selectedResultIndex = -1;
       navVersion++;
     },
     prev() {
       if (matchCount === 0) return;
+      readingPositionStore.active(paneId)?.startSearch();
       currentIndex = (currentIndex - 1 + matchCount) % matchCount;
       selectedResultIndex = -1;
       navVersion++;

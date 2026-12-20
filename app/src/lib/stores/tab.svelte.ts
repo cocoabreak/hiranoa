@@ -54,11 +54,23 @@ export function createTabStore(paneId?: string) {
   const closingIds = new Set<string>();
   const pendingCloseOperations = paneId ? workspacePendingCloses : new Set<Promise<void>>();
 
+  function finishSearch(panelClosed = false) {
+    if (!paneId) return;
+    readingPositionStore.active(paneId)?.finishSearch();
+    // 描画待ちで本文がなければ、変更前のタブと版が一致する最後の位置を使う。
+    const history = historyStore.forPane(paneId);
+    if (history.search) {
+      const tab = tabs.find((t) => t.id === activeTabId);
+      history.finishLastSearch(tab, tab ? contentStore.revision(tab.path) : 0, panelClosed);
+    }
+  }
+
   function select(id: string) {
     if (paneId && id !== activeTabId) {
       const history = historyStore.forPane(paneId);
       const active = tabs.find((t) => t.id === activeTabId);
       if (active && history.request?.tabId === active.id) history.interrupt(active);
+      finishSearch();
       readingPositionStore.active(paneId)?.leave();
     }
     activeTabId = id;
@@ -116,6 +128,7 @@ export function createTabStore(paneId?: string) {
   }
 
   return {
+    finishSearch,
     get tabs() {
       return tabs;
     },
@@ -125,11 +138,11 @@ export function createTabStore(paneId?: string) {
     get canReopenClosedTab() {
       return closed.entries.length > 0;
     },
-    addOrActivate(tab: Tab) {
+    addOrActivate(tab: Tab, activate = true) {
       closed.entries = closed.entries.filter((entry) => !representsSameDocument(entry.tab, tab));
       const existing = tabs.find((t) => representsSameDocument(t, tab));
       if (existing) {
-        select(existing.id);
+        if (activate) select(existing.id);
       } else {
         if (allTabs().length >= MAX_WORKSPACE_TABS) return;
         if (tab.pinned) {
@@ -139,7 +152,7 @@ export function createTabStore(paneId?: string) {
         } else {
           tabs = [...tabs, tab];
         }
-        select(tab.id);
+        if (activate) select(tab.id);
       }
     },
     close: closeTab,
@@ -199,6 +212,7 @@ export function createTabStore(paneId?: string) {
         viewMode(active) !== viewMode({ ...active, ...updates })
       ) {
         historyStore.forPane(paneId).interrupt(active);
+        finishSearch();
         readingPositionStore.active(paneId)?.leave();
       }
       tabs = tabs.map((t) => (t.id === id ? { ...t, ...updates } : t));
@@ -251,6 +265,15 @@ export function createTabStore(paneId?: string) {
 
 const workspaceClosed = $state({ entries: [] as ClosedTabEntry[] });
 const scopedTabs = createPaneScopedStore((id) => createTabStore(id));
+
+// 版番号はキャッシュ全体で一意。非表示や再描画中で本文を測れない側も対象にする。
+contentStore.onBeforeRevisionChange((revision) => {
+  for (const id of workspaceStore.paneIds) {
+    if (historyStore.forPane(id).search?.origin.revision === revision)
+      scopedTabs.forPane(id).finishSearch();
+  }
+});
+
 function allWorkspaceTabs(): Tab[] {
   return workspaceStore.paneIds.flatMap((id) => scopedTabs.forPane(id).tabs);
 }

@@ -10,7 +10,7 @@
 
 [第3段階 3-A の対応状況一覧](../docs/accessibility/status-20261220-3a.md)に全 28 項目の判定と残る課題をまとめた。基本方針の案と確認用チェックリストは[アクセシビリティガイドライン（検討案）](../docs/accessibility.md)を参照。
 
-[第3段階 3-B の手動確認](../docs/accessibility/assessment-20261220-3b.md)では、目次から移動する前の行に「戻る」1 回で復帰できた。[次の改善候補](../docs/accessibility/assessment-20261220-3b.md#残る課題と優先順位)の上位は、文書内検索後の閲覧位置への復帰と、横長の表を読んだ後も次の段落の先頭が見えるようにすること。
+[第3段階 3-B の手動確認](../docs/accessibility/assessment-20261220-3b.md)では、目次から移動する前の行に「戻る」1 回で復帰できた。[次の改善候補](../docs/accessibility/assessment-20261220-3b.md#残る課題と優先順位)の第 1 位は[文書内検索とナビゲーション履歴の統合](specs/in-file-search-history/requirements.md)で対応した。第 2 位の課題は、横長の表を右端まで読むと次の段落の先頭が隠れること。
 
 [第2段階 C の改善候補](../docs/accessibility/assessment-20261219-c.md#実施順の案)のうち、第1グループは[操作位置の視認性向上](specs/focus-and-pane-visibility/requirements.md)、第2グループは[閲覧位置の保持とナビゲーション履歴の統合](specs/reading-position-restoration/requirements.md)、第3グループは[配色と目印の視認性向上](specs/color-and-marker-visibility/requirements.md)、第4グループは[図・画像の拡大操作と読み上げの改善](specs/lightbox-and-screen-reader/requirements.md)で対応した。
 
@@ -91,6 +91,7 @@
 | [キーボード操作](specs/keyboard-shortcuts/requirements.md)と[アクセシビリティ](specs/accessibility/requirements.md) | ファイル操作、タブ切り替え、パネルの開閉にショートカットを使える。設定とライトボックスではフォーカスを画面内に保ち、閉じると元の要素に戻す。検索件数の変化を読み上げ用に通知する。 |
 | [操作位置の視認性向上](specs/focus-and-pane-visibility/requirements.md) | キーで選んだコピー・拡大ボタンを枠で囲む。分割中は操作側を上端線と背景色で示し、幅に応じて「操作中」を添える。選択タブの線は下端に移す。 |
 | [閲覧位置の保持とナビゲーション履歴の統合](specs/reading-position-restoration/requirements.md) | 目次ジャンプとファイルの切り替えを、タイトルバーの「戻る・進む」、Alt+← / →、マウス、パレットから順にたどれる。履歴は各ペインで最大 50 件。分割・幅変更・解除時は段落の途中や図内の位置も保つ。 |
+| [文書内検索とナビゲーション履歴の統合](specs/in-file-search-history/requirements.md) | 検索で別の箇所へ移動した後は「戻る」1 回で元の行へ戻れる。「進む」で検索先の続きを読み直し、以前の「進む」先もたどれる。 |
 | [パネルの幅](specs/panel-resize/requirements.md) | 常時表示のサイドバーと目次はドラッグやキーボードで 160～480 px に調整でき、幅を保存する。境界のダブルクリックで既定幅に戻す。 |
 | [本文のズーム](specs/content-zoom/requirements.md)と[画像・Mermaid の拡大](specs/image-zoom/requirements.md) | 本文の倍率は両ペインで共通（50～200%）で、ステータスバーでリセットできる。画像や図はライトボックスで拡大・移動できる。 |
 | [コードのコピー](specs/code-copy/requirements.md)と[読了時間](specs/reading-stats/requirements.md) | 色付けしたコードブロックにコピーボタンを表示する。文字数または単語数と推定読了時間の計算からコードブロックや図を除く。 |

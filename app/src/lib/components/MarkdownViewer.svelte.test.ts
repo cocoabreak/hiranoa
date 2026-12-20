@@ -8,13 +8,14 @@ import { lightboxStore } from "$lib/stores/lightbox.svelte";
 import { i18n } from "$lib/i18n/index.svelte";
 import { readingMessages } from "$lib/i18n/reading";
 import { searchStore } from "$lib/stores/search.svelte";
+import { sessionUiStateStore } from "$lib/stores/session-ui-state.svelte";
 import { contentStore } from "$lib/stores/content.svelte";
 import { readingPositionStore } from "$lib/stores/reading-position.svelte";
 import { tabStore } from "$lib/stores/tab.svelte";
 import { workspaceStore } from "$lib/stores/workspace.svelte";
 import { historyStore } from "$lib/stores/history.svelte";
 import { documentAnchorStore } from "$lib/stores/document-anchor.svelte";
-import { captureOpenTarget, navigateOpenedAnchor } from "$lib/actions/workspace-actions";
+import { captureOpenTarget, navigateOpenedAnchor, splitView } from "$lib/actions/workspace-actions";
 import { navigateHistory } from "$lib/actions/history-actions";
 import { scrollToAnchor } from "$lib/markdown/toc-dom";
 import MarkdownViewer from "./MarkdownViewer.svelte";
@@ -182,7 +183,9 @@ describe("描画待ちの移動要求", () => {
   });
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     workspaceStore.reset();
+    sessionUiStateStore.clear();
     for (const t of [first, second]) contentStore.delete(t.path);
     vi.mocked(searchPage).mockReset();
     vi.mocked(scrollToAnchor).mockReset();
@@ -346,6 +349,302 @@ describe("描画待ちの移動要求", () => {
     await screen.findByText("次の文書");
   });
 
+  async function searchView(wait?: Promise<void>, initial?: Promise<void>, redraw?: Promise<void>) {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"],
+    });
+    let rendered = false;
+    vi.mocked(createMarkdownRenderSession).mockReturnValue({
+      render: vi.fn(async () => {
+        await (rendered ? redraw : initial);
+        rendered = true;
+        return { html: "<p>word word</p>", frontmatter: null };
+      }),
+      cancel: vi.fn(),
+    });
+    const scrolled = vi.fn();
+    vi.mocked(searchPage).mockImplementation(async (root, _raw, query, _regex, _source, signal) => {
+      if (query === "word") await wait;
+      const marks = [320, 640].map((top) => {
+        const mark = document.createElement("mark");
+        if (root && !signal.aborted) root.append(mark);
+        mark.scrollIntoView = () => {
+          scrolled(top);
+          root!.scrollTop = top;
+          root!.dispatchEvent(new Event("scroll"));
+          root!.dispatchEvent(new Event("scrollend"));
+        };
+        return mark;
+      });
+      return {
+        marks,
+        lines: [1, 15],
+        error: null,
+        sourceError: null,
+        truncated: false,
+        fragmentLimited: false,
+        results: { items: [], truncated: false },
+      };
+    });
+    tabStore.addOrActivate(first);
+    historyStore.record(first);
+    sessionUiStateStore.restoreScrollPositions(first.id, { rendered: 110 });
+    render(MarkdownViewer);
+    const root = screen.getByRole("main");
+    Object.defineProperties(root, {
+      clientWidth: { value: 450, configurable: true },
+      clientHeight: { value: 210 },
+      scrollHeight: { value: 1300 },
+    });
+    await vi.advanceTimersByTimeAsync(80);
+    return { root, scrolled };
+  }
+
+  it("初回描画中の検索では復元後の行を使い、一覧・次候補を重複して扱わない", async () => {
+    const initial = Promise.withResolvers<void>();
+    const { root, scrolled } = await searchView(undefined, initial.promise);
+    searchStore.openSearch();
+    searchStore.setQuery("word");
+    await tick();
+    expect(historyStore.search).toBeUndefined();
+    initial.resolve();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(historyStore.search?.origin.position.top).toBe(110);
+    expect(root.scrollTop).toBe(320);
+    searchStore.selectResult(1, 15);
+    await vi.advanceTimersByTimeAsync(120);
+    expect(root.scrollTop).toBe(640);
+    searchStore.next();
+    await vi.advanceTimersByTimeAsync(120);
+    expect(scrolled.mock.calls).toEqual([[320], [640], [320]]);
+    searchStore.closeSearch();
+    expect(historyStore.entries.map((e) => e.positions.rendered?.position.top)).toEqual([110, 320]);
+    expect(document.querySelector(".find-panel")).toBeNull();
+  });
+
+  it.each(["閉じる", "ホイール", "ペインを往復", "文書更新", "別タブ", "次の語", "破棄"])(
+    "遅れた文書内検索の完了より後の操作を優先する（%s）",
+    async (action) => {
+      const gate = Promise.withResolvers<void>();
+      const { root, scrolled } = await searchView(gate.promise);
+      const pane = workspaceStore.activePaneId;
+      searchStore.openSearch();
+      searchStore.setQuery("word");
+      await tick();
+      expect(searchStore.searching).toBe(true);
+      if (action === "閉じる") searchStore.closeSearch();
+      if (action === "ホイール") root.dispatchEvent(new WheelEvent("wheel"));
+      if (action === "ペインを往復") {
+        workspaceStore.activate(workspaceStore.addPane()!);
+        workspaceStore.activate(pane);
+      }
+      if (action === "文書更新")
+        contentStore.set(first.path, {
+          raw: "changed",
+          safeOutline: [],
+          safeOutlineTruncated: false,
+        });
+      if (action === "別タブ") tabStore.addOrActivate(second);
+      if (action === "次の語") searchStore.setQuery("next");
+      if (action === "破棄") {
+        workspaceStore.addPane();
+        workspaceStore.removePane(pane);
+        cleanup();
+      }
+      await vi.advanceTimersByTimeAsync(80);
+      gate.resolve();
+      await vi.advanceTimersByTimeAsync(240);
+      expect(scrolled).toHaveBeenCalledTimes(action === "次の語" ? 1 : 0);
+      expect(historyStore.entries.length).toBeLessThanOrEqual(1);
+      if (action === "閉じる" || action === "破棄") {
+        expect(vi.mocked(searchPage).mock.calls[0][5].aborted).toBe(true);
+        expect(historyStore.search).toBeUndefined();
+        expect(document.querySelector(".find-panel [role=status]")).toBeNull();
+      }
+    }
+  );
+
+  it.each([70, 170, 230])(
+    "入力から %i ms 後のホイール操作で古い移動と通知を取り消す",
+    async (delay) => {
+      const gate = Promise.withResolvers<void>();
+      const { root, scrolled } = await searchView(gate.promise);
+      searchStore.openSearch();
+      await tick();
+      const input = screen.getByRole("textbox");
+      await fireEvent.input(input, { target: { value: "word" } });
+      if (delay === 230) gate.resolve();
+      await vi.advanceTimersByTimeAsync(delay);
+      root.dispatchEvent(new WheelEvent("wheel"));
+      root.scrollTop = 198;
+      gate.resolve();
+      await vi.advanceTimersByTimeAsync(390);
+      expect(input).toHaveFocus();
+      expect(searchStore.query).toBe("word");
+      expect(searchStore.matchCount).toBe(2);
+      expect(root.scrollTop).toBe(198);
+      expect(scrolled).toHaveBeenCalledTimes(delay === 230 ? 1 : 0);
+      expect(document.querySelector(".find-panel [role=status]")?.textContent).toBe("");
+      searchStore.closeSearch();
+      expect(historyStore.entries).toHaveLength(delay === 230 ? 2 : 1);
+    }
+  );
+
+  it.each(["切り替え", "モード変更", "分割", "移動中の閉鎖"])(
+    "同じ版の再描画で本文がない間も実移動を確定する（%s）",
+    async (action) => {
+      const gate = Promise.withResolvers<void>();
+      const { root } = await searchView(undefined, undefined, gate.promise);
+      const pane = workspaceStore.activePaneId;
+      const history = historyStore.forPane(pane);
+      searchStore.openSearch();
+      searchStore.setQuery("word");
+      await vi.advanceTimersByTimeAsync(130);
+      const view = readingPositionStore.active(pane)!;
+      const interrupted = action === "移動中の閉鎖";
+      if (interrupted) {
+        const mark = document.createElement("mark");
+        mark.scrollIntoView = vi.fn();
+        root.append(mark);
+        view.scrollToMatch(mark);
+        root.scrollTop = 484;
+        root.dispatchEvent(new Event("scroll"));
+      }
+      // 内容と版を保ったまま図の配置設定で再描画し、旧ビューが外れた状態を作る。
+      tabStore.updateTab(first.id, { mermaidLayout: "dagre" });
+      await tick();
+      expect(root).toHaveAttribute("aria-busy", "true");
+      expect(readingPositionStore.active(pane)).toBeUndefined();
+      if (action === "切り替え") {
+        tabStore.addOrActivate(second);
+        history.record(second);
+      } else if (action === "モード変更") tabStore.updateTab(first.id, { viewMode: "source" });
+      else if (action === "分割") splitView();
+      else searchStore.closeSearch();
+      expect(history.search).toBeUndefined();
+      expect(history.entries.slice(0, 2).map((e) => e.positions.rendered?.position.top)).toEqual([
+        110,
+        interrupted ? 484 : 320,
+      ]);
+      if (action === "分割")
+        expect(historyStore.entries.map((e) => e.positions.rendered?.position.top)).toEqual([
+          110, 320,
+        ]);
+      gate.resolve();
+      await vi.advanceTimersByTimeAsync(160);
+      expect(history.entries).toHaveLength(action === "切り替え" ? 3 : 2);
+    }
+  );
+
+  it("前回と同じ語を開いた直後に上書きしても検索移動は一度だけ行う", async () => {
+    const { scrolled } = await searchView();
+    searchStore.setQuery("word");
+    searchStore.openSearch();
+    await vi.advanceTimersByTimeAsync(10);
+    await fireEvent.input(screen.getByRole("textbox"), { target: { value: "word" } });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(scrolled).toHaveBeenCalledOnce();
+    searchStore.closeSearch();
+    expect(historyStore.entries.map((e) => e.positions.rendered?.position.top)).toEqual([110, 320]);
+  });
+
+  it.each(["非表示", "描画待ち"])("%s のペインも文書更新前の版で検索を確定する", async (status) => {
+    const gate = Promise.withResolvers<void>();
+    const { root } = await searchView(undefined, undefined, gate.promise);
+    const pane = workspaceStore.activePaneId;
+    const history = historyStore.forPane(pane);
+    const revision = contentStore.revision(first.path);
+    searchStore.openSearch();
+    searchStore.setQuery("word");
+    await vi.advanceTimersByTimeAsync(150);
+    if (status === "非表示") {
+      workspaceStore.activate(workspaceStore.addPane()!);
+      Object.defineProperty(root, "clientWidth", { value: 0 });
+    } else {
+      tabStore.updateTab(first.id, { mermaidLayout: "dagre" });
+      await tick();
+      expect(readingPositionStore.active(pane)).toBeUndefined();
+    }
+    contentStore.set(second.path, {
+      raw: "other updated",
+      safeOutline: [],
+      safeOutlineTruncated: false,
+    });
+    expect(history.search?.moved).toBe(true);
+    contentStore.set(first.path, {
+      raw: "first updated",
+      safeOutline: [],
+      safeOutlineTruncated: false,
+    });
+    expect(history.search).toBeUndefined();
+    expect(history.entries.map((e) => e.positions.rendered?.position.top)).toEqual([110, 320]);
+    expect(history.current.positions.rendered?.revision).toBe(revision);
+    gate.resolve();
+    await vi.advanceTimersByTimeAsync(150);
+    expect(history.entries).toHaveLength(2);
+  });
+
+  it("新しい入力の確定待ちや変換中に、以前の語の予約を実行しない", async () => {
+    const { scrolled } = await searchView();
+    searchStore.openSearch();
+    searchStore.setQuery("word");
+    await vi.advanceTimersByTimeAsync(20);
+    const input = screen.getByRole("textbox");
+    await fireEvent.input(input, { target: { value: "n" } });
+    await vi.advanceTimersByTimeAsync(80);
+    expect(scrolled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(80);
+    await fireEvent.compositionStart(input);
+    await vi.advanceTimersByTimeAsync(210);
+    expect(scrolled).not.toHaveBeenCalled();
+    await fireEvent.keyDown(input, { key: "Escape", isComposing: true });
+    expect(searchStore.open).toBe(true);
+    searchStore.closeSearch();
+    expect(historyStore.entries).toHaveLength(1);
+  });
+
+  it("取り消された全文検索の行指定を通常の検索移動として扱わない", async () => {
+    const { scrolled } = await searchView();
+    searchStore.openSearch("global");
+    searchStore.setTargetLine(15, () => false);
+    searchStore.setQuery("word");
+    await vi.advanceTimersByTimeAsync(140);
+    expect(scrolled).not.toHaveBeenCalled();
+    expect(historyStore.search).toBeUndefined();
+  });
+
+  it("全文検索の行指定と復元時の再走査を除外し、明示的な次候補から履歴を始める", async () => {
+    const { scrolled } = await searchView();
+    searchStore.restoreSessionState({ open: true, query: "word", useRegex: false });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(scrolled).not.toHaveBeenCalled();
+    searchStore.openSearch("global");
+    searchStore.setTargetLine(15);
+    searchStore.setQuery("word");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(scrolled.mock.calls).toEqual([[640]]);
+    expect(historyStore.search).toBeUndefined();
+    searchStore.next();
+    await vi.advanceTimersByTimeAsync(100);
+    searchStore.closeSearch();
+    expect(historyStore.entries.map((e) => e.positions.rendered?.position.top)).toEqual([640, 320]);
+  });
+
+  it("移動済みの版を差し替える直前で検索を区切り、同じ語の再走査で移動しない", async () => {
+    const { scrolled } = await searchView();
+    searchStore.openSearch();
+    searchStore.setQuery("word");
+    await vi.advanceTimersByTimeAsync(100);
+    const previous = contentStore.revision(first.path);
+    contentStore.set(first.path, { raw: "updated", safeOutline: [], safeOutlineTruncated: false });
+    expect(historyStore.search).toBeUndefined();
+    expect(historyStore.entries.map((e) => e.positions.rendered?.position.top)).toEqual([110, 320]);
+    expect(historyStore.current.positions.rendered?.revision).toBe(previous);
+    await vi.advanceTimersByTimeAsync(180);
+    expect(scrolled).toHaveBeenCalledOnce();
+    expect(historyStore.peek(-1, [first])).toBeUndefined();
+  });
+
   it("同じ検索語の別の行をソース表示で選択し、次のタブに行指定を持ち越さない", async () => {
     vi.mocked(createMarkdownRenderSession).mockReturnValue({ render: vi.fn(), cancel: vi.fn() });
     vi.mocked(searchPage).mockImplementation(async (root) => {
@@ -369,7 +668,7 @@ describe("描画待ちの移動要求", () => {
     tabStore.addOrActivate({ ...first, viewMode: "source" });
     render(MarkdownViewer);
     const select = (line: number) => {
-      searchStore.openSearch();
+      searchStore.openSearch("global");
       searchStore.setTargetLine(line, captureOpenTarget().valid);
       searchStore.setQuery("match");
     };

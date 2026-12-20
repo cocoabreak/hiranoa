@@ -4,6 +4,7 @@
   import { i18n } from "$lib/i18n/index.svelte";
 
   import { describeSearch } from "$lib/markdown/search-status";
+  import { comboFromEvent, keymap } from "$lib/commands/keymap";
   import { lightboxStore } from "$lib/stores/lightbox.svelte";
   import { hasFocusTrap } from "$lib/actions/focus-trap";
   import { workspaceStore } from "$lib/stores/workspace.svelte";
@@ -13,7 +14,8 @@
     paneId = workspaceStore.activePaneId,
     view,
     loading = false,
-  }: { paneId?: string; view?: { id?: string }; loading?: boolean } = $props();
+    onEdit,
+  }: { paneId?: string; view?: { id?: string }; loading?: boolean; onEdit?: () => void } = $props();
   const searchStore = untrack(() => sharedsearchStore.forPane(paneId));
 
   const m = $derived(readingMessages[i18n.locale]);
@@ -152,6 +154,8 @@
   }
 
   function handleInput() {
+    // 開いた直後に前回と同じ語で上書きした場合は、既存の移動指示を生かす。
+    if (composing || inputEl.value !== searchStore.query) onEdit?.();
     clearTimeout(debounceTimer);
     silence();
     if (!composing) {
@@ -182,7 +186,15 @@
   }
 
   function handleKeydown(e: KeyboardEvent) {
-    if (e.isComposing || composing) return;
+    const converting = e.isComposing || composing;
+    if (keymap[comboFromEvent(e) ?? ""] === "search.open") {
+      // 入力欄ではグローバル処理を通さず、WebView2 の検索を抑えて入力中の語を選択する。
+      e.preventDefault();
+      e.stopPropagation();
+      if (!converting) inputEl.select();
+      return;
+    }
+    if (converting) return;
     if (e.key === "Escape") {
       e.stopPropagation();
       searchStore.closeSearch();

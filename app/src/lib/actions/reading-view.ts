@@ -10,6 +10,7 @@ import type { SafeOutlineHeading, Tab } from "$lib/types";
 import { headingFocus, revealHeading } from "./heading-focus";
 import { hasFocusTrap } from "./focus-trap";
 import { navigateHistory } from "./history-actions";
+import { trackSearchMovement } from "./search-movement";
 
 const JUMP_START_MS = 250;
 const JUMP_IDLE_MS = 150;
@@ -24,7 +25,7 @@ interface ViewOptions {
   outline: SafeOutlineHeading[];
   images?: Promise<unknown>;
   current(): boolean;
-  onNavigate(): void;
+  onNavigate(source?: "search"): void;
 }
 
 // 本文の差し替えごとに作り直す。タイマーや監視はこのビューだけの所有物。
@@ -92,6 +93,32 @@ export function mountReadingView(options: ViewOptions) {
     return last ?? { top: sessionUiStateStore.getScroll(tab.id, mode) ?? 0, heading: "" };
   }
 
+  const search = trackSearchMovement(
+    root,
+    tab,
+    history,
+    positions,
+    () => presented && visible(),
+    () => location(capture())
+  );
+
+  function startSearch() {
+    if (mode === "safe" || !visible() || !presented || history.search || tab.sample) return;
+    if (jump) root.scrollTo?.({ top: root.scrollTop, behavior: "instant" });
+    interrupt("search");
+    history.startSearch(tab, location(positions.capture()));
+  }
+
+  function scrollToMatch(element: HTMLElement, fromGlobal = false) {
+    if (!visible() || mode === "safe" || workspaceStore.activePaneId !== paneId) return;
+    // 初回の位置復元を止めると、切り替え直後の仮の座標が検索の起点になってしまう。
+    if (!presented && (initialFrame || correction)) return "waiting" as const;
+    if (!presented) return;
+    if (fromGlobal || history.search || tab.sample) interrupt("search");
+    else startSearch();
+    search.move(element);
+  }
+
   function remember() {
     // 幅の変更直後はブラウザーのスクロール範囲の補正が ResizeObserver に先行し得る。
     if (!target && !initialFrame && !jump && visible() && (!split || root.clientWidth === width)) {
@@ -114,13 +141,14 @@ export function mountReadingView(options: ViewOptions) {
     if (arrived) void focus.arrive(element, drawer);
   }
 
-  function interrupt(event?: Event) {
+  function interrupt(event?: Event | "search") {
     if (event instanceof MouseEvent && (event.button === 3 || event.button === 4)) return;
+    search.stop();
     navigationVersion++;
     finishJump();
     history.interrupt(tab);
     cancel();
-    onNavigate();
+    onNavigate(event === "search" ? "search" : undefined);
     record();
   }
 
@@ -128,6 +156,7 @@ export function mountReadingView(options: ViewOptions) {
   function leave() {
     // 再描画中に失効した候補を飛ばす場合、初回復元前の DOM はまだ出発地点を表さない。
     if (!alive() || !presented) return;
+    search.stop();
     if (jump) root.scrollTo?.({ top: root.scrollTop, behavior: "instant" });
     finishJump();
     if (!history.request && visible() && !initialFrame) {
@@ -183,6 +212,7 @@ export function mountReadingView(options: ViewOptions) {
 
   function onScroll() {
     if (!visible() || target || initialFrame || (split && width !== root.clientWidth)) return;
+    search.scroll();
     if (jump) {
       const moved = root.scrollTop !== jump.start;
       if (moved !== jump.moved) {
@@ -197,6 +227,7 @@ export function mountReadingView(options: ViewOptions) {
 
   function settled() {
     onScroll();
+    search.settled();
     finishJump(true);
     remember();
   }
@@ -206,7 +237,7 @@ export function mountReadingView(options: ViewOptions) {
     // 折りたたみの排他展開で位置が変わる前に、最初の出発地点を保存する。
     const from = jump?.from ?? location(positions.capture());
     const start = jump?.start ?? root.scrollTop;
-    if (!revealHeading(root, element)) return false;
+    if (!search.finish(() => revealHeading(root, element))) return false;
     if (!jump) interrupt();
     jump = { from, start, moved: jump?.moved ?? false, element, drawer };
     focus.request();
@@ -249,6 +280,10 @@ export function mountReadingView(options: ViewOptions) {
     current: alive,
     capture,
     restore,
+    startSearch,
+    scrollToMatch,
+    stopSearchMove: search.stop,
+    finishSearch: search.finish,
     interrupt,
     jump: jumpTo,
     leave,
@@ -283,6 +318,7 @@ export function mountReadingView(options: ViewOptions) {
   }
 
   const resize = new ResizeObserver(() => {
+    search.resize();
     const next = root.clientWidth;
     const wasSplit = split;
     split = workspaceStore.paneIds.length === 2;
@@ -316,6 +352,7 @@ export function mountReadingView(options: ViewOptions) {
 
   return () => {
     clearTimeout(jumpStop);
+    untrack(search.stop);
     if (jump) untrack(finishJump);
     inactive = true;
     focus.destroy();

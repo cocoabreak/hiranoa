@@ -76,6 +76,10 @@ describe("split workspace", () => {
       revision: 1,
       mode: "rendered",
       current: () => true,
+      startSearch: vi.fn(),
+      scrollToMatch: vi.fn(),
+      stopSearchMove: vi.fn(),
+      finishSearch: vi.fn(),
       navigate: () => true,
       leave: vi.fn(),
       capture: vi.fn(() => ({ top: 500, heading: "current" })),
@@ -97,6 +101,46 @@ describe("split workspace", () => {
       jump: () => positions.jump(pane, globalThis.document.createElement("h2")),
     };
   }
+
+  it("複製の直前だけ検索を確定し、再分割の失敗や別タブ合流では区切らない", () => {
+    add("left");
+    const left = workspaceStore.activePaneId;
+    const { view } = attachView(10);
+    splitView();
+    expect(view.finishSearch).toHaveBeenCalledOnce();
+    expect(view.leave).toHaveBeenCalledOnce();
+    const right = workspaceStore.activePaneId;
+    tabStore.addOrActivate({ id: "other", path: "b.md", title: "b" });
+    workspaceStore.activate(left);
+    const start = { revision: 1, position: { top: 50, heading: "a" } };
+    historyStore.startSearch(tabStore.tabs[0], start);
+    historyStore.previewSearch(true, { top: 500, away: true, closedTop: 500, closedAway: true });
+    splitView();
+    expect(workspaceStore.otherPane(left)).toBe(right);
+    unsplitView();
+    expect(tabStore.tabs.map((t) => t.id)).toEqual(["left", "other"]);
+    expect(tabStore.activeTabId).toBe("left");
+    expect(view.finishSearch).toHaveBeenCalledOnce();
+    expect(view.leave).toHaveBeenCalledTimes(2);
+    expect(historyStore.search?.origin).toBe(start);
+    expect(historyCandidate(-1)?.location).toEqual(start);
+  });
+
+  it("反対側で開く際は元の検索を保持し、新規ペインに履歴や検索を渡さない", () => {
+    add("left");
+    const left = workspaceStore.activePaneId;
+    const { view } = attachView(5);
+    const start = { revision: 1, position: { top: 50, heading: "a" } };
+    historyStore.startSearch(tabStore.tabs[0], start);
+    historyStore.previewSearch(true, { top: 500, away: true, closedTop: 500, closedAway: true });
+    const target = captureOtherTarget();
+    const other = target.commit()!;
+    expect(view.finishSearch).not.toHaveBeenCalled();
+    expect(view.leave).toHaveBeenCalledOnce();
+    expect(historyStore.forPane(other).entries).toEqual([]);
+    expect(historyStore.forPane(other).search).toBeUndefined();
+    expect(historyStore.forPane(left).search?.origin).toBe(start);
+  });
 
   it("分割時は現在位置と戻り先を別々に複製し、既存表示の選択と合流では操作側を残す", () => {
     add("left");

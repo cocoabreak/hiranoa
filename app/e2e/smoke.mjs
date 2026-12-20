@@ -686,7 +686,7 @@ try {
   await test("図と画像の操作、目次の読み始め、検索の通知を確認する", () =>
     verifyAccessibleReading(driver, workDir));
 
-  await test("目次・ファイル履歴の往復と分割後の閲覧位置を本文で確認する", () =>
+  await test("目次・ファイル・文書内検索の履歴と分割後の閲覧位置を本文で確認する", () =>
     verifyReadingPosition(driver, workDir, fixtures.directoryArchive));
 
   await test("左右同一文書のIDと表示状態を分離し、片側クローズ後も本文を残す", async () => {
@@ -1067,6 +1067,7 @@ try {
 } finally {
   diagnostics?.close();
   await terminateProcessTree(child?.pid);
-  rmSync(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  // 終了直後は WebView2 がテスト用プロファイルを使用中のことがある。
+  rmSync(workDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   if (!failed) globalThis.console.log("WebView2 smoke tests passed.");
 }

@@ -1,3 +1,4 @@
+import { untrack } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import type { SafeOutlineHeading } from "$lib/types";
 
@@ -10,6 +11,7 @@ export interface FileContent {
 function createContentStore() {
   let cache = $state<Map<string, FileContent>>(new Map());
   const revisions = new SvelteMap<string, number>();
+  const beforeChange = new Set<(previous: number) => void>();
   let version = 0;
 
   return {
@@ -19,8 +21,19 @@ function createContentStore() {
     revision(path: string) {
       return revisions.get(path) ?? 0;
     },
+    onBeforeRevisionChange(listener: (previous: number) => void) {
+      beforeChange.add(listener);
+      return () => beforeChange.delete(listener);
+    },
     set(path: string, content: FileContent) {
-      if (cache.get(path)?.raw !== content.raw) revisions.set(path, ++version);
+      if (cache.get(path)?.raw !== content.raw) {
+        const previous = revisions.get(path);
+        if (previous)
+          untrack(() => {
+            for (const listener of beforeChange) listener(previous);
+          });
+        revisions.set(path, ++version);
+      }
       cache = new Map(cache).set(path, content);
     },
     delete(path: string) {
