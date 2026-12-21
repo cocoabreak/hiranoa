@@ -8,9 +8,11 @@
 
 ### アクセシビリティ
 
-[全 28 項目の対応状況（3-B 改善後）](../docs/accessibility/status-20261222-3b.md)に、[3-A](../docs/accessibility/status-20261220-3a.md)からの変化と残る課題をまとめた。基本方針の案と確認用チェックリストは[アクセシビリティガイドライン（検討案）](../docs/accessibility.md)を参照。
+2026-12-22 に第3段階 3-C で[アクセシビリティ基本方針を採用](../docs/decisions/ADR-012-20261222-アクセシビリティ基本方針.md)した。[ガイドライン](../docs/accessibility.md)に 6 つの設計原則と 3 段階の判断基準を、[全 28 項目との対応表](../docs/accessibility/policy-3c.md)に変更時の判断例をまとめた。
 
-[3-B の改善候補](../docs/accessibility/assessment-20261220-3b.md#残る課題と優先順位)は[9 件すべて実装済み](../docs/accessibility/status-20261222-3b.md#9件の改善と検証)。2026-12-22 に[検索後の復帰を含む 3-B の完了を確認](../docs/accessibility/assessment-20261222-3b-completion.md)した。次は 3-C で基本方針を検討する。[残る課題と確認順](../docs/accessibility/status-20261222-3b.md#残る課題と確認順)では、Windows の拡大設定の併用とキーボード・支援技術による一連の操作を優先する。
+次の 3-D では、UI 変更時のレビュー、自動回帰テスト、Windows 実機確認の分担を決める。第4段階では[一部対応 5 件と追加確認 5 件](../docs/accessibility/status-20261222-3b.md#残る課題と確認順)のうち、Windows の拡大設定の併用とキーボード・支援技術による一連の操作を優先する。
+
+[3-A](../docs/accessibility/status-20261220-3a.md)から[3-B 改善後](../docs/accessibility/status-20261222-3b.md)までの変化を記録した。[3-B の改善候補](../docs/accessibility/assessment-20261220-3b.md#残る課題と優先順位)は[9 件すべて実装済み](../docs/accessibility/status-20261222-3b.md#9件の改善と検証)で、[検索後の復帰を含む 3-B の完了を確認](../docs/accessibility/assessment-20261222-3b-completion.md)した。
 
 [第2段階 C の改善候補](../docs/accessibility/assessment-20261219-c.md#実施順の案)のうち、第1グループは[操作位置の視認性向上](specs/focus-and-pane-visibility/requirements.md)、第2グループは[閲覧位置の保持とナビゲーション履歴の統合](specs/reading-position-restoration/requirements.md)、第3グループは[配色と目印の視認性向上](specs/color-and-marker-visibility/requirements.md)、第4グループは[図・画像の拡大操作と読み上げの改善](specs/lightbox-and-screen-reader/requirements.md)で対応した。
 
