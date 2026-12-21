@@ -289,7 +289,7 @@
               </div>
             </details>
 
-            <details class="group border-b py-2 last:border-b-0">
+            <details open class="group border-b py-2 last:border-b-0">
               <summary
                 class="cursor-pointer py-2 text-xs font-semibold text-muted-foreground marker:text-muted-foreground"
               >

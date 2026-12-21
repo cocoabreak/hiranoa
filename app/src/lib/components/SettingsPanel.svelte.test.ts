@@ -81,7 +81,7 @@ describe("SettingsPanel", () => {
       "Reset reading preferences",
     ],
   ] as const)(
-    "本文の表示を個別に変更し、3項目だけまとめて戻せる (%s)",
+    "初めから展開された本文の設定を個別に変更し、3項目だけまとめて戻せる (%s)",
     async (locale, section, lines, letters, width, reset) => {
       i18n.setLocale(locale);
       const previous = settingsStore.settings;
@@ -90,7 +90,7 @@ describe("SettingsPanel", () => {
       settingsStore.setLocalFontsEnabled(true);
       try {
         render(SettingsPanel, { onclose: vi.fn() });
-        await fireEvent.click(screen.getByText(section));
+        expect(screen.getByText(section).closest("details")).toHaveAttribute("open");
         const fields = [lines, letters, width].map((name) =>
           screen.getByRole<HTMLSelectElement>("combobox", { name })
         );
