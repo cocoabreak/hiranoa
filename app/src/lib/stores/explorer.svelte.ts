@@ -39,8 +39,11 @@ function createExplorerStore() {
   let source = $state<DocumentSourceInfo | null>(null);
   let rootDocument = $state<DocumentRef | null>(null);
   let tree = $state<FileEntry[]>([]);
+  // サイドバーを閉じても同じルートに戻れるようにする。セッションには保存しない。
+  let focusPath = $state<string | null>(null);
   let expandedDirs = $state<Set<string>>(new Set());
-  let loadingDirs = $state<Set<string>>(new Set());
+  // 親の再取得で entry 自体は入れ替わる。削除後に同名で作られた行だけは別の要求として扱う。
+  let loadingDirs = $state(new Map<string, symbol>());
 
   return {
     get rootPath() {
@@ -55,6 +58,12 @@ function createExplorerStore() {
     get tree() {
       return tree;
     },
+    get focusPath() {
+      return focusPath;
+    },
+    set focusPath(path: string | null) {
+      focusPath = path;
+    },
     get expandedDirs() {
       return expandedDirs;
     },
@@ -65,23 +74,29 @@ function createExplorerStore() {
       return findEntry(tree, path);
     },
     setRoot(path: string, entries: FileEntry[], sourceInfo?: DocumentSourceInfo) {
+      if (rootPath !== path || source?.id !== sourceInfo?.id) focusPath = null;
       rootPath = path;
       source = sourceInfo ?? null;
       rootDocument = sourceInfo ? { sourceId: sourceInfo.id, path: "" } : null;
       tree = entries;
       expandedDirs = new Set();
-      loadingDirs = new Set();
+      loadingDirs = new Map();
     },
     clear() {
+      focusPath = null;
       rootPath = null;
       source = null;
       rootDocument = null;
       tree = [];
       expandedDirs = new Set();
-      loadingDirs = new Set();
+      loadingDirs = new Map();
     },
     updateSource(sourceInfo: DocumentSourceInfo) {
       if (source?.id === sourceInfo.id) {
+        if (loadingDirs.size) {
+          expandedDirs = new Set([...expandedDirs].filter((path) => !loadingDirs.has(path)));
+          loadingDirs = new Map();
+        }
         source = sourceInfo;
         rootDocument = { sourceId: sourceInfo.id, path: "" };
       }
@@ -119,7 +134,7 @@ function createExplorerStore() {
       const removed = [...before].filter((p) => !after.has(p));
       if (removed.length > 0) {
         const nextExpanded = new Set(expandedDirs);
-        const nextLoading = new Set(loadingDirs);
+        const nextLoading = new Map(loadingDirs);
         for (const p of removed) {
           nextExpanded.delete(p);
           nextLoading.delete(p);
@@ -128,14 +143,18 @@ function createExplorerStore() {
         loadingDirs = nextLoading;
       }
     },
-    setDirLoading(path: string, loading: boolean) {
-      const next = new Set(loadingDirs);
-      if (loading) {
-        next.add(path);
-      } else {
-        next.delete(path);
-      }
+    beginDirLoad(path: string) {
+      if (loadingDirs.has(path)) return null;
+      const request = Symbol();
+      loadingDirs = new Map(loadingDirs).set(path, request);
+      return request;
+    },
+    finishDirLoad(path: string, request: symbol) {
+      if (loadingDirs.get(path) !== request) return false;
+      const next = new Map(loadingDirs);
+      next.delete(path);
       loadingDirs = next;
+      return true;
     },
     toggleDir(path: string) {
       const next = new Set(expandedDirs);

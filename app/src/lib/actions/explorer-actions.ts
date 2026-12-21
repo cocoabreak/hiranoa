@@ -32,24 +32,26 @@ export async function toggleDirectory(entry: FileEntry): Promise<void> {
     await syncDirWatches();
     return;
   }
-  if (explorerStore.loadingDirs.has(entry.path)) return;
-
   // 初回は遅延読み込み。読み込み済みでも、折りたたみ中（非監視）の変化を
   // 取りこぼしている可能性があるため再展開時は必ず読み直す（1階層のみで安価）
-  explorerStore.setDirLoading(entry.path, true);
+  const request = explorerStore.beginDirLoad(entry.path);
+  if (!request) return;
+  let children: FileEntry[];
   try {
-    const children = await loadDirectory(entry.document);
-    if (entry.children) {
-      explorerStore.mergeLevel(entry.path, children);
-    } else {
-      explorerStore.setChildren(entry.path, children);
-    }
-    await syncDirWatches();
+    children = await loadDirectory(entry.document);
   } catch (err) {
+    if (!explorerStore.finishDirLoad(entry.path, request)) return;
+    if (!explorerStore.expandedDirs.has(entry.path)) return;
+    // 空フォルダーと区別し、次の展開操作で再試行できるようにする。
+    explorerStore.toggleDir(entry.path);
     alert(i18n.m.dialog.loadFolderFailed(entry.path, err));
-  } finally {
-    explorerStore.setDirLoading(entry.path, false);
+    await syncDirWatches();
+    return;
   }
+  if (!explorerStore.finishDirLoad(entry.path, request)) return;
+  if (entry.children) explorerStore.mergeLevel(entry.path, children);
+  else explorerStore.setChildren(entry.path, children);
+  await syncDirWatches();
 }
 
 /** 保存済みの展開パスを、現在のツリーで見つかる親から順に復元する。 */
@@ -95,9 +97,11 @@ export async function reloadFolderTree(): Promise<void> {
   if (!root) return;
   try {
     const tree = await loadDirectory(root);
+    if (explorerStore.rootDocument !== root) return;
     explorerStore.setRoot(explorerStore.rootPath ?? "", tree, explorerStore.source ?? undefined);
     await syncDirWatches();
   } catch (err) {
+    if (explorerStore.rootDocument !== root) return;
     alert(i18n.m.dialog.loadFolderFailed(explorerStore.rootPath ?? root.path, err));
   }
 }
@@ -117,11 +121,13 @@ export async function closeFolder(): Promise<void> {
 export async function refreshDirectory(path: string): Promise<void> {
   // すでにツリーから消えている・ルート未設定なら何もしない
   const root = explorerStore.rootPath;
-  if (!root) return;
+  const rootDocument = explorerStore.rootDocument;
+  if (!root || !rootDocument) return;
   try {
     const document = explorerStore.source ? nativePathToDocument(explorerStore.source, path) : null;
     if (!document) return;
     const entries = await loadDirectory(document);
+    if (explorerStore.rootDocument !== rootDocument) return;
     explorerStore.mergeLevel(document.path || root, entries);
     await syncDirWatches();
   } catch {
