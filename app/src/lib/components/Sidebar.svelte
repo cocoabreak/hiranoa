@@ -122,7 +122,7 @@
         </div>
         <RecentItems sourcesOnly />
       {:else}
-        <FileTree entries={explorerStore.tree} depth={0} />
+        <FileTree />
       {/if}
     </div>
   {:else if uiStore.sidebarActiveTab === "search"}

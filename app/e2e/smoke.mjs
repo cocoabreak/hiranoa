@@ -14,6 +14,7 @@ import { verifyReadingHome, verifyDecoratedSearch, verifyNarrowSearch } from "./
 import { verifyAnnotationMigration } from "./annotation-migration.mjs";
 import { setPanels, verifyFocusVisibility } from "./focus-visibility.mjs";
 import { verifyAccessibleReading } from "./accessible-reading.mjs";
+import { verifyExplorerTree } from "./explorer-tree.mjs";
 import { verifyColorVisibility } from "./color-visibility.mjs";
 import { verifyReadingPosition } from "./reading-position.mjs";
 import { verifyWideTable } from "./wide-table-scroll.mjs";
@@ -687,6 +688,9 @@ try {
 
   await test("図と画像の操作、目次の読み始め、検索の通知を確認する", () =>
     verifyAccessibleReading(driver, workDir));
+
+  await test("ZIP のツリーをキーで移動し、履歴と別ペインでの表示を使える", () =>
+    verifyExplorerTree(driver, fixtures.directoryArchive));
 
   await test("目次・ファイル・文書内検索の履歴と分割後の閲覧位置を本文で確認する", () =>
     verifyReadingPosition(driver, workDir, fixtures.directoryArchive));

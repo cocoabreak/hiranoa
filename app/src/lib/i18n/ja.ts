@@ -292,6 +292,7 @@ export const ja = {
   },
   sidebar: {
     explorer: "エクスプローラー",
+    emptyFolder: "表示できる項目はありません",
     search: "検索",
     links: "リンク",
     recentFolders: "最近開いたフォルダー",

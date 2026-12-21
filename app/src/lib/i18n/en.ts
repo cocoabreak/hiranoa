@@ -288,6 +288,7 @@ export const en: typeof ja = {
   },
   sidebar: {
     explorer: "Explorer",
+    emptyFolder: "No items to display",
     search: "Search",
     links: "Links",
     recentFolders: "Recent folders",
