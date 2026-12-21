@@ -2,11 +2,16 @@
   import "../app.css";
   import "$lib/styles/katex.scss";
   import type { Snippet } from "svelte";
+  import { i18n } from "$lib/i18n/index.svelte";
   import { settingsStore } from "$lib/stores/settings.svelte";
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
 
   let { children }: { children: Snippet } = $props();
+
+  $effect(() => {
+    document.documentElement.lang = i18n.locale;
+  });
 
   $effect(() => {
     const theme = settingsStore.settings.theme;

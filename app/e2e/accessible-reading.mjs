@@ -214,6 +214,20 @@ async function searchSpeech(driver, client) {
   assert.equal(await driver.evaluate(status), "");
   const first = "2件のうち、1件目";
   await query("朝の光が水面", first);
+  for (const locale of ["en", "ja"]) {
+    await language(driver, locale);
+    assert.deepEqual(
+      await driver.evaluate(`[
+        document.documentElement.lang,
+        document.querySelector(".find-panel [role=status]").lang,
+        document.activeElement.matches('${input}'),
+        ${status}
+      ]`),
+      [locale, locale, true, ""]
+    );
+    if (locale === "en") await query("朝の光が水", "Match 1 of 2");
+  }
+  await query("朝の光が水面", first);
   await press(client, "Enter", 13);
   await expectMessage("2件のうち、2件目");
   await press(client, "Enter", 13, SHIFT);
@@ -327,6 +341,7 @@ export async function verifyAccessibleReading(driver, workDir) {
     await open("field-notes.md");
     await driver.waitFor(`!!document.querySelector('${outline("写真の仕分け")}')`);
     await lightbox(driver, client);
+    assert.equal(await driver.evaluate("document.documentElement.lang"), "ja");
     await searchSpeech(driver, client);
     await outlineFocus(driver, client, open);
     await sourceSearchSpeech(driver, client, open);
