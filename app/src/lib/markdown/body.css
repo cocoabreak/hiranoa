@@ -2,7 +2,7 @@
   .document-content.markdown-body {
     --reading-inset: clamp(22px, 5.5cqw, 38px);
     padding-block: var(--reading-inset) max(15vh, 80px);
-    padding-inline: max(clamp(18px, 7cqw, 55px), (100% - 790px) / 2);
+    padding-inline: max(clamp(18px, 7cqw, 55px), (100% - var(--reading-width, 790px)) / 2);
   }
 }
 
@@ -54,6 +54,51 @@
 .markdown-body p {
   margin-bottom: 1rem;
   line-height: 1.75;
+}
+
+@media screen {
+  /* 標準時は段落とリストの元の組版をそのまま使う。図・表の中の段落は除く。 */
+  .markdown-body:where(.spaced-lines, .spaced-letters) {
+    & :is(p, li):not(:where(table *, pre *, svg *, .viewer-plugin *, .katex *)) {
+      &:where(.spaced-lines *) {
+        line-height: var(--reading-line-height);
+      }
+      &:where(.spaced-letters *) {
+        letter-spacing: var(--reading-letter-spacing);
+      }
+    }
+
+    /* 表・コードは操作部を含むラッパーから戻す。見出し内のコードは見出しに従う。 */
+    &:where(.spaced-letters)
+      :where(p, li)
+      :where(
+        code,
+        pre,
+        table,
+        .viewer-plugin,
+        .katex,
+        svg,
+        .code-block-wrapper,
+        [data-hiranoa-screen="table"],
+        .lightbox-trigger-wrapper
+      ):not(:where(:is(h1, h2, h3, h4, h5, h6) *)) {
+      letter-spacing: normal;
+    }
+    &:where(.spaced-lines)
+      :where(li)
+      :where(
+        table,
+        pre:not(.shiki),
+        .viewer-plugin,
+        .code-block-wrapper,
+        code:not(:is(pre, h1, h2, h3, h4, h5, h6) *)
+      ) {
+      line-height: 1.9;
+    }
+    &:where(.spaced-lines) :where(p) code {
+      line-height: 1.75;
+    }
+  }
 }
 
 .markdown-body img {

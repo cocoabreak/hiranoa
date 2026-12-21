@@ -11,6 +11,8 @@ import { searchStore } from "$lib/stores/search.svelte";
 import { sessionUiStateStore } from "$lib/stores/session-ui-state.svelte";
 import { contentStore } from "$lib/stores/content.svelte";
 import { readingPositionStore } from "$lib/stores/reading-position.svelte";
+import { settingsStore } from "$lib/stores/settings.svelte";
+import { DEFAULT_READING_LAYOUT } from "$lib/reading-layout";
 import { tabStore } from "$lib/stores/tab.svelte";
 import { workspaceStore } from "$lib/stores/workspace.svelte";
 import { historyStore } from "$lib/stores/history.svelte";
@@ -405,6 +407,69 @@ describe("描画待ちの移動要求", () => {
     await vi.advanceTimersByTimeAsync(80);
     return { root, scrolled };
   }
+
+  it("CSS 更新前の位置を使って復元し、DOM・履歴と他の設定変更を切り離す", async () => {
+    const { root } = await searchView();
+    const paragraph = root.querySelector("p");
+    const view = readingPositionStore.active(workspaceStore.activePaneId)!;
+    const before = view.capture();
+    const capture = vi.spyOn(view, "capture").mockImplementation(() => {
+      expect(root).not.toHaveClass("spaced-lines");
+      expect(root.style.getPropertyValue("--reading-width")).toBe("");
+      return before;
+    });
+    const restore = vi.spyOn(view, "restore");
+    try {
+      settingsStore.setReadingLayout({ lineHeight: 2.1, letterSpacing: 0.06, maxWidth: 640 });
+      await tick();
+      expect(capture).toHaveBeenCalledOnce();
+      expect(restore).toHaveBeenCalledWith(before);
+      expect(root).toHaveClass("spaced-lines", "spaced-letters");
+      expect(root.style.getPropertyValue("--reading-line-height")).toBe("2.1");
+      expect(root.style.getPropertyValue("--reading-letter-spacing")).toBe("0.06em");
+      expect(root.style.getPropertyValue("--reading-width")).toBe("640px");
+      capture.mockRestore();
+      settingsStore.setContentZoom(120);
+      await vi.advanceTimersByTimeAsync(90);
+      expect(restore).toHaveBeenCalledOnce();
+      expect(root.style.getPropertyValue("--reading-width")).toBe("640px");
+      expect(root.querySelector("p")).toBe(paragraph);
+      expect(historyStore.entries).toHaveLength(1);
+      settingsStore.setReadingLayout(DEFAULT_READING_LAYOUT);
+      await tick();
+      expect(restore).toHaveBeenCalledTimes(2);
+      expect(root).not.toHaveClass("spaced-lines");
+      expect(root).not.toHaveClass("spaced-letters");
+      expect(root.style.getPropertyValue("--reading-width")).toBe("");
+    } finally {
+      capture.mockRestore();
+      restore.mockRestore();
+      settingsStore.setReadingLayout(DEFAULT_READING_LAYOUT);
+      settingsStore.resetZoom();
+    }
+  });
+
+  it.each(["source", "safe"])("%s 表示には本文の設定を適用しない", async (mode) => {
+    const { root } = await searchView();
+    try {
+      tabStore.updateTab(
+        first.id,
+        mode === "safe" ? { renderMode: "safe" } : { viewMode: "source" }
+      );
+      await tick();
+      const view = readingPositionStore.active(workspaceStore.activePaneId)!;
+      expect(view.mode).toBe(mode);
+      const restore = vi.spyOn(view, "restore");
+      settingsStore.setReadingLayout({ lineHeight: 1.9, letterSpacing: 0.12, maxWidth: 960 });
+      await tick();
+      expect(restore).not.toHaveBeenCalled();
+      expect(root).not.toHaveClass("spaced-lines");
+      expect(root).not.toHaveClass("spaced-letters");
+      expect(root.style.getPropertyValue("--reading-width")).toBe("");
+    } finally {
+      settingsStore.setReadingLayout(DEFAULT_READING_LAYOUT);
+    }
+  });
 
   it.each(["走査中", "移動待ち"])(
     "表の標準の左右キーで検索の予約だけを取り消す（%s）",

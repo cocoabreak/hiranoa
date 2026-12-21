@@ -8,6 +8,11 @@ import type { MermaidLayout } from "$lib/types";
 import { defaultRendererSettings } from "$lib/plugins";
 import { i18n, resolveLocale, type LanguageSetting } from "$lib/i18n/index.svelte";
 import { validateMetadataFields, type MetadataDisplayField } from "$lib/metadata-settings";
+import {
+  DEFAULT_READING_LAYOUT,
+  normalizeReadingLayout,
+  type ReadingLayout,
+} from "$lib/reading-layout";
 
 export interface Settings {
   language: LanguageSetting;
@@ -19,6 +24,7 @@ export interface Settings {
   tocWidth: number;
   tocRatio: number;
   contentZoom: number;
+  readingLayout: ReadingLayout;
   renderers: RendererSettings;
   mermaidLayout: MermaidLayout;
   theme: AppTheme;
@@ -68,6 +74,7 @@ const defaults: Settings = {
   tocWidth: DEFAULT_TOC_WIDTH,
   tocRatio: DEFAULT_TOC_RATIO,
   contentZoom: DEFAULT_CONTENT_ZOOM,
+  readingLayout: { ...DEFAULT_READING_LAYOUT },
   renderers: defaultRendererSettings(),
   mermaidLayout: "elk",
   theme: "system",
@@ -119,6 +126,9 @@ function createSettingsStore() {
     },
     setContentZoom(zoom: number) {
       settings = { ...settings, contentZoom: clampContentZoom(zoom) };
+    },
+    setReadingLayout(value: unknown) {
+      settings = { ...settings, readingLayout: normalizeReadingLayout(value) };
     },
     zoomIn() {
       this.setContentZoom(settings.contentZoom + CONTENT_ZOOM_STEP);
