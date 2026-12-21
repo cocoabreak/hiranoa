@@ -66,6 +66,7 @@
       >
         <div class="relative flex items-center">
           <input
+            data-document-search
             bind:this={inputEl}
             type="text"
             class="w-full rounded-md border border-input bg-background pl-8 pr-20 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"

@@ -8,6 +8,7 @@ import {
   moveTabToOther,
 } from "$lib/actions/workspace-actions";
 import { registerCommand } from "./registry";
+import { canFocusDocument, focusDocument } from "$lib/actions/document-focus";
 import { canReorderTab, reorderTab, tabMoves } from "$lib/actions/tab-reorder";
 import { openArchiveDialog, openFileDialog, openFolderDialog } from "$lib/actions/dialog-actions";
 import { openExternalEditor } from "$lib/actions/file-actions";
@@ -21,6 +22,7 @@ import { saveSettings } from "$lib/settings-store";
 import { closeFolder } from "$lib/actions/explorer-actions";
 import { toggleActiveSourceView } from "$lib/actions/view-actions";
 import { i18n } from "$lib/i18n/index.svelte";
+import { readingMessages } from "$lib/i18n/reading";
 import { pickerStore } from "$lib/stores/picker.svelte";
 import { sessionRestorePromptStore } from "$lib/stores/session-restore-prompt.svelte";
 import { reopenRecentlyClosedTab } from "$lib/actions/tab-actions";
@@ -208,6 +210,12 @@ registerCommand({
   id: "panel.toggleToc",
   label: () => i18n.m.commands.toggleToc,
   run: () => panels.toggleToc(),
+});
+registerCommand({
+  id: "view.focusDocument",
+  label: () => readingMessages[i18n.locale].focusDocument,
+  enabled: canFocusDocument,
+  run: focusDocument,
 });
 registerCommand({
   id: "view.toggleSource",

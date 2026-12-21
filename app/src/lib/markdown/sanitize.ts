@@ -3,6 +3,8 @@ import DOMPurify from "dompurify";
 // Keep viewer-only styling hooks out of both user HTML and generated SVG.
 export const DOCUMENT_FORBIDDEN_ATTRIBUTES = [
   "data-hiranoa-screen",
+  "data-document-search",
+  "data-reading-focus",
   // Top-layer elements are painted outside their ancestors' containment boundary.
   "popover",
   "popovertarget",

@@ -16,6 +16,7 @@ import { setPanels, verifyFocusVisibility } from "./focus-visibility.mjs";
 import { verifyAccessibleReading } from "./accessible-reading.mjs";
 import { verifyExplorerTree } from "./explorer-tree.mjs";
 import { verifyTabReorder } from "./tab-reorder.mjs";
+import { verifyDocumentFocus } from "./document-focus.mjs";
 import { verifyColorVisibility } from "./color-visibility.mjs";
 import { verifyReadingPosition } from "./reading-position.mjs";
 import { verifyWideTable } from "./wide-table-scroll.mjs";
@@ -696,6 +697,8 @@ try {
   await test("分割中のタブをキーとパレットで並べ替え、本文の位置と履歴を保つ", () =>
     verifyTabReorder(driver, workDir));
 
+  await test("検索・注釈・一時パネルから閲覧位置を保って本文に移る", () =>
+    verifyDocumentFocus(driver, workDir));
   await test("目次・ファイル・文書内検索の履歴と分割後の閲覧位置を本文で確認する", () =>
     verifyReadingPosition(driver, workDir, fixtures.directoryArchive));
 

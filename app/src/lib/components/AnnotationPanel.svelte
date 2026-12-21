@@ -117,6 +117,8 @@
       const saved = await readBook(book.location);
       if (!active) return;
       notes = saved?.annotations ?? [];
+      // 分割した別のペインで編集中の注釈が削除された場合、編集 UI も消える。
+      if (editing && !notes.some((note) => note.id === editing)) editing = null;
       if (saved) return;
       try {
         const others = await otherBooks(book, all);
@@ -307,6 +309,7 @@
     if (!target) return;
     readingPositionStore.interrupt(paneId);
     if (!revealTableTarget(target, "annotation", range)) target.scrollIntoView({ block: "center" });
+    readingPositionStore.active(paneId)?.documentFocus.remember(() => ranges.get(id));
   }
   const orderedNotes = $derived.by(() =>
     [...notes].sort((a, b) => {
@@ -321,6 +324,9 @@
   $effect(() => {
     annotationViews.set(paneId, {
       list,
+      get editing() {
+        return editing !== null || !!draft;
+      },
       get count() {
         return notes.length;
       },

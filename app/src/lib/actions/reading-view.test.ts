@@ -2,6 +2,7 @@ import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
 import { tick } from "svelte";
 import { mountReadingView } from "./reading-view";
 import { focusTrap } from "./focus-trap";
+import { closeSearchAndFocus, focusDocument } from "./document-focus";
 import { workspaceStore } from "$lib/stores/workspace.svelte";
 import { readingPositionStore as store } from "$lib/stores/reading-position.svelte";
 import { sessionUiStateStore } from "$lib/stores/session-ui-state.svelte";
@@ -109,6 +110,55 @@ function setup(loading = false) {
     resize: (value: number) => (width = value),
   };
 }
+
+describe("表示中の本文への直接移動", () => {
+  it("操作中のペインだけに移り、閲覧位置と履歴を維持する", () => {
+    const { paneId, root, end, goTo } = setup();
+    goTo(690);
+    const before = historyStore.entries.map((entry) => entry.id);
+    const other = workspaceStore.addPane()!;
+    workspaceStore.activate(other);
+    focusDocument();
+    expect(root.contains(document.activeElement)).toBe(false);
+    workspaceStore.activate(paneId);
+    focusDocument();
+    expect(end).toHaveFocus();
+    expect(root.scrollTop).toBe(690);
+    expect(historyStore.entries.map((entry) => entry.id)).toEqual(before);
+  });
+
+  it("検索の終了で本文へ移り、内部から閉じる場合や古いビューでは奪わない", () => {
+    const { paneId, root, replace } = setup();
+    searchStore.openSearch();
+    searchStore.closeSearch();
+    expect(root.contains(document.activeElement)).toBe(false);
+    searchStore.openSearch();
+    closeSearchAndFocus(paneId);
+    expect(searchStore.open).toBe(false);
+    expect(root.querySelector("h2")).toHaveFocus();
+    root.querySelector("h2")!.blur();
+    replace();
+    focusDocument();
+    expect(root.contains(document.activeElement)).toBe(false);
+  });
+
+  it("モーダルは閉じず、一時パネルの終了中に切り替わったビューへも移らない", () => {
+    const { root, replace } = setup();
+    const modal = focusTrap(document.createElement("div"), { onEscape: vi.fn() });
+    focusDocument();
+    modal.destroy();
+    expect(root.contains(document.activeElement)).toBe(false);
+    const panel = focusTrap(document.createElement("div"), {
+      panelDrawer: true,
+      onEscape() {
+        panel.destroy();
+        replace();
+      },
+    });
+    focusDocument();
+    expect(root.contains(document.activeElement)).toBe(false);
+  });
+});
 
 describe("文書内検索からの復帰", () => {
   it("折りたたみ内の表への移動で必要な幅を測り、横移動だけなら進む先を保つ", () => {

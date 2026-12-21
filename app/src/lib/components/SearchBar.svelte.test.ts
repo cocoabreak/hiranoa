@@ -2,7 +2,10 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { flushSync, tick } from "svelte";
 import { lightboxStore } from "$lib/stores/lightbox.svelte";
+import { linkPreviewStore } from "$lib/stores/link-preview.svelte";
 import { searchStore } from "$lib/stores/search.svelte";
+import { tabStore } from "$lib/stores/tab.svelte";
+import { workspaceStore } from "$lib/stores/workspace.svelte";
 import { readingMessages } from "$lib/i18n/reading";
 import { i18n } from "$lib/i18n/index.svelte";
 import SearchBar from "./SearchBar.svelte";
@@ -13,6 +16,7 @@ beforeEach(() => {
   searchStore.restoreSessionState({ open: true, query: "first" });
 });
 afterEach(() => {
+  linkPreviewStore.close();
   vi.useRealTimers();
   searchStore.restoreSessionState(null);
 });
@@ -72,6 +76,64 @@ describe("ページ内検索バー", () => {
     await fireEvent.compositionStart(input);
     expect(pressFind(input)).toBe(true);
     expect([input.selectionStart, input.selectionEnd]).toEqual([1, 2]);
+  });
+
+  it("F6 で未反映の検索語を残し、直後の Ctrl+F や遅延処理で現在地を動かさない", async () => {
+    tabStore.addOrActivate({ id: "a", path: "a.md", title: "a.md" });
+    try {
+      render(SearchBar);
+      const input = screen.getByRole("textbox");
+      await fireEvent.input(input, { target: { value: "確定した語" } });
+      await fireEvent.keyDown(input, { key: "F6" });
+      expect(searchStore.query).toBe("確定した語");
+      expect(searchStore.scrollOnChange).toBe(false);
+      searchStore.openSearch();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(input).toHaveValue("確定した語");
+    } finally {
+      workspaceStore.reset();
+    }
+  });
+
+  it("変換中の F6 と Escape は検索語を確定せず、背後の操作にも渡さない", async () => {
+    render(SearchBar);
+    const input = screen.getByRole("textbox");
+    const shortcut = vi.fn();
+    window.addEventListener("keydown", shortcut);
+    try {
+      await fireEvent.compositionStart(input);
+      await fireEvent.input(input, { target: { value: "変換中" } });
+      await fireEvent.keyDown(input, { key: "F6" });
+      await fireEvent.keyDown(input, { key: "Escape" });
+      expect(shortcut).not.toHaveBeenCalled();
+      expect(searchStore.open).toBe(true);
+      expect(searchStore.query).toBe("first");
+      expect(input).toHaveValue("変換中");
+    } finally {
+      window.removeEventListener("keydown", shortcut);
+    }
+  });
+
+  it("検索欄や一覧の Escape では先にリンクプレビューだけを閉じる", async () => {
+    render(SearchBar);
+    searchStore.setResult(1, null);
+    searchStore.setResults(
+      [{ line: 1, before: "", match: "first", after: "", markIndex: 0 }],
+      false
+    );
+    flushSync();
+    const row = screen.getByRole("button", { name: /first/ });
+    row.scrollIntoView = vi.fn();
+    for (const element of [screen.getByRole("textbox"), row]) {
+      element.focus();
+      linkPreviewStore.status = "ready";
+      await fireEvent.keyDown(element, { key: "Escape" });
+      expect(linkPreviewStore.visible).toBe(false);
+      expect(element).toHaveFocus();
+      expect(searchStore.open).toBe(true);
+    }
+    await fireEvent.keyDown(row, { key: "Escape" });
+    expect(searchStore.open).toBe(false);
   });
 
   it("入力が保留中でも全文検索から移動したら新しい語を表示する", async () => {

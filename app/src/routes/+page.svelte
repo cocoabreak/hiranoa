@@ -6,6 +6,7 @@
   import ActivityBar from "$lib/components/ActivityBar.svelte";
   import { panels } from "$lib/actions/panels.svelte";
   import { focusTrap, hasFocusTrap } from "$lib/actions/focus-trap";
+  import { acceptsDocumentFocus, closeSearchAndFocus } from "$lib/actions/document-focus";
   import { isTabReorderCommand } from "$lib/actions/tab-reorder";
   import Sidebar from "$lib/components/Sidebar.svelte";
   import TocPanel from "$lib/components/TocPanel.svelte";
@@ -516,11 +517,20 @@
 
   $effect(() => {
     function handleKeydown(e: KeyboardEvent) {
+      const combo = comboFromEvent(e);
+      const commandId = combo && keymap[combo];
+      if (commandId === "view.focusDocument") {
+        if (acceptsDocumentFocus(e)) {
+          e.preventDefault();
+          runCommand(commandId);
+        }
+        return;
+      }
       if (lightboxStore.open) {
         // ダイアログ以外に届いたキーも背後に渡さない。
         if (e.key === "Escape" && !e.isComposing) void lightboxStore.close();
         if (
-          keymap[comboFromEvent(e) ?? ""] ||
+          commandId ||
           e.key === "F5" ||
           ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r")
         )
@@ -528,7 +538,7 @@
         return;
       }
       if (uiStore.layoutsOpen || uiStore.gitHistory || sessionRestorePromptStore.restoring) {
-        if (uiStore.gitHistory && keymap[comboFromEvent(e) ?? ""]) e.preventDefault();
+        if (uiStore.gitHistory && commandId) e.preventDefault();
         if (e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r"))
           e.preventDefault();
         return;
@@ -542,10 +552,18 @@
         void reloadAfterSaving();
         return;
       }
-      const combo = comboFromEvent(e);
-      if (!combo) return;
-      const commandId = keymap[combo];
       if (!commandId) return;
+      if (
+        e.key === "Escape" &&
+        searchStore.open &&
+        !hasFocusTrap() &&
+        workspaceStore.root()?.contains(target) &&
+        acceptsDocumentFocus(e)
+      ) {
+        e.preventDefault();
+        closeSearchAndFocus(workspaceStore.activePaneId);
+        return;
+      }
       if (
         isTabReorderCommand(commandId) &&
         (e.defaultPrevented ||
@@ -711,7 +729,7 @@
                 aria-label={i18n.m.commands.toggleSidebar}
                 class="flex h-full w-fit max-w-[90%] shadow-xl"
                 tabindex="-1"
-                use:focusTrap={{ onEscape: panels.dismissTemporary }}
+                use:focusTrap={{ onEscape: panels.dismissTemporary, panelDrawer: true }}
               >
                 <Sidebar />
               </div>

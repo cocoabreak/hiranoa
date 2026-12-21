@@ -31,6 +31,24 @@ export async function pointer(driver, client, selector, action, verticalFraction
   if (action === "wheel") await send("mouseWheel", { deltaX: 0, deltaY: 140 });
 }
 
+export async function clickPaletteCommand(driver, client, id) {
+  const palette = 'nav.rail button[title$="(Ctrl+Shift+P)"]';
+  await pointer(driver, client, palette, "click");
+  await driver.waitFor(`document.activeElement.matches('input[aria-controls=picker-results]') &&
+    document.activeElement.value === ""`);
+
+  // 絞り込みなしで、左レールからコマンドまでポインターだけで選べる。
+  const option = await driver.evaluate(`(() => {
+    const button = [...document.querySelectorAll('#picker-results .picker-result-detail')]
+      .find(el => el.textContent === ${JSON.stringify(id)})?.closest('button');
+    button?.scrollIntoView({block: 'center'});
+    return button?.id;
+  })()`);
+  assert.ok(option, id);
+  await pointer(driver, client, `#${option}`, "click");
+  return palette;
+}
+
 async function checkFocus(driver, selector) {
   const state = await driver.evaluate(`(() => {
     const el = document.activeElement, style = getComputedStyle(el);

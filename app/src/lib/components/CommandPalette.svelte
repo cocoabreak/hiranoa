@@ -18,11 +18,18 @@
     }))
   );
 
+  let focusDocument = false;
   function runItem(item: PickerItem): void {
     const paneId = workspaceStore.activePaneId;
     const tabId = tabStore.activeTabId;
+    focusDocument = item.id === "view.focusDocument";
     pickerStore.close();
     queueMicrotask(() => {
+      if (
+        focusDocument &&
+        (workspaceStore.activePaneId !== paneId || tabStore.activeTabId !== tabId)
+      )
+        return;
       if (isTabReorderCommand(item.id)) {
         if (!workspaceStore.hasPane(paneId) || tabStore.forPane(paneId).activeTabId !== tabId)
           return;
@@ -46,5 +53,6 @@
   emptyMessage={m.picker.noResults}
   noResultsMessage={m.picker.noResults}
   onselect={runItem}
+  restoreFocus={() => !focusDocument}
   onclose={() => pickerStore.close()}
 />

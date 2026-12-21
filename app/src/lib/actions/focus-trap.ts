@@ -1,33 +1,44 @@
 export interface FocusTrapOptions {
   onEscape: () => void;
   restoreFocus?: () => boolean;
+  panelDrawer?: boolean;
 }
 
-// 目次からの移動先は blur 時に tabindex を外す。ドロワーを取り消した場合は
-// 同じビューの寿命内だけ、復帰時に同じ方法でフォーカスを渡す。
-const temporaryTargets = new WeakMap<HTMLElement, AbortSignal>();
+// 既に tabindex があるセルでも本文への移動中は表の位置を補正しない。
+// ドロワーから復帰する場合も同じビューの寿命内だけ移動先を復元する。
+const readingTargets = new WeakMap<HTMLElement, AbortSignal>();
+export function isReadingTarget(element: HTMLElement) {
+  return readingTargets.has(element);
+}
+
 export function focusReadingTarget(element: HTMLElement, lifetime: AbortSignal) {
-  if (lifetime.aborted) return;
-  if (!element.hasAttribute("tabindex")) {
-    element.tabIndex = -1;
-    temporaryTargets.set(element, lifetime);
-    const release = () => {
-      element.removeEventListener("blur", release);
-      lifetime.removeEventListener("abort", release);
-      temporaryTargets.delete(element);
-      if (element.getAttribute("tabindex") === "-1") element.removeAttribute("tabindex");
-    };
-    element.addEventListener("blur", release);
-    lifetime.addEventListener("abort", release, { once: true });
-    element.focus({ preventScroll: true });
-    if (document.activeElement !== element) release();
-  } else element.focus({ preventScroll: true });
+  if (lifetime.aborted || document.activeElement === element) return;
+  const temporary = !element.hasAttribute("tabindex");
+  if (temporary) element.tabIndex = -1;
+  readingTargets.set(element, lifetime);
+  const release = () => {
+    element.removeEventListener("blur", release);
+    lifetime.removeEventListener("abort", release);
+    readingTargets.delete(element);
+    if (temporary && element.getAttribute("tabindex") === "-1") element.removeAttribute("tabindex");
+  };
+  element.addEventListener("blur", release);
+  lifetime.addEventListener("abort", release, { once: true });
+  element.focus({ preventScroll: true });
+  if (document.activeElement !== element) release();
 }
 
-const activeTraps = new Set<HTMLElement>();
+const activeTraps = new Map<HTMLElement, { dismissDrawer(): boolean }>();
 
 export function hasFocusTrap() {
   return activeTraps.size > 0;
+}
+
+/** 本文へ移るときだけ、一時パネルを起動元へ戻さずに閉じる。 */
+export function leavePanelDrawer() {
+  if (!activeTraps.size) return true;
+  if (activeTraps.size !== 1) return false;
+  return activeTraps.values().next().value?.dismissDrawer() ?? false;
 }
 
 const FOCUSABLE_SELECTOR = [
@@ -46,11 +57,19 @@ function getFocusableElements(node: HTMLElement): HTMLElement[] {
 }
 
 export function focusTrap(node: HTMLElement, initial: FocusTrapOptions) {
-  activeTraps.add(node);
   let options = initial;
+  let returningToDocument = false;
+  activeTraps.set(node, {
+    dismissDrawer() {
+      if (!options.panelDrawer) return false;
+      returningToDocument = true;
+      options.onEscape();
+      return true;
+    },
+  });
   const previousFocus =
     document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const previousLifetime = previousFocus && temporaryTargets.get(previousFocus);
+  const previousLifetime = previousFocus && readingTargets.get(previousFocus);
 
   queueMicrotask(() => {
     if (!node.isConnected || !activeTraps.has(node)) return;
@@ -93,6 +112,7 @@ export function focusTrap(node: HTMLElement, initial: FocusTrapOptions) {
       node.removeEventListener("keydown", handleKeydown);
       // A different trigger can take focus while replacing one drawer with another.
       if (
+        !returningToDocument &&
         options.restoreFocus?.() !== false &&
         previousFocus?.isConnected &&
         (node.contains(document.activeElement) || document.activeElement === document.body)

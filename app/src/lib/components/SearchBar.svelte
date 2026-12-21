@@ -6,7 +6,9 @@
   import { describeSearch } from "$lib/markdown/search-status";
   import { comboFromEvent, keymap } from "$lib/commands/keymap";
   import { lightboxStore } from "$lib/stores/lightbox.svelte";
+  import { linkPreviewStore } from "$lib/stores/link-preview.svelte";
   import { hasFocusTrap } from "$lib/actions/focus-trap";
+  import { acceptsDocumentFocus, closeSearchAndFocus } from "$lib/actions/document-focus";
   import { workspaceStore } from "$lib/stores/workspace.svelte";
   import { onDestroy, tick, untrack } from "svelte";
   import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Regex, Search, X } from "@lucide/svelte";
@@ -186,18 +188,23 @@
   }
 
   function handleKeydown(e: KeyboardEvent) {
-    const converting = e.isComposing || composing;
-    if (keymap[comboFromEvent(e) ?? ""] === "search.open") {
+    const converting = e.isComposing || composing || e.keyCode === 229;
+    const command = keymap[comboFromEvent(e) ?? ""];
+    if (command === "search.open") {
       // 入力欄ではグローバル処理を通さず、WebView2 の検索を抑えて入力中の語を選択する。
       e.preventDefault();
       e.stopPropagation();
       if (!converting) inputEl.select();
       return;
     }
-    if (converting) return;
-    if (e.key === "Escape") {
-      e.stopPropagation();
-      searchStore.closeSearch();
+    if (converting) {
+      if (command === "view.focusDocument" || e.key === "Escape") e.stopPropagation();
+      return;
+    }
+    if (command === "view.focusDocument" && acceptsDocumentFocus(e)) {
+      // 直後に Ctrl+F で戻っても未確定の検索語を失わず、現在地から動かさない。
+      silence();
+      commit();
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (searchStore.query !== localQuery) commit();
@@ -206,9 +213,23 @@
   }
 </script>
 
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions (検索欄と各ボタンから伝わる Escape だけをまとめて処理する) -->
 <div
   class="find-panel shrink-0 overflow-hidden border-b bg-chrome text-xs print:hidden"
   role="search"
+  onkeydown={(event) => {
+    if (
+      event.key !== "Escape" ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.keyCode === 229
+    )
+      return;
+    event.stopPropagation();
+    event.preventDefault();
+    if (linkPreviewStore.visible) linkPreviewStore.close();
+    else closeSearchAndFocus(paneId);
+  }}
   onfocusout={(event) => {
     if (
       !(event.relatedTarget instanceof Node) ||
@@ -229,6 +250,7 @@
     >
       <Search size={14} class="text-muted-foreground" />
       <input
+        data-document-search
         bind:this={inputEl}
         bind:value={localQuery}
         oncompositionstart={() => {
@@ -299,7 +321,7 @@
       >{#if resultsExpanded}<ChevronUp size={15} />{:else}<ChevronDown size={15} />{/if}</button
     >
     <button
-      onclick={() => searchStore.closeSearch()}
+      onclick={() => closeSearchAndFocus(paneId)}
       class="icon-button"
       title={i18n.m.common.close}
       aria-label={m.search.closeBar}><X size={15} /></button

@@ -185,8 +185,7 @@
   }
 }
 
-/* 印刷（PDF出力）用スタイル。UI要素の非表示は各コンポーネントの print:hidden が担い、
-   ここではレイアウトの解除と改ページ制御を行う */
+/* 印刷時のレイアウト解除。本文の改ページと操作ボタンの非表示は body.css で扱う。 */
 @media print {
   body {
     overflow: visible;
@@ -199,32 +198,6 @@
     height: auto !important;
     min-height: 0 !important;
     overflow: visible !important;
-  }
-
-  /* コードブロックはテーマの配色（背景色）ごと印刷する。ブラウザ既定の背景除去に
-     任せると、ダーク系コードテーマの薄色文字だけが白地に残って読めなくなる */
-  pre.shiki {
-    print-color-adjust: exact;
-    -webkit-print-color-adjust: exact;
-  }
-
-  /* 改ページ制御: 見出し直後・ブロック要素の途中で改ページしない */
-  h1,
-  h2,
-  h3 {
-    break-after: avoid;
-  }
-  pre,
-  table,
-  img,
-  .mermaid-rendered {
-    break-inside: avoid;
-  }
-
-  /* ホバーで現れる操作ボタン（コードコピー・図の展開）は印刷に含めない */
-  .code-copy-button,
-  .lightbox-trigger-button {
-    display: none !important;
   }
 }
 

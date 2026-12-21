@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
+import { press } from "./focus-visibility.mjs";
 
 export async function verifyReadingHome(driver) {
   await driver.waitFor("document.querySelector('main.home .landscape') !== null");
@@ -173,6 +174,9 @@ export async function verifyNarrowSearch(driver, archive) {
       document.activeElement.matches('.find-panel input') &&
       document.activeElement.value==='zip-smoke-marker' &&
       document.querySelector('.markdown-body mark.search-match-current')?.textContent==='zip-smoke-marker'`);
+    await press(client, "F6", 117);
+    await driver.waitFor(`document.activeElement.matches('.markdown-body p') &&
+      document.activeElement.querySelector('mark.search-match-current')?.textContent==='zip-smoke-marker'`);
     assert.equal(await driver.evaluate("document.querySelectorAll('[data-tab-id]').length"), tabs);
   } finally {
     await client.send("Emulation.clearDeviceMetricsOverride");

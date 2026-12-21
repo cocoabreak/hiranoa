@@ -1,4 +1,5 @@
 import type { ReadingPosition } from "$lib/markdown/reading-position";
+import type { readingFocus } from "$lib/actions/reading-focus";
 import type { ScrollViewMode } from "./session-ui-state.svelte";
 
 interface Identity {
@@ -9,6 +10,7 @@ interface Identity {
 }
 
 export interface ReadingView extends Identity {
+  documentFocus: ReturnType<typeof readingFocus>;
   current(): boolean;
   capture(): ReadingPosition;
   restore(position: ReadingPosition): void;
