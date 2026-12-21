@@ -6,6 +6,7 @@ export interface PickerItem {
   detail?: string;
   keywords?: string[];
   shortcut?: string;
+  disabled?: boolean;
 }
 
 export interface PickerMatch {

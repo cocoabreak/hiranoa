@@ -55,4 +55,46 @@ describe("PickerDialog", () => {
     await fireEvent.keyDown(input, { key: "Escape" });
     expect(onclose).toHaveBeenCalledOnce();
   });
+
+  it("skips disabled options only on explicit keyboard navigation", async () => {
+    const onselect = vi.fn();
+    render(PickerDialog, {
+      ...messages,
+      items: [
+        { id: "one", label: "One", disabled: true },
+        { id: "two", label: "Two" },
+        { id: "three", label: "Three" },
+      ],
+      onselect,
+      onclose: vi.fn(),
+    });
+    const input = screen.getByRole("combobox");
+
+    await fireEvent.keyDown(input, { key: "Enter" });
+    expect(onselect).not.toHaveBeenCalled();
+    await fireEvent.keyDown(input, { key: "ArrowUp" });
+    expect(input).toHaveAttribute("aria-activedescendant", "picker-result-2");
+    await fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(input).toHaveAttribute("aria-activedescendant", "picker-result-1");
+    await fireEvent.keyDown(input, { key: "Enter" });
+    expect(onselect).toHaveBeenCalledWith(expect.objectContaining({ id: "two" }));
+  });
+
+  it("leaves arrows and Enter to the IME during composition", async () => {
+    const onselect = vi.fn();
+    render(PickerDialog, {
+      ...messages,
+      items: [
+        { id: "one", label: "One" },
+        { id: "two", label: "Two" },
+      ],
+      onselect,
+      onclose: vi.fn(),
+    });
+    const input = screen.getByRole("combobox");
+    await fireEvent.keyDown(input, { key: "ArrowDown", isComposing: true });
+    await fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(onselect).not.toHaveBeenCalled();
+    expect(input).toHaveAttribute("aria-activedescendant", "picker-result-0");
+  });
 });

@@ -3,14 +3,16 @@
 
   import { runCommand } from "$lib/commands/registry";
   import { Pin, PinOff, FileText, X, Plus } from "@lucide/svelte";
-  import { Menu, MenuItem } from "@tauri-apps/api/menu";
+  import { LogicalPosition } from "@tauri-apps/api/dpi";
+  import { Menu, type MenuItemOptions, type SubmenuOptions } from "@tauri-apps/api/menu";
   import { reopenRecentlyClosedTab } from "$lib/actions/tab-actions";
+  import { canReorderTab, onTabReorder, reorderTab, tabMoves } from "$lib/actions/tab-reorder";
   import { tabStore as sharedtabStore } from "$lib/stores/tab.svelte";
   import { i18n } from "$lib/i18n/index.svelte";
 
   import { copyTabToOther, moveTabToOther } from "$lib/actions/workspace-actions";
   import { workspaceStore } from "$lib/stores/workspace.svelte";
-  import { untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   let {
     paneId = workspaceStore.activePaneId,
     split = false,
@@ -19,6 +21,49 @@
 
   const m = $derived(i18n.m);
   const DRAG_THRESHOLD_PX = 5;
+  const ANNOUNCE_DELAY_MS = 150;
+  let bar: HTMLDivElement;
+  let spoken = $state("");
+
+  onMount(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const unsubscribe = onTabReorder(paneId, (id, message) => {
+      const focused = document.activeElement;
+      void revealTab(id, focused);
+      clearTimeout(timer);
+      spoken = "";
+      timer = setTimeout(() => {
+        if (workspaceStore.activePaneId === paneId && tabStore.tabs.some((tab) => tab.id === id))
+          spoken = message;
+      }, ANNOUNCE_DELAY_MS);
+    });
+    return () => {
+      unsubscribe();
+      clearTimeout(timer);
+      releaseContextMenu();
+    };
+  });
+
+  async function revealTab(id: string, focused: Element | null) {
+    await tick();
+    if (!bar?.isConnected) return;
+    // keyed each で移動したボタンのフォーカスが外れた場合だけ復帰する。
+    if (
+      focused instanceof HTMLElement &&
+      bar.contains(focused) &&
+      document.activeElement === document.body
+    )
+      focused.focus({ preventScroll: true });
+    const tab = [...bar.querySelectorAll<HTMLElement>("[data-tab-id]")].find(
+      (element) => element.dataset.tabId === id
+    );
+    if (!tab) return;
+    const rect = tab.getBoundingClientRect();
+    const bounds = bar.getBoundingClientRect();
+    if (rect.left < bounds.left) bar.scrollLeft += rect.left - bounds.left;
+    else if (rect.right > bounds.right) bar.scrollLeft += rect.right - bounds.right;
+  }
+
   type PointerSession = {
     id: string;
     pointerId: number;
@@ -147,8 +192,33 @@
     tabStore.setActive(id);
   }
 
-  async function showContextMenu(event: MouseEvent, id: string) {
+  let currentMenu: Menu | undefined;
+
+  function releaseContextMenu() {
+    void currentMenu
+      ?.close()
+      .catch((error) => console.error("タブメニューの解放に失敗しました:", error));
+    currentMenu = undefined;
+  }
+
+  function handleMenuKey(event: KeyboardEvent, id: string) {
+    if (
+      event.key !== "F10" ||
+      !event.shiftKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.metaKey ||
+      event.isComposing ||
+      event.defaultPrevented
+    )
+      return;
     event.preventDefault();
+    if (event.repeat) return;
+    const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    void showContextMenu(id, new LogicalPosition(bounds.left, bounds.bottom));
+  }
+
+  async function showContextMenu(id: string, position?: LogicalPosition) {
     const tab = tabStore.tabs.find((candidate) => candidate.id === id);
     if (!tab) return;
     const index = tabStore.tabs.findIndex((candidate) => candidate.id === id);
@@ -158,64 +228,52 @@
     const hasClosableRight = tabStore.tabs.slice(index + 1).some((candidate) => !candidate.pinned);
 
     try {
-      const items: MenuItem[] = [
-        await MenuItem.new({
-          text: tab.pinned ? m.tabs.unpin : m.tabs.pin,
-          action: () => tabStore.togglePin(id),
-        }),
+      const moves = tabMoves.map((move) => ({
+        text: m.tabs[move],
+        enabled: canReorderTab(move, paneId, id),
+        action: () => reorderTab(move, paneId, id),
+      }));
+      // 子項目もメニューと一緒に生成・解放し、開くたびに個別のリソースを残さない。
+      const items: (MenuItemOptions | SubmenuOptions)[] = [
+        { text: tab.pinned ? m.tabs.unpin : m.tabs.pin, action: () => tabStore.togglePin(id) },
+        { text: m.tabs.reorder, enabled: moves.some((move) => move.enabled), items: moves },
       ];
       if (workspaceStore.paneIds.length === 2)
         items.push(
-          await MenuItem.new({
-            text: openOtherPaneLabel(paneId),
-            action: () => copyTabToOther(paneId, id),
-          }),
-          await MenuItem.new({
-            text: moveOtherPaneLabel(paneId),
-            action: () => moveTabToOther(paneId, id),
-          })
+          { text: openOtherPaneLabel(paneId), action: () => copyTabToOther(paneId, id) },
+          { text: moveOtherPaneLabel(paneId), action: () => moveTabToOther(paneId, id) }
         );
-      if (!tab.pinned) {
-        items.push(
-          await MenuItem.new({
-            text: m.tabs.close,
-            action: () => void tabStore.closeAndUnwatch(id),
-          })
-        );
-      }
-      if (hasClosableOther) {
-        items.push(
-          await MenuItem.new({
-            text: m.tabs.closeOthers,
-            action: () => void tabStore.closeOthers(id),
-          })
-        );
-      }
-      if (hasClosableRight) {
-        items.push(
-          await MenuItem.new({
-            text: m.tabs.closeToRight,
-            action: () => void tabStore.closeToRight(id),
-          })
-        );
-      }
-      if (tabStore.canReopenClosedTab) {
-        items.push(
-          await MenuItem.new({
-            text: m.tabs.reopenClosed,
-            action: () => void reopenRecentlyClosedTab(),
-          })
-        );
-      }
+      if (!tab.pinned)
+        items.push({ text: m.tabs.close, action: () => void tabStore.closeAndUnwatch(id) });
+      if (hasClosableOther)
+        items.push({ text: m.tabs.closeOthers, action: () => void tabStore.closeOthers(id) });
+      if (hasClosableRight)
+        items.push({ text: m.tabs.closeToRight, action: () => void tabStore.closeToRight(id) });
+      if (tabStore.canReopenClosedTab)
+        items.push({ text: m.tabs.reopenClosed, action: () => void reopenRecentlyClosedTab() });
       const menu = await Menu.new({ items });
-      await menu.popup();
+      if (!bar?.isConnected) {
+        await menu.close();
+        return;
+      }
+      // popup の完了時点では操作中の場合があるため、前回のメニューをここで解放する。
+      releaseContextMenu();
+      currentMenu = menu;
+      await menu.popup(position);
     } catch (error) {
       console.error("タブメニューの表示に失敗しました:", error);
     }
   }
 </script>
 
-<div class="flex h-[38px] shrink-0 items-stretch overflow-x-auto print:hidden" class:split>
+<span class="sr-only" role="status" aria-atomic="true" lang={i18n.locale} data-tab-reorder-status
+  >{spoken}</span
+>
+<div
+  bind:this={bar}
+  class="flex h-[38px] shrink-0 items-stretch overflow-x-auto print:hidden"
+  class:split
+>
   {#each tabStore.tabs as tab (tab.id)}
     <div
       class="group flex min-w-0 max-w-[220px] shrink-0 items-center border-r px-1.5"
@@ -234,7 +292,10 @@
       onlostpointercapture={() => {
         if (pointerSession?.id === tab.id) clearPointerState();
       }}
-      oncontextmenu={(event) => void showContextMenu(event, tab.id)}
+      oncontextmenu={(event) => {
+        event.preventDefault();
+        void showContextMenu(tab.id);
+      }}
       role="group"
       aria-label={tab.title}
     >
@@ -243,6 +304,7 @@
         aria-current={tab.id === tabStore.activeTabId ? "page" : undefined}
         class:text-muted-foreground={tab.status === "deleted"}
         data-tab-drag-handle
+        onkeydown={(event) => handleMenuKey(event, tab.id)}
         onclick={() => activateTab(tab.id)}
         title={tab.displayPath ?? tab.path}
       >

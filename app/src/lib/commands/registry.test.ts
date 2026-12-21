@@ -22,4 +22,18 @@ describe("command registry", () => {
     runCommand("test.run");
     expect(run).toHaveBeenCalledOnce();
   });
+
+  it("refreshes palette availability without blocking direct command dispatch", () => {
+    let enabled = false;
+    const run = vi.fn();
+    const item = { id: "test.dynamic", label: "Dynamic" };
+    registerCommand({ id: item.id, label: () => item.label, enabled: () => enabled, run });
+
+    expect(listPaletteCommands()).toContainEqual({ ...item, disabled: true });
+    runCommand(item.id);
+    expect(run).toHaveBeenCalledOnce();
+
+    enabled = true;
+    expect(listPaletteCommands()).toContainEqual(item);
+  });
 });

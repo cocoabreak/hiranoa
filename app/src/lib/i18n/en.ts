@@ -140,6 +140,17 @@ export const en: typeof ja = {
     forward: "Forward",
   },
   tabs: {
+    reorder: "Reorder tabs",
+    moveLeft: "Move Tab Left",
+    moveRight: "Move Tab Right",
+    moveToStart: "Move Tab to Start of Group",
+    moveToEnd: "Move Tab to End of Group",
+    atStart: "Already at the start of the group.",
+    atEnd: "Already at the end of the group.",
+    pinnedGroup: "pinned tabs",
+    regularGroup: "unpinned tabs",
+    moved: (name: string, position: number, count: number, group?: string) =>
+      `Moved ${name} to position ${position} of ${count}${group ? ` in ${group}` : ""}.`,
     close: "Close tab",
     pin: "Pin tab",
     unpin: "Unpin tab",

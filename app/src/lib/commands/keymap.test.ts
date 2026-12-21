@@ -16,4 +16,11 @@ describe("picker shortcuts", () => {
     expect(keymap["Ctrl+Shift+T"]).toBe("tab.reopenClosed");
     expect(shortcutForCommand("tab.reopenClosed")).toBe("Ctrl+Shift+T");
   });
+
+  it("並べ替えは左右の一段移動だけに既定キーを割り当てる", () => {
+    expect(shortcutForCommand("tab.moveLeft")).toBe("Ctrl+Shift+PageUp");
+    expect(shortcutForCommand("tab.moveRight")).toBe("Ctrl+Shift+PageDown");
+    expect(shortcutForCommand("tab.moveToStart")).toBeUndefined();
+    expect(shortcutForCommand("tab.moveToEnd")).toBeUndefined();
+  });
 });

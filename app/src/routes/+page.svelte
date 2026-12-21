@@ -5,7 +5,8 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import ActivityBar from "$lib/components/ActivityBar.svelte";
   import { panels } from "$lib/actions/panels.svelte";
-  import { focusTrap } from "$lib/actions/focus-trap";
+  import { focusTrap, hasFocusTrap } from "$lib/actions/focus-trap";
+  import { isTabReorderCommand } from "$lib/actions/tab-reorder";
   import Sidebar from "$lib/components/Sidebar.svelte";
   import TocPanel from "$lib/components/TocPanel.svelte";
   import Titlebar from "$lib/components/Titlebar.svelte";
@@ -545,6 +546,16 @@
       if (!combo) return;
       const commandId = keymap[combo];
       if (!commandId) return;
+      if (
+        isTabReorderCommand(commandId) &&
+        (e.defaultPrevented ||
+          e.isComposing ||
+          e.metaKey ||
+          hasFocusTrap() ||
+          target.isContentEditable ||
+          target.closest("select, [role=dialog]"))
+      )
+        return;
       if (
         target.matches("input, textarea, [contenteditable='true']") &&
         !isPickerCommand(commandId)
