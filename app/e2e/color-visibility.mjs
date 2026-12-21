@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { setPanels } from "./focus-visibility.mjs";
+import { evaluatePrint, pointer, setPanels } from "./focus-visibility.mjs";
 
 const settings = (driver, code) =>
   driver.evaluate(`(async () => {
@@ -24,11 +24,35 @@ function contrast(foreground, background) {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
-async function verifyLineNumbers(driver) {
+async function verifySyntaxColors(driver, client, mode, theme) {
+  // 先頭は空行を含むテキスト。続く TypeScript と HTML で構文色を測る。
+  const readColors = `[...document.querySelectorAll(".document-content pre.shiki")].slice(1).map(pre => ({
+    background: getComputedStyle(pre).backgroundColor,
+    colors: [...new Set([...pre.querySelectorAll(".line span")]
+      .filter(span => span.textContent.trim()).map(span => getComputedStyle(span).color))]
+  }))`;
+  const samples = await driver.evaluate(readColors);
+  assert.equal(samples.length, 2);
+  for (const { background, colors } of samples) {
+    assert.ok(colors.length > 1, `Expected syntax colors for ${theme}`);
+    for (const color of colors) {
+      assert.ok(
+        contrast(color, background) >= 4.5,
+        `${mode} / ${theme}: ${color} on ${background}`
+      );
+    }
+  }
+  const printed = await evaluatePrint(client, readColors, [
+    { name: "forced-colors", value: "none" },
+  ]);
+  assert.deepEqual(printed, samples, `${mode} / ${theme}: print colors`);
+}
+
+async function verifyCodeThemes(driver, client) {
   const themes = await driver.evaluate(
     `import('/src/lib/markdown/highlighter.ts').then(m => Object.keys(m.HIGHLIGHT_THEME_LOADERS))`
   );
-  assert.ok(themes.length >= 7);
+  assert.ok(themes.length >= 9);
   for (const mode of ["light", "dark"]) {
     await settings(driver, `s.setTheme("${mode}");`);
     await driver.waitFor(
@@ -44,6 +68,19 @@ async function verifyLineNumbers(driver) {
       })()`);
       assert.ok(contrast(fg, bg) >= 4.5, `${mode} / ${theme}: ${fg} on ${bg}`);
       assert.equal(code, "one\n\nthree");
+      if (theme === "github-dark-high-contrast" || theme === "github-light-high-contrast") {
+        await verifySyntaxColors(driver, client, mode, theme);
+      }
+      if (theme === "github-light-high-contrast") {
+        const button = ".document-content pre.github-light-high-contrast + .code-copy-button";
+        await pointer(driver, client, button, "move");
+        await driver.waitFor(`!!document.querySelector("${button}:hover")`);
+        const [icon, surface] = await driver.evaluate(`(() => {
+          const style = getComputedStyle(document.querySelector("${button}:hover"));
+          return [style.color, style.backgroundColor];
+        })()`);
+        assert.ok(contrast(icon, surface) >= 4.5, `${mode} / copy: ${icon} on ${surface}`);
+      }
     }
   }
   await settings(driver, "s.toggleLineNumbers()");
@@ -270,8 +307,15 @@ export async function verifyColorVisibility(driver, workDir) {
       features: [{ name: "forced-colors", value: "none" }],
     });
     await settings(driver, "if(!s.settings.showLineNumbers) s.toggleLineNumbers()");
-    await open("numbers.md", "~~~text\none\n\nthree\n~~~");
-    await verifyLineNumbers(driver);
+    await open(
+      "numbers.md",
+      [
+        "~~~text\none\n\nthree\n~~~",
+        '~~~typescript\n// 写真の時刻\nconst gap = 1;\nif (gap <= 1) console.log("場所を確認");\n~~~',
+        '~~~html\n<!-- 観察 -->\n<time id="clock">12:30</time>\n~~~',
+      ].join("\n\n")
+    );
+    await verifyCodeThemes(driver, client);
     await open(
       "markers.md",
       [

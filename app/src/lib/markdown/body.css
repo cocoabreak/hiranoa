@@ -511,12 +511,27 @@
 }
 
 @media screen and (forced-colors: none) {
-  .document-content pre.shiki.line-numbers:is(.light-plus, .github-light) .line::before {
+  /* 白いコード背景でもコピーアイコンと完了メッセージを読めるようにする。 */
+  .document-content pre.github-light-high-contrast + .code-copy-button {
+    color: hsl(var(--foreground));
+    background: hsl(var(--background));
+  }
+
+  .document-content
+    pre.shiki.line-numbers:is(.light-plus, .github-light, .github-light-high-contrast)
+    .line::before {
     color: #60727c;
   }
 
   .document-content
-    pre.shiki.line-numbers:is(.dark-plus, .github-dark, .dracula, .nord, .one-dark-pro)
+    pre.shiki.line-numbers:is(
+      .dark-plus,
+      .github-dark,
+      .dracula,
+      .nord,
+      .one-dark-pro,
+      .github-dark-high-contrast
+    )
     .line::before {
     color: #97a9b2;
   }

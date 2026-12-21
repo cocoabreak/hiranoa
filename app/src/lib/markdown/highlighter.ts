@@ -10,6 +10,8 @@ export const HIGHLIGHT_THEME_LOADERS = {
   dracula: () => import("@shikijs/themes/dracula"),
   nord: () => import("@shikijs/themes/nord"),
   "one-dark-pro": () => import("@shikijs/themes/one-dark-pro"),
+  "github-dark-high-contrast": () => import("@shikijs/themes/github-dark-high-contrast"),
+  "github-light-high-contrast": () => import("@shikijs/themes/github-light-high-contrast"),
 };
 // （createHighlighterのlangs指定はビルド時ではなく実行時のフィルタでしかない）。
 // 使う言語だけをビルドに含めるため、shiki/core + 言語ごとの個別importで構成する

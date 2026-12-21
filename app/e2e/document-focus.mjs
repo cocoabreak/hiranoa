@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { clickPaletteCommand, pointer, press, setPanels } from "./focus-visibility.mjs";
+import {
+  clickPaletteCommand,
+  evaluatePrint,
+  pointer,
+  press,
+  setPanels,
+} from "./focus-visibility.mjs";
 
 const CTRL = 2;
 const ALT = 1;
@@ -182,13 +188,11 @@ export async function verifyDocumentFocus(driver, workDir) {
     await press(client, "Escape", 27);
     await driver.waitFor(`${active}.matches('.pane-active h1') &&
       getComputedStyle(${active}).outlineStyle === 'solid'`);
-    try {
-      await client.send("Emulation.setEmulatedMedia", { media: "print" });
-      await driver.waitFor(`matchMedia('print').matches && ${active}.matches('.pane-active h1') &&
-        getComputedStyle(${active}).outlineStyle === 'none'`);
-    } finally {
-      await client.send("Emulation.setEmulatedMedia", { media: "", features: [] });
-    }
+    const printed = await evaluatePrint(
+      client,
+      `[${active}.matches('.pane-active h1'), getComputedStyle(${active}).outlineStyle]`
+    );
+    assert.deepEqual(printed, [true, "none"]);
   } finally {
     try {
       await driver.evaluate("window.__e2e.resetSession()");

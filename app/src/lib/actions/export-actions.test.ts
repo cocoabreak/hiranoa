@@ -116,6 +116,29 @@ describe("native export commands", () => {
     expect(contents).not.toContain("#738d87");
   });
 
+  it.each(["github-dark-high-contrast", "github-light-high-contrast"])(
+    "HTML 保存で %s の背景と構文色を保ち、コードを文字列として出力する",
+    async (codeTheme) => {
+      const code = '<img alt="写真" src="photo.jpg">';
+      const { html } = await createMarkdownRenderSession().render(`~~~html\n${code}\n~~~`, {
+        ...settingsStore.settings,
+        codeTheme,
+        showLineNumbers: true,
+      });
+      await saveAsHtml({ title: "作例", path: "example.md" }, html);
+      const { contents } = mockedInvoke.mock.calls[0][1] as { contents: string };
+      const parser = new DOMParser();
+      const original = parser.parseFromString(html, "text/html").querySelector("pre");
+      const saved = parser.parseFromString(contents, "text/html");
+      const block = saved.querySelector(`pre.shiki.${codeTheme}`);
+      expect(block?.textContent?.trim()).toBe(code);
+      expect(saved.querySelector("img, .code-copy-button")).toBeNull();
+      expect(block?.getAttribute("style")).toContain("background-color");
+      expect(block?.querySelector(".line span[style*='color']")).not.toBeNull();
+      expect(block?.outerHTML).toBe(original?.outerHTML);
+    }
+  );
+
   it("一括描画の上限を超えた図はソースのまま保存する", async () => {
     const diagram = '<div class="mermaid-pending" data-code="graph%20LR%3B%20A--%3EB"></div>';
     await saveAsHtml({ title: "図", path: "notes.md" }, diagram.repeat(101));
