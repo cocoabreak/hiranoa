@@ -238,8 +238,15 @@ async function searchSpeech(driver, client) {
   await press(client, "f", 70, CTRL, "KeyF");
   await driver.waitFor(`document.activeElement.matches('${input}')`);
   await query("小さな入江", first);
+  assert.equal(
+    await driver.evaluate("document.querySelectorAll('.find-panel .result-row').length"),
+    2
+  );
   await click(driver, client, ".find-panel .result-row:nth-child(2)");
-  await expectMessage("原文の69ぎょうめ。本文は2件のうち、2件目");
+  await expectMessage("2件のうち、2件目");
+  await driver.waitFor(
+    `document.querySelector('.markdown-body tr[data-source-line="69"] .search-match-current')?.textContent==='小さな入江'`
+  );
   await query("zzz", "一致する箇所はありません");
   assert.deepEqual(
     await driver.evaluate(
@@ -252,6 +259,39 @@ async function searchSpeech(driver, client) {
   await driver.click(".find-panel [aria-pressed]");
   await query("朝の光が水面", first);
   await press(client, "Escape", 27);
+  await driver.waitFor("!document.querySelector('.find-panel')");
+}
+
+async function sourceSearchSpeech(driver, client, open) {
+  // 表の 69 行目は本文と一致する。原文だけの通知は同じ行番号のリンク先で別に確認する。
+  await open(
+    "source-only-hit.md",
+    [
+      "# 原文だけの一致",
+      "",
+      "小さな入江",
+      ...Array(65).fill(""),
+      "[参照](#小さな入江)",
+      "",
+      "小さな入江",
+    ].join("\n")
+  );
+  await driver.waitFor(
+    "document.querySelector('.markdown-body h1')?.textContent==='原文だけの一致'"
+  );
+  await press(client, "f", 70, CTRL, "KeyF");
+  await driver.waitFor("document.activeElement.matches('.find-panel input')");
+  await press(client, "a", 65, CTRL, "KeyA");
+  await client.send("Input.insertText", { text: "小さな入江" });
+  const status = 'document.querySelector(".find-panel [role=status]")?.textContent';
+  await driver.waitFor(`${status}==="2件のうち、1件目"`);
+  assert.equal(
+    await driver.evaluate("document.querySelectorAll('.find-panel .result-row').length"),
+    3
+  );
+  await click(driver, client, ".find-panel .result-row:nth-child(2)");
+  await driver.waitFor(`${status}==="原文の69ぎょうめ。本文は2件のうち、2件目"`);
+  await click(driver, client, ".find-controls button:last-child");
   await driver.waitFor("!document.querySelector('.find-panel')");
 }
 
@@ -289,6 +329,7 @@ export async function verifyAccessibleReading(driver, workDir) {
     await lightbox(driver, client);
     await searchSpeech(driver, client);
     await outlineFocus(driver, client, open);
+    await sourceSearchSpeech(driver, client, open);
   } finally {
     await client.send("Emulation.clearDeviceMetricsOverride");
     client.close();

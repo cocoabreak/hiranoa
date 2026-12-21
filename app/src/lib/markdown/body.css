@@ -204,6 +204,26 @@
 
       & > table {
         margin-bottom: 0;
+        & > thead[data-hiranoa-screen="table-head"] {
+          position: relative;
+          z-index: 1;
+          /* 文書が配色変数を透明にしても、セルの下地には不透明なシステム色を使う。 */
+          background-color: Canvas !important;
+          background-clip: border-box !important;
+          /* collapse の罫線は元の行に残る。端数で文字がのぞく継ぎ目も覆う。 */
+          box-shadow: 0 -1px hsl(var(--border));
+          & > tr > :is(th, td) {
+            box-shadow: inset -1px -1px hsl(var(--border));
+          }
+
+          @media (forced-colors: active) {
+            outline: 1px solid CanvasText;
+            & > tr > :is(th, td) {
+              outline: 1px solid CanvasText;
+              outline-offset: -1px;
+            }
+          }
+        }
       }
 
       /* 操作部・つまみのクリックを外側のリンクへ通さず、セル内の無効指定を保つ。 */
@@ -325,6 +345,9 @@
 
 @media print {
   .document-content.markdown-body [data-hiranoa-screen="table"] {
+    & > .table-scroll-area > table > thead[data-hiranoa-screen="table-head"] {
+      top: auto !important;
+    }
     &,
     & > .table-scroll-area {
       display: contents;

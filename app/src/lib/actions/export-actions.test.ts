@@ -90,7 +90,7 @@ describe("native export commands", () => {
       "```typescript\nconst value = 7;\n```",
       "```mermaid\nflowchart LR\nA --> B\n```",
       "![本](book.png)",
-      '<table><caption>朝の記録表</caption><tr><th id="early">時刻</th><th id="photo">写真</th></tr>' +
+      '<table><caption>朝の記録表</caption><thead><tr><th id="early">時刻</th><th id="photo">写真</th></tr></thead>' +
         '<tr><td>06:10</td><td headers="early photo">LAKE0614A0217</td></tr></table>',
     ].join("\n\n");
     const { html } = await createMarkdownRenderSession().render(raw, settingsStore.settings);
@@ -105,6 +105,8 @@ describe("native export commands", () => {
     expect(saved.querySelector(".mermaid-rendered svg")).not.toBeNull();
     expect(saved.querySelector("img")?.getAttribute("alt")).toBe("本");
     expect(saved.querySelector("table caption")?.textContent).toBe("朝の記録表");
+    expect(saved.querySelectorAll("table thead")).toHaveLength(1);
+    expect(saved.querySelector("thead")?.getAttribute("style")).toBeNull();
     expect([...saved.querySelectorAll("th")].map((cell) => cell.id)).toEqual(["early", "photo"]);
     expect(saved.querySelector('td[headers="early photo"]')?.textContent).toBe("LAKE0614A0217");
     expect(saved.querySelector(".table-scroll-area,.table-scroll-bar")).toBeNull();

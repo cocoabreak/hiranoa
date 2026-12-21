@@ -1,4 +1,5 @@
 import { untrack } from "svelte";
+import { revealTableTarget } from "$lib/markdown/table-scroll";
 import { documentIdentity, historyStore, type Location } from "$lib/stores/history.svelte";
 import { readingPositions, type ReadingPosition } from "$lib/markdown/reading-position";
 import { restorePosition } from "$lib/markdown/restore-position";
@@ -243,7 +244,7 @@ export function mountReadingView(options: ViewOptions) {
     focus.request();
     clearTimeout(jumpStop);
     jumpStop = setTimeout(() => finishJump(true), JUMP_START_MS);
-    element.scrollIntoView({ behavior: "smooth" });
+    if (!revealTableTarget(element, "anchor")) element.scrollIntoView({ behavior: "smooth" });
     if (root.scrollTop !== start) onScroll();
     return true;
   }

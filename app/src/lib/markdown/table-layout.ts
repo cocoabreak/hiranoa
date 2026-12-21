@@ -1,6 +1,26 @@
 const MAX_EXTRA = 8;
 const FOCUS_SPACE = 4;
 const PAGE_FRACTION = 0.8;
+const HEADER_HEIGHT_DIVISOR = 3;
+
+/** 追従後も表の文字を 1 行残す。3 分の 1 の上限は列見出しだけに適用する。 */
+export function stickyHeights(height: number, bar: number, head: number, line: number) {
+  const combined = bar + head;
+  return {
+    bar: bar + line <= height ? bar : 0,
+    head: combined * HEADER_HEIGHT_DIVISOR <= height && combined + line <= height ? head : 0,
+  };
+}
+
+// 本文上端を 0 とする。見出し自体の高さを最後のデータ行の手前に確保する。
+export function headerShift(normal: number, end: number, bar: number, head: number) {
+  const shift = Math.min(bar, end - head) - normal;
+  return head && Number.isFinite(shift) ? Math.max(0, shift) : 0;
+}
+
+export function endSpace(available: number, line: number, row: number, below: number) {
+  return below + (row <= available ? row : line);
+}
 
 // 幅 0 は非表示。表示中の表が収まった場合と区別して直前の列を残す。
 export function tableWidth(width: number, content: number, rightSpace: number) {

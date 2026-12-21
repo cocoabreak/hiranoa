@@ -10,6 +10,8 @@
 
 変換済みCSSは`<style id="custom-user-css">`として`document.head`末尾へ挿入し、既定スタイルより後からカスケードさせる。印刷時にも同じCSSを適用する。
 
+[表の列見出しの追従表示](../sticky-table-headers/design.md#画面への反映)では、書体やセル余白の変更後に見出しの実寸を測り直す。見出しに独自の配置指定がある場合はそれを優先し、アプリの追従用の補正を重ねない。画面用の補正は印刷に適用しない。
+
 ## 状態とライフサイクル
 
 - `Settings`: `customCssEnabled`, `customCssPath`

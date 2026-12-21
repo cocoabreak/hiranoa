@@ -1,4 +1,5 @@
 import { logicalElementId } from "./view-dom";
+import { revealTableTarget } from "./table-scroll";
 import type { TocHeading } from "$lib/types";
 import {
   createHeadingIdAllocator,
@@ -58,7 +59,7 @@ export function scrollToAnchor(contentEl: HTMLElement, hash: string): void {
         (el) => logicalElementId(el) === decodedHash
       );
     if (el) {
-      el.scrollIntoView({ behavior: "smooth" });
+      if (!revealTableTarget(el, "anchor")) el.scrollIntoView({ behavior: "smooth" });
       return;
     }
   } catch {
@@ -70,7 +71,7 @@ export function scrollToAnchor(contentEl: HTMLElement, hash: string): void {
   try {
     const el = contentEl.querySelector(`#${CSS.escape(alt)}`);
     if (el) {
-      el.scrollIntoView({ behavior: "smooth" });
+      if (!revealTableTarget(el, "anchor")) el.scrollIntoView({ behavior: "smooth" });
       return;
     }
   } catch {
@@ -81,7 +82,7 @@ export function scrollToAnchor(contentEl: HTMLElement, hash: string): void {
   const headings = contentEl.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6");
   for (const h of headings) {
     if (headingReferenceMatches(decodedHash, logicalElementId(h), headingAnchorText(h))) {
-      h.scrollIntoView({ behavior: "smooth" });
+      if (!revealTableTarget(h, "anchor")) h.scrollIntoView({ behavior: "smooth" });
       return;
     }
   }

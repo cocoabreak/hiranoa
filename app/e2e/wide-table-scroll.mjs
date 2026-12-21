@@ -35,9 +35,13 @@ const measure = `(() => {
   const first = text.getBoundingClientRect();
   const visible = r => r.left >= frame.left && r.right <= frame.left + root.clientWidth + 1 &&
     r.top >= frame.top && r.bottom <= frame.bottom;
+  const head = table.tHead, heading=head.getBoundingClientRect();
+  const aligned=[...head.rows[0].cells].every((th,i)=>Math.abs(th.getBoundingClientRect().left-
+       table.rows[3].cells[i].getBoundingClientRect().left)<=1);
   return { x:root.scrollLeft, y:root.scrollTop, left:first.left-frame.left,
     first:text.toString(), title:cell.textContent,
-    photoVisible:visible(id) && id.left>=region.left-1 && id.right<=region.right+1, firstVisible:visible(first),
+    photoVisible:visible(id) && id.top>=heading.bottom-1 && id.left>=region.left-1 && id.right<=region.right+1,
+    aligned, firstVisible:visible(first),
     other:document.querySelector('.markdown-body table').getBoundingClientRect().left,
     point:{ x:frame.left+root.clientWidth/2, y:id.top+id.height/2 } };
 })()`;
@@ -52,11 +56,11 @@ function zoom(driver, value) {
 }
 
 // 表全体は縦に収まっても、先頭だけが本文の上へ出ることがある。
-async function verifyShortTable(driver, client) {
+async function verifyShortTable(driver, client, withHeader) {
   await driver.waitFor(`(() => {
     const area=document.querySelector('${area}');
     return !!area?.previousElementSibling && area.scrollWidth > area.clientWidth &&
-      area.parentElement.offsetHeight <= area.closest('.markdown-body').clientHeight;
+      (area.parentElement.offsetHeight <= area.closest('.markdown-body').clientHeight)===${withHeader};
   })()`);
   const position = (selector, y) =>
     driver.evaluate(`(async () => {
@@ -65,30 +69,45 @@ async function verifyShortTable(driver, client) {
       const rect=el=>el.getBoundingClientRect();
       const top=el=>rect(el).top-rect(root).top-root.clientTop;
       root.scrollTop+=top(root.querySelector('${selector}')) - ${y};
-      await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+      for(let i=0;i<4;i++) await new Promise(done=>requestAnimationFrame(done));
       const last=area.querySelector('tbody tr:last-child');
+      const head=area.querySelector('thead');
       return {bar:top(bar), bottom:top(bar)+rect(bar).height, first:top(frame),
+        head:top(head),headEnd:top(head)+rect(head).height,
         last:top(last), scrollbar:top(area)+area.clientHeight, paragraph:top(frame.nextElementSibling),
         height:root.clientHeight, count:frame.querySelectorAll('.table-scroll-bar').length};
     })()`);
   const before = await position(".table-scroll-area", 110);
   assert.ok(before.bar > 0 && Math.abs(before.bar - before.first) <= 1);
-  const reading = await position("table", -90);
+  const reading = await position("tbody tr:nth-child(3)", withHeader ? 180 : 85);
   assert.equal(reading.count, 1);
-  assert.ok(reading.first < 0 && Math.abs(reading.bar) <= 1 && reading.paragraph < reading.height);
+  assert.ok(reading.first < 0 && Math.abs(reading.bar) <= 1);
+  if (withHeader) {
+    assert.ok(reading.paragraph < reading.height);
+    assert.ok(Math.abs(reading.head - reading.bottom) <= 1);
+  } else assert.ok(reading.headEnd < 0);
   const start = await driver.evaluate(measure);
   assert.equal(start.photoVisible, false);
   await pointer(driver, client, right, "click");
   await driver.waitFor(`(${measure}).photoVisible`);
-  assert.equal((await driver.evaluate(measure)).y, start.y);
+  const shifted = await driver.evaluate(measure);
+  assert.equal(shifted.y, start.y);
+  assert.ok(shifted.aligned && start.aligned);
   await pointer(driver, client, left, "click");
   await driver.waitFor(`${horizontal} === 0`);
   const end = await position("tbody tr:last-child", 20);
-  assert.ok(end.bar < 0 && Math.abs(end.bottom - end.last) <= 1);
+  assert.ok(end.bar < 0 && Math.abs((withHeader ? end.headEnd : end.bottom) - end.last) <= 1);
+  if (withHeader) assert.ok(Math.abs(end.bottom - end.head) <= 1);
   const after = await position(paragraph, 55);
-  assert.ok(after.bottom <= 0 && after.scrollbar > 0 && after.scrollbar < after.paragraph);
+  assert.ok(
+    after.bottom <= 0 &&
+      after.headEnd <= 0 &&
+      after.scrollbar > 0 &&
+      after.scrollbar < after.paragraph
+  );
   const back = await position("table", -90);
   assert.ok(Math.abs(back.bar) <= 1 && back.count === 1);
+  if (withHeader) assert.ok(Math.abs(back.bottom - back.head) <= 1);
 }
 
 async function verifyParagraph(driver, client) {
@@ -307,7 +326,9 @@ export async function verifyWideTable(driver, workDir) {
     await driver.evaluate("window.__e2e.resetSession()");
     await driver.evaluate(`window.__e2e.openMarkdownFile(${source})`);
     await driver.waitFor("document.querySelector('.markdown-body img')?.naturalWidth > 0");
-    await verifyShortTable(driver, client);
+    await verifyShortTable(driver, client, true);
+    await resize(450, 500);
+    await verifyShortTable(driver, client, false);
     await resize(700, 800);
     await zoom(driver, 200);
     await press(client, "\\", 220, CTRL, "Backslash");

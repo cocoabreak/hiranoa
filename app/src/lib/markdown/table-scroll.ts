@@ -1,9 +1,26 @@
 import { focusReadingTarget } from "$lib/actions/focus-trap";
+import { revealHeading } from "$lib/actions/heading-focus";
 import type { Locale } from "$lib/i18n/index.svelte";
 import { enableDirection, tableControls } from "./table-controls";
 import { revealOffset, tablePosition, tableStep, tableWidth } from "./table-layout";
+import {
+  applySticky,
+  coveredTop,
+  endReached,
+  inert,
+  layoutAt,
+  measureSticky,
+  moveHeader,
+  updateHeaders,
+  type StickyLayout,
+} from "./table-sticky";
 
-interface TableView {
+export interface TableView {
+  root: HTMLElement;
+  header: HTMLTableSectionElement | null;
+  sticky?: StickyLayout;
+  shift: number;
+  hadStyle?: boolean;
   frame: HTMLDivElement;
   viewport: HTMLDivElement;
   table: HTMLTableElement;
@@ -14,7 +31,6 @@ interface TableView {
   x: number;
   leftEdge: number;
   extra: number;
-  endSpace: number;
   watchEnd(row?: HTMLTableRowElement): void;
   measure(): void;
 }
@@ -24,18 +40,12 @@ const selector = '[data-hiranoa-screen="table"]';
 const excluded =
   "table,pre,code,svg,math,template,.katex,.viewer-plugin--mermaid,.mermaid-rendered";
 const FOCUS_MARGIN = 4;
+const NEARBY_MARGIN = "300px 0px";
 
 // 文書が生成した同名のクラスや属性には動作を結び付けない。
 export function tableView(target: Element) {
   const frame = target.closest(selector);
   return frame ? frames.get(frame) : undefined;
-}
-
-// ここから下は操作バーが追従を終えるため、全高分の補正を必要としない。
-export function atTableEnd(view: TableView, top: number) {
-  return (
-    view.endSpace > 0 && top >= view.frame.getBoundingClientRect().bottom - view.endSpace - 0.5
-  );
 }
 
 export function isTableControl(target: Element) {
@@ -82,10 +92,15 @@ function firstLineRect(parts: HTMLElement[]) {
 }
 
 // 複数の要素にまたがる一致も一つの範囲として扱う。表の列の順序は変えない。
-export function revealInTable(view: TableView, parts: HTMLElement[], margin: number) {
+export function revealInTable(
+  view: TableView,
+  parts: HTMLElement[],
+  margin: number,
+  quote?: DOMRect
+) {
   if (!view.max) return;
   const box = view.viewport.getBoundingClientRect();
-  const bounds = parts[0].getBoundingClientRect();
+  const bounds = quote ?? parts[0].getBoundingClientRect();
   let { left, right } = bounds;
   for (const part of parts.slice(1)) {
     const rect = part.getBoundingClientRect();
@@ -94,7 +109,7 @@ export function revealInTable(view: TableView, parts: HTMLElement[], margin: num
     right = Math.max(right, rect.right);
   }
   // 折り返しで続きの行が左へ戻る場合、外接矩形の左端と読み始めは一致しない。
-  const start = right - left > box.width ? (firstLineRect(parts) ?? bounds) : undefined;
+  const start = right - left > box.width ? (quote ?? firstLineRect(parts) ?? bounds) : undefined;
   const delta = revealOffset(
     box,
     { left, right },
@@ -109,16 +124,70 @@ export function revealInTable(view: TableView, parts: HTMLElement[], margin: num
   return start;
 }
 
-function revealFocus(root: HTMLElement, target: HTMLElement) {
+// 縦に見えている列名はその場で読む。欠けた場合だけ見出し全体の通常位置に戻る。
+export function revealTableHeader(
+  view: TableView,
+  target: Element,
+  rect: DOMRect,
+  margin: number,
+  behavior: "instant" | "smooth"
+) {
+  const { header, root } = view;
+  if (!header?.contains(target)) return false;
+  const top = root.getBoundingClientRect().top + root.clientTop;
+  const visible =
+    rect.top >= coveredTop(view, top, target) + margin &&
+    rect.bottom <= top + root.clientHeight - margin;
+  if (!visible) {
+    const layout = layoutAt(view, root.clientHeight);
+    const y = layout.head ? header.getBoundingClientRect().top : rect.top;
+    root.scrollTo({ top: root.scrollTop + y - view.shift - top - layout.bar - margin, behavior });
+  }
+  return true;
+}
+
+export function tableInset(view: TableView, top: number) {
+  const layout = layoutAt(view, view.root.clientHeight);
+  return endReached(view, top, layout) ? 0 : layout.bar + layout.head;
+}
+
+// 表のセルに直接移動するときは、列見出しと操作バーの補正を 1 回だけ行う。
+export function revealTableTarget(
+  target: Element,
+  mode: "anchor" | "annotation" | "focus",
+  range?: Range
+) {
   const view = tableView(target);
-  if (!view?.controls || !view.table.contains(target)) return;
-  revealInTable(view, [target], FOCUS_MARGIN);
-  const rect = target.getBoundingClientRect();
-  const frame = root.getBoundingClientRect();
-  const top = Math.max(frame.top, view.controls.bar.getBoundingClientRect().bottom) + FOCUS_MARGIN;
-  if (rect.top < top) root.scrollTop += rect.top - top;
-  else if (rect.bottom > frame.bottom - FOCUS_MARGIN && rect.height < frame.bottom - top)
-    root.scrollTop += rect.bottom - frame.bottom + FOCUS_MARGIN;
+  if (!view || !view.table.contains(target) || !target.closest("tr,thead,tbody,tfoot"))
+    return false;
+  const { root } = view;
+  if (mode !== "focus" && target instanceof HTMLElement && !revealHeading(root, target))
+    return true;
+  view.measure();
+  // セルが画面より大きい場合も注釈の引用を先頭から読めるようにする。
+  const quote = range && [...range.getClientRects()].find((rect) => rect.width && rect.height);
+  if (target instanceof HTMLElement) revealInTable(view, [target], FOCUS_MARGIN, quote);
+  const rect = quote ?? target.getBoundingClientRect();
+  const behavior = mode === "anchor" ? "smooth" : "instant";
+  if (revealTableHeader(view, target, rect, mode === "focus" ? FOCUS_MARGIN : 0, behavior))
+    return true;
+  const top = root.getBoundingClientRect().top + root.clientTop;
+  const bottom = top + root.clientHeight - FOCUS_MARGIN;
+  if (mode === "focus") {
+    const start = coveredTop(view, top, target) + FOCUS_MARGIN;
+    if (rect.top < start) {
+      // 押し上げ中から直前の行へ戻ると、移動後には追従部分が全高に戻る。
+      const inset = tableInset(view, rect.top - FOCUS_MARGIN);
+      root.scrollTop += rect.top - top - inset - FOCUS_MARGIN;
+    } else if (rect.bottom > bottom && rect.height < bottom - start)
+      root.scrollTop += rect.bottom - bottom;
+  } else {
+    const inset = tableInset(view, rect.top) + FOCUS_MARGIN;
+    const y =
+      mode === "annotation" ? Math.max(inset, (root.clientHeight - rect.height) / 2) : inset;
+    root.scrollTo({ top: root.scrollTop + rect.top - top - y, behavior });
+  }
+  return true;
 }
 
 function setControls(view: TableView, locale: Locale, lifetime: AbortSignal) {
@@ -137,7 +206,8 @@ function setControls(view: TableView, locale: Locale, lifetime: AbortSignal) {
     viewport.removeAttribute("aria-label");
     viewport.removeAttribute("tabindex");
     viewport.style.removeProperty("--table-bar-height");
-    setEndSpace(view);
+    viewport.style.marginTop = "";
+    controls.bar.style.marginBottom = "";
     if (focused) focusReadingTarget(viewport, lifetime);
     controls.bar.remove();
     view.controls = undefined;
@@ -152,11 +222,7 @@ function extend(view: TableView, extra: number) {
 // 子で interactivity:auto に戻しても無効な祖先の下ではクリックを受け取れない。
 function inertAncestor(frame: HTMLElement, root: HTMLElement) {
   for (let node = frame.parentElement; node && node !== root; node = node.parentElement) {
-    if (
-      node.hasAttribute("inert") ||
-      getComputedStyle(node).getPropertyValue("interactivity") === "inert"
-    )
-      return true;
+    if (inert(node)) return true;
   }
   return false;
 }
@@ -193,37 +259,12 @@ function measureWidths(root: HTMLElement, views: TableView[]) {
   return sizes;
 }
 
-// 最終行自体の高さで判定し、下側のキャプションや標準バーは常に確保する。
-function tableEnd({ table, viewport }: TableView, available: number, line: number) {
-  const box = viewport.getBoundingClientRect();
-  const scrollbar = viewport.offsetHeight - viewport.clientHeight;
-  const rows = table.rows;
-  for (let i = rows.length - 1; i >= 0; i--) {
-    const row = rows[i];
-    const rect = row.getBoundingClientRect();
-    if (!rect.height) continue;
-    const below = Math.max(scrollbar, box.bottom - rect.bottom);
-    const keep = rect.height <= available ? rect.height : line;
-    return { row, space: Math.min(box.height, below + keep) };
-  }
-  return { row: undefined, space: scrollbar };
-}
-
-function setEndSpace(view: TableView, end?: ReturnType<typeof tableEnd>) {
-  view.watchEnd(end?.row);
-  const value = end?.space ?? 0;
-  if (!view.controls || view.endSpace === value) return;
-  view.endSpace = value;
-  // 追従の終点だけを変える。子孫に継承せず、表と次の段落の縦位置は保つ。
-  view.controls.bar.style.marginBottom = value ? `${value}px` : "";
-  view.viewport.style.marginTop = value ? `-${value}px` : "";
-}
-
 function measureTables(
   root: HTMLElement,
   views: TableView[],
   locale: Locale,
-  lifetime: AbortSignal
+  lifetime: AbortSignal,
+  nearby?: ReadonlySet<TableView>
 ) {
   const height = root.clientHeight;
   if (!root.clientWidth || !height) return;
@@ -232,6 +273,8 @@ function measureTables(
   const rightToLeft: TableView[] = [];
   for (const { view, max, rtl, passThrough, inert } of sizes) {
     view.viewport.classList.toggle("inert-table", inert);
+    // 独自配置の有無をアプリの補正がない状態でまとめて測り直す。
+    if (view.shift) moveHeader(view, 0);
     if (!max && !view.max) continue;
     view.viewport.classList.toggle("preserve-pointer-none", !!max && passThrough);
     if (!rtl || !max) view.leftEdge = 0;
@@ -245,24 +288,11 @@ function measureTables(
   // 丸めの誤差で端のボタンが有効なままにならないよう、範囲が変わった時だけ原点を測る。
   for (const view of rightToLeft) view.viewport.scrollLeft = view.max;
   for (const view of rightToLeft) view.leftEdge = view.viewport.scrollLeft - view.max;
-  const bars = sizes.flatMap(({ view }) => {
-    const bar = view.controls?.bar;
-    if (!bar) return [];
-    const style = getComputedStyle(view.table);
-    const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize);
-    const barHeight = bar.offsetHeight;
-    const available = height - barHeight;
-    const sticky = available >= line;
-    const end = sticky ? tableEnd(view, available, line) : undefined;
-    return [{ view, bar, sticky, barHeight, end }];
-  });
-  for (const { view, bar, sticky, barHeight, end } of bars) {
-    bar.classList.toggle("is-sticky", sticky);
-    setEndSpace(view, end);
-    const value = sticky && view.hasAnchors ? `${barHeight}px` : "";
-    if (view.viewport.style.getPropertyValue("--table-bar-height") !== value)
-      view.viewport.style.setProperty("--table-bar-height", value);
-  }
+  // 画面外でも横幅と操作バーは確定する。セルごとの配置・入力判定は表示直前に行う。
+  const layouts = sizes.map(({ view }) =>
+    measureSticky(view, height, !!view.header && !!nearby && !nearby.has(view))
+  );
+  sizes.forEach(({ view }, i) => applySticky(view, layouts[i]));
   for (const view of moving) view.viewport.scrollLeft = view.leftEdge + view.x;
 }
 
@@ -308,7 +338,7 @@ function listen(
   root.addEventListener(
     "focusin",
     (event) => {
-      if (event.target instanceof HTMLElement) revealFocus(root, event.target);
+      if (event.target instanceof HTMLElement) revealTableTarget(event.target, "focus");
     },
     { signal }
   );
@@ -349,7 +379,7 @@ function listen(
   );
 }
 
-/** 表ノードを再生成せず、描画中の本文だけに横移動を追加する。 */
+/** 表ノードを再生成せず、描画中の本文だけに横移動と見出しの追従を追加する。 */
 export function setupTableScroll(root: HTMLElement, locale: Locale, interrupt: () => void) {
   const tables = [...root.querySelectorAll("table")].filter(
     (table) =>
@@ -377,6 +407,9 @@ export function setupTableScroll(root: HTMLElement, locale: Locale, interrupt: (
     viewport.append(table);
     let observedRow: HTMLTableRowElement | undefined;
     const view: TableView = {
+      root,
+      header: table.tHead,
+      shift: 0,
       frame,
       viewport,
       table,
@@ -386,7 +419,6 @@ export function setupTableScroll(root: HTMLElement, locale: Locale, interrupt: (
       max: 0,
       leftEdge: 0,
       extra: 0,
-      endSpace: 0,
       // 固定高の表では行の配分だけが変わる。非表示の末尾行を除き、計測した行を監視する。
       watchEnd(row) {
         if (observedRow === row) return;
@@ -400,14 +432,18 @@ export function setupTableScroll(root: HTMLElement, locale: Locale, interrupt: (
           resize.observe(row);
         }
       },
-      measure: () => measure([view]),
+      measure: () => {
+        if (measure([view], true)) updateHeaders(root, [view]);
+      },
     };
     frames.set(frame, view);
     targets.set(frame, view);
     targets.set(table, view);
+    for (const target of [view.header, table.tFoot, table.caption])
+      if (target) targets.set(target, view);
     return view;
   });
-  function measure(batch: TableView[]) {
+  function measure(batch: TableView[], immediate = false) {
     if (signal.aborted || suspended()) return;
     // ライトボックスやセッション復元中の inert は本文全体に継承される。
     // この間は列を記録し直さず、解除時に寸法の変化がなくても一度測り直す。
@@ -425,15 +461,17 @@ export function setupTableScroll(root: HTMLElement, locale: Locale, interrupt: (
       (view) =>
         root.contains(view.frame) && view.table.parentElement === view.viewport && !collapsed(view)
     );
-    if (owned.length) measureTables(root, owned, locale, signal);
+    if (owned.length) measureTables(root, owned, locale, signal, immediate ? undefined : near);
+    return true;
   }
+  const near = new Set<TableView>();
   function schedule() {
     if (signal.aborted || frameId || suspended()) return;
     frameId = requestAnimationFrame(() => {
       frameId = 0;
       const batch = [...pending];
       pending.clear();
-      measure(batch);
+      if (measure(batch)) updateHeaders(root, near);
     });
   }
   function scheduleAll() {
@@ -449,6 +487,54 @@ export function setupTableScroll(root: HTMLElement, locale: Locale, interrupt: (
     schedule();
   });
   listen(root, interrupt, signal, suspended);
+
+  const withHeads = views.filter((view) => view.header);
+  let intersections: IntersectionObserver | undefined;
+  let styles: MutationObserver | undefined;
+  if (withHeads.length) {
+    // 本文の縦移動では近くの表だけを扱う。横移動はバブリングしない。
+    root.addEventListener("scroll", schedule, { signal, passive: true });
+    if (typeof IntersectionObserver !== "undefined") {
+      intersections = new IntersectionObserver(
+        (entries) => {
+          if (signal.aborted) return;
+          for (const entry of entries) {
+            const view = targets.get(entry.target);
+            if (!view) continue;
+            if (entry.isIntersecting) {
+              near.add(view);
+              if (view.sticky?.deferred) pending.add(view);
+            } else {
+              near.delete(view);
+              if (!suspended()) moveHeader(view, 0);
+            }
+          }
+          schedule();
+        },
+        { root, rootMargin: NEARBY_MARGIN }
+      );
+      // 初回の通知前に表示中の表を準備し、復元直後のちらつきを避ける。
+      const bounds = root.getBoundingClientRect();
+      for (const view of withHeads) {
+        const box = view.frame.getBoundingClientRect();
+        if (box.bottom >= bounds.top && box.top <= bounds.bottom) near.add(view);
+        intersections.observe(view.frame);
+      }
+    } else for (const view of withHeads) near.add(view);
+    // セルの寸法を変えずに配置や入力だけを変えるユーザー CSS にも対応する。
+    styles = new MutationObserver((records) => {
+      if (
+        records.some((record) =>
+          [...record.addedNodes, ...record.removedNodes].some(
+            (node) => node instanceof HTMLStyleElement && node.id.startsWith("custom-user-css")
+          )
+        )
+      )
+        scheduleAll();
+    });
+    styles.observe(document.head, { childList: true });
+    document.fonts?.addEventListener("loadingdone", scheduleAll, { signal });
+  }
   // WebView2 では閉じた details 内でも寸法が残る。再表示時にサイズが変わらなくても測り直す。
   root.addEventListener(
     "toggle",
@@ -484,16 +570,21 @@ export function setupTableScroll(root: HTMLElement, locale: Locale, interrupt: (
   );
   resize.observe(root, { box: "border-box" });
   for (const target of targets.keys()) resize.observe(target);
-  measure(views);
+  if (measure(views) && near.size) updateHeaders(root, near);
   return {
     current: () => root.contains(views[0].frame),
     destroy() {
       lifetime.abort();
       waitingForDialog?.disconnect();
       resize.disconnect();
+      intersections?.disconnect();
+      styles?.disconnect();
+      near.clear();
       cancelAnimationFrame(frameId);
       pending.clear();
-      for (const { frame, viewport, table } of views) {
+      for (const view of views) {
+        const { frame, viewport, table } = view;
+        moveHeader(view, 0);
         frames.delete(frame);
         if (root.contains(frame) && table.parentElement === viewport) frame.replaceWith(table);
       }

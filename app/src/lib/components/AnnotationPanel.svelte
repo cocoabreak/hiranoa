@@ -31,6 +31,7 @@
   import { annotationViews } from "$lib/stores/annotation-views";
   import { workspaceStore } from "$lib/stores/workspace.svelte";
   import { readingPositionStore } from "$lib/stores/reading-position.svelte";
+  import { revealTableTarget } from "$lib/markdown/table-scroll";
   import AnnotationColors from "./AnnotationColors.svelte";
   import AnnotationToolbar from "./AnnotationToolbar.svelte";
   let {
@@ -301,9 +302,11 @@
     });
   }
   function jump(id: string) {
-    const node = ranges.get(id)?.startContainer;
-    if (node?.parentElement) readingPositionStore.interrupt(paneId);
-    node?.parentElement?.scrollIntoView({ block: "center" });
+    const range = ranges.get(id);
+    const target = range?.startContainer.parentElement;
+    if (!target) return;
+    readingPositionStore.interrupt(paneId);
+    if (!revealTableTarget(target, "annotation", range)) target.scrollIntoView({ block: "center" });
   }
   const orderedNotes = $derived.by(() =>
     [...notes].sort((a, b) => {
