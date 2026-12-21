@@ -2,6 +2,9 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { i18n } from "$lib/i18n/index.svelte";
+import { HIGHLIGHT_THEME_LOADERS } from "$lib/markdown/highlighter";
+import { flushSettings } from "$lib/settings-store";
+import { settingsStore } from "$lib/stores/settings.svelte";
 import SettingsPanel from "./SettingsPanel.svelte";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -37,6 +40,34 @@ describe("SettingsPanel", () => {
     expect(screen.getByRole("button", { name: "本文用: 選択" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "コード用: 選択" })).toBeInTheDocument();
   });
+
+  it.each([
+    ["ja", "コードのテーマ", "github-dark-high-contrast", "GitHub Dark High Contrast"],
+    ["en", "Code theme", "github-light-high-contrast", "GitHub Light High Contrast"],
+  ] as const)(
+    "従来のコードテーマに続く高コントラストテーマを選択・保存する (%s)",
+    async (locale, label, id, name) => {
+      i18n.setLocale(locale);
+      render(SettingsPanel, { onclose: vi.fn() });
+      const select = screen.getByRole<HTMLSelectElement>("combobox", { name: label });
+      const values = Array.from(select.options, (option) => option.value);
+      expect(values).toEqual(Object.keys(HIGHLIGHT_THEME_LOADERS));
+      expect(values.slice(7)).toEqual(["github-dark-high-contrast", "github-light-high-contrast"]);
+      expect(select).toHaveValue("dark-plus");
+      expect(screen.getByRole("option", { name })).toHaveValue(id);
+      try {
+        await fireEvent.change(select, { target: { value: id } });
+        await flushSettings();
+        expect(select).toHaveValue(id);
+        expect(invokeMock).toHaveBeenCalledWith("save_app_state", {
+          kind: "settings",
+          value: { settings: expect.objectContaining({ codeTheme: id, showLineNumbers: false }) },
+        });
+      } finally {
+        settingsStore.setCodeTheme("dark-plus");
+      }
+    }
+  );
 
   it("カテゴリを切り替えて対応する設定だけを表示する", async () => {
     render(SettingsPanel, { onclose: vi.fn() });

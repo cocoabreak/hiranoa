@@ -276,13 +276,15 @@
                 {m.settings.codeBlocks}
               </summary>
               <div class="pb-2">
-                <label class="flex cursor-pointer items-center justify-between gap-4 py-1.5">
+                <label
+                  class="flex cursor-pointer flex-wrap items-center justify-between gap-x-4 gap-y-1 py-1.5"
+                >
                   <span class="text-sm">{m.settings.codeTheme}</span>
                   <select
                     value={settingsStore.settings.codeTheme}
                     onchange={(e) =>
                       toggle(() => settingsStore.setCodeTheme(e.currentTarget.value))}
-                    class="rounded border bg-background px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-ring"
+                    class="max-w-full rounded border bg-background px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-ring"
                   >
                     <option value="dark-plus">Dark Plus</option>
                     <option value="light-plus">Light Plus</option>
@@ -291,6 +293,8 @@
                     <option value="dracula">Dracula</option>
                     <option value="nord">Nord</option>
                     <option value="one-dark-pro">One Dark Pro</option>
+                    <option value="github-dark-high-contrast">GitHub Dark High Contrast</option>
+                    <option value="github-light-high-contrast">GitHub Light High Contrast</option>
                   </select>
                 </label>
 

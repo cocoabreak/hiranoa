@@ -32,6 +32,32 @@ describe("文書ごとのレンダラー選択", () => {
     expect(prepare).not.toHaveBeenCalled();
   });
 
+  it("高コントラストテーマはコードブロックで選択したものだけ読み込む", async () => {
+    const loaders = highlighter.HIGHLIGHT_THEME_LOADERS;
+    const dark = vi.spyOn(loaders, "github-dark-high-contrast");
+    const light = vi.spyOn(loaders, "github-light-high-contrast");
+    const code = '~~~typescript\nif (gap <= 1) console.log("場所を確認");\n~~~';
+    const darkOptions = { ...options, codeTheme: "github-dark-high-contrast" };
+    await renderMarkdown("本文のみ", darkOptions);
+    await renderMarkdown(code, options);
+    expect(dark).not.toHaveBeenCalled();
+    expect(light).not.toHaveBeenCalled();
+
+    const result = await renderMarkdown(code, darkOptions);
+    expect(result.html).toContain('class="shiki github-dark-high-contrast"');
+    expect(dark).toHaveBeenCalledTimes(1);
+    expect(light).not.toHaveBeenCalled();
+
+    const next = await renderMarkdown(code, {
+      ...options,
+      codeTheme: "github-light-high-contrast",
+      showLineNumbers: true,
+    });
+    expect(next.html).toContain('class="shiki line-numbers github-light-high-contrast"');
+    expect(light).toHaveBeenCalledTimes(1);
+    expect(dark).toHaveBeenCalledTimes(1);
+  });
+
   it("事前判定が失敗しても本文と数式の描画を続ける", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(katex, "mayApplyToMarkdown").mockImplementationOnce(() => {

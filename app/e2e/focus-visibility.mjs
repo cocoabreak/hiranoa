@@ -148,10 +148,30 @@ async function verifyButtons(driver, client) {
   }
 }
 
-async function verifyPrint(driver, client) {
-  await client.send("Emulation.setEmulatedMedia", { media: "print" });
+// WebView2 は別の CDP 接続を閉じると印刷のエミュレーションを解除することがある。
+// 切り替えからスタイルの読み取りまで同じ接続を使う。
+export async function evaluatePrint(client, expression, features = []) {
+  await client.send("Emulation.setEmulatedMedia", { media: "print", features });
   try {
-    const result = await driver.evaluate(`(async () => {
+    const { result, exceptionDetails } = await client.send("Runtime.evaluate", {
+      expression: `(async () => {
+        if (!matchMedia("print").matches) throw new Error("Print media is inactive");
+        return (${expression});
+      })()`,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    assert.ok(!exceptionDetails, exceptionDetails?.exception?.description);
+    return result.value;
+  } finally {
+    await client.send("Emulation.setEmulatedMedia", { media: "screen", features });
+  }
+}
+
+async function verifyPrint(client) {
+  const result = await evaluatePrint(
+    client,
+    `(async () => {
       const { printDocument } = await import("/src/lib/actions/export-actions.ts");
       const original = window.print;
       let result;
@@ -169,11 +189,9 @@ async function verifyPrint(driver, client) {
       };
       try { await printDocument(); } finally { window.print = original; }
       return result;
-    })()`);
-    assert.deepEqual(result, { panes: 1, content: "Keyboard", line: "none", visible: [] });
-  } finally {
-    await client.send("Emulation.setEmulatedMedia", { media: "screen" });
-  }
+    })()`
+  );
+  assert.deepEqual(result, { panes: 1, content: "Keyboard", line: "none", visible: [] });
 }
 
 // Ctrl+J で一時レイアウトを保存しない。タブを選ぶときは先にパネルを開く。
@@ -310,7 +328,7 @@ async function verifyPanes(driver, client, resize) {
     await driver.evaluate(`document.querySelector('${right} .markdown-body').scrollTop`),
     0
   );
-  await verifyPrint(driver, client);
+  await verifyPrint(client);
   await press(client, "\\", 220, CTRL | SHIFT, "Backslash");
   await driver.waitFor(
     "document.querySelectorAll('.viewer-pane').length===1 && !document.querySelector('.pane-label, .pane-active')"

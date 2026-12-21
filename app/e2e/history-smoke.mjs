@@ -48,6 +48,7 @@ function markdown(timeout, extra) {
   return (
     `---\ntitle: Guide\n---\n# Connection guide\n\nTimeout: ${timeout} seconds.\n\n${extra}\n\n[Jump to last step](#step-34) · [Other document](../secret.md)\n\n![Versioned image](assets/example.svg)\n\n<div class="markdown-body">\n\n\`\`\`mermaid\ngraph LR\n  A[Start] --> B[Done]\n\`\`\`\n\n</div>\n\nMath: $\\frac{1}{2}$.\n\n` +
     '\n```mermaid\n%%{init: {"themeCSS":".node rect {fill:url(https://example.invalid/history-probe.svg)}"}}%%\nflowchart TD\nA[probe]\n```\n\n' +
+    "~~~typescript\nconst timeout = 30;\n~~~\n\n" +
     `| Setting | Package name |\n| --- | --- |\n| Theme | ${"Example".repeat(40)} |\n\n` +
     Array.from({ length: 35 }, (_, i) => `## Step ${i}\n\nRead section ${i}.\n`).join("\n") +
     `\nRead [options][ref] and this note[^note].\n\n[ref]: https://example.invalid/${timeout}\n\n[^note]: Timeout note ${timeout}.\n`
@@ -79,7 +80,14 @@ const stateDir = path.join(work, "state");
 mkdirSync(stateDir, { recursive: true });
 writeFileSync(
   path.join(stateDir, "settings.json"),
-  JSON.stringify({ settings: { language: "en", checkForUpdatesOnStartup: false } })
+  JSON.stringify({
+    settings: {
+      language: "en",
+      checkForUpdatesOnStartup: false,
+      codeTheme: "github-dark-high-contrast",
+      showLineNumbers: true,
+    },
+  })
 );
 const nativeConsent = globalThis.process.argv.includes("--native-consent");
 if (nativeConsent) delete globalThis.process.env.HIRANOA_E2E_GIT_HISTORY_APPROVE;
@@ -160,6 +168,15 @@ try {
     2
   );
   await driver.waitFor(`document.querySelector('.history-view .history-word-change') !== null`);
+  const { preview, history } = await evaluate(`(() => {
+    const line = 'pre.shiki.line-numbers.github-dark-high-contrast .line';
+    const color = root => getComputedStyle(root.querySelector(line), "::before").color;
+    return {
+      preview: color(document.querySelector(".document-content.markdown-body")),
+      history: [...document.querySelectorAll(".history-document")].map(color),
+    };
+  })()`);
+  assert.deepEqual(history, [preview, preview]);
   assert.deepEqual(
     await evaluate(
       `Array.from(document.querySelectorAll('.history-pane'), pane => {
