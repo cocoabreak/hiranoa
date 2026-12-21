@@ -12,9 +12,11 @@ const settings = (driver, code) =>
 function contrast(foreground, background) {
   function luminance(color) {
     const rgb = color.match(/^rgb\((\d+), (\d+), (\d+)\)$/);
-    assert.ok(rgb, `Expected an opaque sRGB color, got ${color}`);
-    const [r, g, b] = rgb.slice(1).map((channel) => {
-      const c = Number(channel) / 255;
+    // color-mix(in srgb, …) の計算値は 0〜1 の成分で返る。
+    const channels = rgb ?? color.match(/^color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)\)$/);
+    assert.ok(channels, `Expected an opaque sRGB color, got ${color}`);
+    const [r, g, b] = channels.slice(1).map((channel) => {
+      const c = rgb ? Number(channel) / 255 : Number(channel);
       return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
     });
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -48,16 +50,20 @@ async function verifySyntaxColors(driver, client, mode, theme) {
   assert.deepEqual(printed, samples, `${mode} / ${theme}: print colors`);
 }
 
+async function setTheme(driver, mode) {
+  await settings(driver, `s.setTheme("${mode}");`);
+  await driver.waitFor(
+    `document.documentElement.classList.contains("dark") === ${mode === "dark"}`
+  );
+}
+
 async function verifyCodeThemes(driver, client) {
   const themes = await driver.evaluate(
     `import('/src/lib/markdown/highlighter.ts').then(m => Object.keys(m.HIGHLIGHT_THEME_LOADERS))`
   );
   assert.ok(themes.length >= 9);
   for (const mode of ["light", "dark"]) {
-    await settings(driver, `s.setTheme("${mode}");`);
-    await driver.waitFor(
-      `document.documentElement.classList.contains("dark") === ${mode === "dark"}`
-    );
+    await setTheme(driver, mode);
     for (const theme of themes) {
       await settings(driver, `s.setCodeTheme(${JSON.stringify(theme)});`);
       await driver.waitFor(`!!document.querySelector("pre.shiki.line-numbers.${theme} .line")`);
@@ -111,6 +117,28 @@ async function verifyArrows(driver, root) {
   assert.equal(dotted[1], "1px");
   assert.doesNotMatch(svg, /data-hiranoa-screen|#738d87/i);
   return width;
+}
+
+async function verifyLightboxBorder(driver) {
+  for (const mode of ["light", "dark"]) {
+    await setTheme(driver, mode);
+    const { border, background, width, style, close } = await driver.evaluate(`(() => {
+      const bar = getComputedStyle(document.querySelector(".lightbox .controls"));
+      return {
+        border: bar.borderColor, background: bar.backgroundColor,
+        width: bar.borderWidth, style: bar.borderStyle,
+        close: getComputedStyle(document.querySelector(".lightbox .close")).borderColor
+      };
+    })()`);
+    assert.equal(width, "1px");
+    assert.equal(style, "solid");
+    if (mode === "dark") {
+      assert.ok(contrast(border, background) >= 3, `Lightbox border: ${border} on ${background}`);
+      assert.notEqual(border, close);
+    } else {
+      assert.equal(border, close);
+    }
+  }
 }
 
 async function verifyMarkers(driver, client) {
@@ -334,6 +362,7 @@ export async function verifyColorVisibility(driver, workDir) {
     await driver.waitFor(`!!document.querySelector('[role="dialog"] svg')`);
     const expandedWidth = await verifyArrows(driver, '[role="dialog"]');
     assert.ok(expandedWidth >= inlineWidth, "Opening the diagram must not shrink its arrows");
+    await verifyLightboxBorder(driver);
     await driver.click('[role="dialog"] > button');
     await driver.waitFor(`!document.querySelector('[role="dialog"]')`);
     await verifyMarkers(driver, client);

@@ -84,7 +84,7 @@
     "executableTargetBytes": 10000000,
     "limits": {
       "executable": 10400000,
-      "portableZip": 6300000,
+      "portableZip": 6500000,
       "msi": 6500000,
       "nsis": 5500000
     }

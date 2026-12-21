@@ -226,6 +226,11 @@
     padding: 6px 8px;
     border-radius: 14px;
   }
+  @media screen and (forced-colors: none) {
+    :global(.dark) .controls {
+      border-color: color-mix(in srgb, hsl(var(--border)) 60%, hsl(var(--muted-foreground)));
+    }
+  }
   .cluster {
     display: flex;
     align-items: center;
