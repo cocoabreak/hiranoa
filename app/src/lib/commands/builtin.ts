@@ -8,6 +8,7 @@ import {
   moveTabToOther,
 } from "$lib/actions/workspace-actions";
 import { registerCommand } from "./registry";
+import { canReorderTab, reorderTab, tabMoves } from "$lib/actions/tab-reorder";
 import { openArchiveDialog, openFileDialog, openFolderDialog } from "$lib/actions/dialog-actions";
 import { openExternalEditor } from "$lib/actions/file-actions";
 import { historyCandidate, navigateHistory } from "$lib/actions/history-actions";
@@ -141,6 +142,14 @@ registerCommand({
     if (tabStore.activeTabId) tabStore.togglePin(tabStore.activeTabId);
   },
 });
+for (const move of tabMoves) {
+  registerCommand({
+    id: `tab.${move}`,
+    label: () => i18n.m.tabs[move],
+    enabled: () => canReorderTab(move),
+    run: () => reorderTab(move),
+  });
+}
 registerCommand({
   id: "tab.closeOthers",
   label: () => i18n.m.commands.closeOtherTabs,

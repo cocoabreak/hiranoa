@@ -45,25 +45,35 @@
 
   function handleInput(event: Event): void {
     query = (event.currentTarget as HTMLInputElement).value;
+    // 最上位が無効でも、Enter で別の候補を誤実行しないよう先頭に戻す。
     selectedIndex = 0;
     void revealSelection();
   }
 
-  function handleKeydown(event: KeyboardEvent): void {
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      if (matches.length > 0) selectedIndex = (selectedIndex + 1) % matches.length;
-      void revealSelection();
-    } else if (event.key === "ArrowUp") {
-      event.preventDefault();
-      if (matches.length > 0) {
-        selectedIndex = (selectedIndex - 1 + matches.length) % matches.length;
+  function moveSelection(step: 1 | -1): void {
+    let index = selectedIndex;
+    for (let i = 0; i < matches.length; i++) {
+      index = (index + step + matches.length) % matches.length;
+      if (!matches[index].item.disabled) {
+        selectedIndex = index;
+        void revealSelection();
+        return;
       }
-      void revealSelection();
+    }
+  }
+
+  function select(item?: PickerItem): void {
+    if (item && !item.disabled) void onselect(item);
+  }
+
+  function handleKeydown(event: KeyboardEvent): void {
+    if (event.isComposing) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      moveSelection(event.key === "ArrowDown" ? 1 : -1);
     } else if (event.key === "Enter") {
       event.preventDefault();
-      const selected = matches[selectedIndex]?.item;
-      if (selected) void onselect(selected);
+      select(matches[selectedIndex]?.item);
     }
   }
 
@@ -112,12 +122,12 @@
             type="button"
             id={`picker-result-${index}`}
             class="picker-result"
-            class:selected={index === selectedIndex}
+            disabled={match.item.disabled}
             role="option"
-            aria-selected={index === selectedIndex}
+            aria-selected={index === selectedIndex && !match.item.disabled}
             data-picker-index={index}
             onmouseenter={() => (selectedIndex = index)}
-            onclick={() => void onselect(match.item)}
+            onclick={() => select(match.item)}
           >
             <span class="picker-result-text">
               <span class="picker-result-label">
@@ -201,10 +211,22 @@
     padding: 0.625rem;
     text-align: left;
   }
-  .picker-result:hover,
-  .picker-result.selected {
+  .picker-result:disabled {
+    opacity: 0.55;
+  }
+  .picker-result:enabled:hover,
+  .picker-result[aria-selected="true"] {
     background: hsl(var(--accent));
     color: hsl(var(--accent-foreground));
+  }
+  @media (forced-colors: active) {
+    .picker-result:disabled {
+      opacity: 1;
+    }
+    .picker-result[aria-selected="true"] {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
   }
   .picker-result-text {
     display: flex;

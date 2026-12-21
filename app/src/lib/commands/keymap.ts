@@ -10,6 +10,8 @@ export const keymap: Record<string, string> = {
   "Ctrl+Shift+T": "tab.reopenClosed",
   "Ctrl+Tab": "tab.next",
   "Ctrl+Shift+Tab": "tab.prev",
+  "Ctrl+Shift+PageUp": "tab.moveLeft",
+  "Ctrl+Shift+PageDown": "tab.moveRight",
   "Ctrl+1": "tab.jumpTo:0",
   "Ctrl+2": "tab.jumpTo:1",
   "Ctrl+3": "tab.jumpTo:2",

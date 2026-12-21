@@ -26,4 +26,36 @@ describe("CommandPalette", () => {
     await waitFor(() => expect(run).toHaveBeenCalledOnce());
     expect(pickerStore.mode).toBeNull();
   });
+
+  it("keeps a disabled command visible and the palette open on click or Enter", async () => {
+    const run = vi.fn();
+    const id = "test.disabledCommand";
+    registerCommand({ id, label: () => "無効なコマンド", enabled: () => false, run });
+    pickerStore.openCommandPalette();
+    render(CommandPalette);
+
+    const input = screen.getByRole("combobox");
+    await fireEvent.input(input, { target: { value: id } });
+    const option = screen.getByRole("option");
+    expect(option).toBeDisabled();
+    expect(option).toHaveAttribute("aria-selected", "false");
+    await fireEvent.click(option);
+    await fireEvent.keyDown(input, { key: "ArrowDown" });
+    await fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(run).not.toHaveBeenCalled();
+    expect(pickerStore.mode).toBe("commandPalette");
+  });
+
+  it("runs an enabled command by click without typing", async () => {
+    const run = vi.fn();
+    registerCommand({ id: "test.click", label: () => "クリックで実行", enabled: () => true, run });
+    pickerStore.openCommandPalette();
+    render(CommandPalette);
+
+    await fireEvent.click(screen.getByRole("option", { name: /クリックで実行/ }));
+
+    await waitFor(() => expect(run).toHaveBeenCalledOnce());
+    expect(pickerStore.mode).toBeNull();
+  });
 });

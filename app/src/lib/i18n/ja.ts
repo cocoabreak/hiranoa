@@ -142,6 +142,17 @@ export const ja = {
     forward: "進む",
   },
   tabs: {
+    reorder: "タブの並べ替え",
+    moveLeft: "タブを左へ1つ移動",
+    moveRight: "タブを右へ1つ移動",
+    moveToStart: "タブをグループの先頭へ移動",
+    moveToEnd: "タブをグループの末尾へ移動",
+    atStart: "すでに先頭です",
+    atEnd: "すでに末尾です",
+    pinnedGroup: "ピン留め",
+    regularGroup: "通常タブ",
+    moved: (name: string, position: number, count: number, group?: string) =>
+      `${name}、${group ?? ""}${count}件中${position}番目に移動しました`,
     close: "タブを閉じる",
     pin: "タブをピン留め",
     unpin: "ピン留めを解除",
