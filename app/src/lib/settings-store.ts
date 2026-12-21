@@ -52,6 +52,7 @@ export async function loadSettings(): Promise<void> {
       if (typeof saved.contentZoom === "number") {
         settingsStore.setContentZoom(saved.contentZoom);
       }
+      settingsStore.setReadingLayout(saved.readingLayout);
       if (saved.renderers && typeof saved.renderers === "object") {
         // 既知キー＝現行プラグインのname（デフォルト値のキー）。保存済みの未知キー
         // （削除されたプラグインの残骸）は読み捨て、新プラグインはdefaultEnabledのまま

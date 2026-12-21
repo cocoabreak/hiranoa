@@ -18,7 +18,7 @@ import { verifyExplorerTree } from "./explorer-tree.mjs";
 import { verifyTabReorder } from "./tab-reorder.mjs";
 import { verifyDocumentFocus } from "./document-focus.mjs";
 import { verifyColorVisibility } from "./color-visibility.mjs";
-import { verifyReadingPosition } from "./reading-position.mjs";
+import { verifyReadingLayout, verifyReadingPosition } from "./reading-position.mjs";
 import { verifyWideTable } from "./wide-table-scroll.mjs";
 import { verifyTableHeaders } from "./table-headers.mjs";
 
@@ -701,6 +701,9 @@ try {
     verifyDocumentFocus(driver, workDir));
   await test("目次・ファイル・文書内検索の履歴と分割後の閲覧位置を本文で確認する", () =>
     verifyReadingPosition(driver, workDir, fixtures.directoryArchive));
+
+  await test("行間・文字間隔・本文幅を変えても閲覧位置とコード・数式・印刷の組版を保つ", () =>
+    verifyReadingLayout(driver, workDir));
 
   await test("分割した表の最終列から次の段落へ進み、検索前の行にも戻れる", () =>
     verifyWideTable(driver, workDir));

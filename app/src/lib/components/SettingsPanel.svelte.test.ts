@@ -5,6 +5,7 @@ import { i18n } from "$lib/i18n/index.svelte";
 import { HIGHLIGHT_THEME_LOADERS } from "$lib/markdown/highlighter";
 import { flushSettings } from "$lib/settings-store";
 import { settingsStore } from "$lib/stores/settings.svelte";
+import { DEFAULT_READING_LAYOUT } from "$lib/reading-layout";
 import SettingsPanel from "./SettingsPanel.svelte";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -65,6 +66,76 @@ describe("SettingsPanel", () => {
         });
       } finally {
         settingsStore.setCodeTheme("dark-plus");
+      }
+    }
+  );
+
+  it.each([
+    ["ja", "本文の読みやすさ", "行間", "文字間隔", "本文幅の上限", "標準に戻す"],
+    [
+      "en",
+      "Reading preferences",
+      "Line spacing",
+      "Letter spacing",
+      "Maximum text width",
+      "Reset reading preferences",
+    ],
+  ] as const)(
+    "本文の表示を個別に変更し、3項目だけまとめて戻せる (%s)",
+    async (locale, section, lines, letters, width, reset) => {
+      i18n.setLocale(locale);
+      const previous = settingsStore.settings;
+      settingsStore.setContentZoom(120);
+      settingsStore.setCustomCssEnabled(true);
+      settingsStore.setLocalFontsEnabled(true);
+      try {
+        render(SettingsPanel, { onclose: vi.fn() });
+        await fireEvent.click(screen.getByText(section));
+        const fields = [lines, letters, width].map((name) =>
+          screen.getByRole<HTMLSelectElement>("combobox", { name })
+        );
+        expect(fields.map((field) => Array.from(field.options, (opt) => opt.value))).toEqual([
+          ["1.75", "1.9", "2.1"],
+          ["0", "0.06", "0.12"],
+          ["640", "790", "960"],
+        ]);
+        const values = () => fields.map((field) => field.value);
+        expect(values()).toEqual(["1.75", "0", "790"]);
+        await fireEvent.change(fields[0], { target: { value: "2.1" } });
+        expect(settingsStore.settings.readingLayout).toEqual({
+          ...DEFAULT_READING_LAYOUT,
+          lineHeight: 2.1,
+        });
+        await fireEvent.change(fields[1], { target: { value: "0.06" } });
+        await fireEvent.change(fields[2], { target: { value: "640" } });
+        await flushSettings();
+        expect(invokeMock).toHaveBeenLastCalledWith("save_app_state", {
+          kind: "settings",
+          value: {
+            settings: expect.objectContaining({
+              readingLayout: { lineHeight: 2.1, letterSpacing: 0.06, maxWidth: 640 },
+            }),
+          },
+        });
+        await fireEvent.click(screen.getByRole("button", { name: reset }));
+        await flushSettings();
+        expect(values()).toEqual(["1.75", "0", "790"]);
+        expect(invokeMock).toHaveBeenLastCalledWith("save_app_state", {
+          kind: "settings",
+          value: {
+            settings: expect.objectContaining({
+              readingLayout: DEFAULT_READING_LAYOUT,
+              contentZoom: 120,
+              customCssEnabled: true,
+              localFontsEnabled: true,
+            }),
+          },
+        });
+      } finally {
+        settingsStore.setReadingLayout(previous.readingLayout);
+        settingsStore.setContentZoom(previous.contentZoom);
+        settingsStore.setCustomCssEnabled(previous.customCssEnabled);
+        settingsStore.setLocalFontsEnabled(previous.localFontsEnabled);
       }
     }
   );

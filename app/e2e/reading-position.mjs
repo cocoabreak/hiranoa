@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { copyFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { URL } from "node:url";
-import { pointer, press, setPanels } from "./focus-visibility.mjs";
+import { evaluatePrint, pointer, press, setPanels } from "./focus-visibility.mjs";
 
 const CTRL = 2,
   SHIFT = 8,
@@ -39,6 +39,85 @@ function firstLine(driver, offset = null, line = 99) {
         return { i, y, lineHeight: parseFloat(getComputedStyle(paragraph).lineHeight) };
     }
   })()`);
+}
+
+export async function verifyReadingLayout(driver, workDir) {
+  const file = path.join(workDir, "fixtures", "spacing.md");
+  writeFileSync(
+    file,
+    "段落の途中から続きを読みます。".repeat(70) +
+      "\n\n- ## 見出しと `code`\n\n- `inline` と $x^2$\n\n    ~~~js\n    let n = 1;\n    ~~~\n\n" +
+      "    |" +
+      " 列名 |".repeat(25) +
+      "\n    |" +
+      "---|".repeat(25) +
+      "\n    |" +
+      "データ|".repeat(25) +
+      "\n\n" +
+      "続きの段落です。\n\n".repeat(50)
+  );
+  const client = await driver.connect();
+  const layout = (value) =>
+    driver.evaluate(`(async () => {
+    const { settingsStore: s } = await import('/src/lib/stores/settings.svelte.ts');
+    const previous = {...s.settings.readingLayout};
+    s.setReadingLayout(${JSON.stringify(value)});
+    for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+    return previous;
+  })()`);
+  const previous = await layout({ lineHeight: 1.75, letterSpacing: 0, maxWidth: 790 });
+  const measurements = `(() => {
+    const root = document.querySelector('.document-content');
+    const p = root.querySelector('p');
+    const typography = el => {
+      const style = getComputedStyle(el);
+      return [style.lineHeight,style.letterSpacing];
+    };
+    return {
+      width:p.getBoundingClientRect().width,
+      paragraph:typography(p),
+      embedded:['li h2','li h2 code','li p code','li .katex','li pre.shiki code',
+        'li .code-copy-button','li .table-scroll-bar','li td'].map(selector=>typography(root.querySelector(selector)))
+    };
+  })()`;
+  try {
+    await client.send("Emulation.setDeviceMetricsOverride", {
+      width: 1600,
+      height: 800,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await driver.evaluate("window.__e2e.resetSession()");
+    await driver.evaluate(`window.__e2e.openMarkdownFile(${quoted(file)})`);
+    await driver.waitFor(
+      "!!document.querySelector('.document-content li pre.shiki code') && !!document.querySelector('.document-content li .katex') && !!document.querySelector('.document-content li .table-scroll-bar')"
+    );
+    const before = await driver.evaluate(measurements);
+    const printed = await evaluatePrint(client, measurements);
+    await driver.evaluate(`(async () => {
+      await new Promise(requestAnimationFrame);
+      document.querySelector('.document-content').scrollTop = 200;
+      await new Promise(requestAnimationFrame);
+    })()`);
+    const marker = await firstLine(driver, null, 1);
+    assert.ok(marker.i > 0);
+    await layout({ lineHeight: 2.1, letterSpacing: 0.12, maxWidth: 640 });
+    const actual = await firstLine(driver, marker.i, 1);
+    assert.ok(Math.abs(actual.y - marker.y) <= 2);
+    const after = await driver.evaluate(measurements);
+    assert.ok(after.width < before.width && after.width <= 640);
+    assert.ok(actual.lineHeight > marker.lineHeight);
+    assert.notEqual(after.paragraph[1], before.paragraph[1]);
+    assert.deepEqual(after.embedded, before.embedded);
+    assert.deepEqual(await evaluatePrint(client, measurements), printed);
+  } finally {
+    try {
+      await layout(previous);
+      await client.send("Emulation.clearDeviceMetricsOverride");
+    } finally {
+      client.close();
+    }
+  }
 }
 
 const heights = `[...document.querySelectorAll(".markdown-body")].map(root => {

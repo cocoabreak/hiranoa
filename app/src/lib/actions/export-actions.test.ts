@@ -38,6 +38,26 @@ beforeEach(() => {
 });
 
 describe("native export commands", () => {
+  it("本文の行間・文字間隔・幅を変えても出力するHTMLは変わらない", async () => {
+    const previous = settingsStore.settings.readingLayout;
+    const exportHtml = async () => {
+      const { html } = await createMarkdownRenderSession().render(
+        "# 例\n\n本文と **強調**。",
+        settingsStore.settings
+      );
+      await saveAsHtml({ title: "例", path: "example.md" }, html);
+      return (mockedInvoke.mock.calls.at(-1)?.[1] as { contents: string }).contents;
+    };
+    try {
+      const before = await exportHtml();
+      expect(before).toContain("<strong>強調</strong>");
+      settingsStore.setReadingLayout({ lineHeight: 2.1, letterSpacing: 0.12, maxWidth: 640 });
+      expect(await exportHtml()).toBe(before);
+    } finally {
+      settingsStore.setReadingLayout(previous);
+    }
+  });
+
   it.each(["tab", "layout"])("印刷準備中に対象を変更したら印刷を中止する (%s)", async (change) => {
     const container = document.createElement("main");
     const pending = '<div class="mermaid-pending" data-code="graph%20LR%3B%20A--%3EB"></div>';

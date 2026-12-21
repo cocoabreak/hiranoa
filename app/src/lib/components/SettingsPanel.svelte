@@ -5,9 +5,11 @@
     type ExternalImagePolicy,
   } from "$lib/stores/settings.svelte";
   import { saveSettings } from "$lib/settings-store";
+  import { DEFAULT_READING_LAYOUT, READING_CHOICES } from "$lib/reading-layout";
   import { reloadFolderTree } from "$lib/actions/explorer-actions";
   import { viewerPlugins } from "$lib/plugins";
   import { i18n, type LanguageSetting } from "$lib/i18n/index.svelte";
+  import { settingsMessages } from "$lib/i18n/settings";
   import { invoke } from "@tauri-apps/api/core";
   import { applyCustomCss, customCssRuntimeStore } from "$lib/custom-css/custom-css.svelte";
   import {
@@ -36,7 +38,10 @@
   let localFontBusy = $state(false);
   let localFontActionError = $state("");
 
-  const m = $derived(i18n.m);
+  const m = $derived({ common: i18n.m.common, settings: settingsMessages[i18n.locale] });
+  const readingFields = ["lineHeight", "letterSpacing", "maxWidth"] as const;
+  const spacingLabels = $derived([m.settings.standard, m.settings.slightlyWider, m.settings.wider]);
+  const widthLabels = $derived([m.settings.narrower, m.settings.standard, m.settings.wider]);
   const categories = $derived([
     { id: "appearance" as const, label: m.settings.view },
     { id: "files" as const, label: m.settings.files },
@@ -54,6 +59,21 @@
   async function toggle(action: () => void) {
     action();
     await saveSettings();
+  }
+
+  function readingOption(field: keyof typeof READING_CHOICES, value: number, index: number) {
+    if (field === "maxWidth") return `${widthLabels[index]} (${value} px)`;
+    const amount = field === "lineHeight" ? `${value.toFixed(2)}×` : `${value} em`;
+    return `${spacingLabels[index]} (${amount})`;
+  }
+
+  function changeReadingLayout(field: keyof typeof READING_CHOICES, value: string) {
+    return toggle(() =>
+      settingsStore.setReadingLayout({
+        ...settingsStore.settings.readingLayout,
+        [field]: Number(value),
+      })
+    );
   }
 
   async function changeLanguage(language: LanguageSetting) {
@@ -266,6 +286,42 @@
                     <option value="dark">{m.settings.themeDark}</option>
                   </select>
                 </label>
+              </div>
+            </details>
+
+            <details class="group border-b py-2 last:border-b-0">
+              <summary
+                class="cursor-pointer py-2 text-xs font-semibold text-muted-foreground marker:text-muted-foreground"
+              >
+                {m.settings.readingLayout}
+              </summary>
+              <div class="pb-2">
+                {#each readingFields as field (field)}
+                  <label
+                    class="flex cursor-pointer flex-wrap items-center justify-between gap-x-4 gap-y-1 py-1.5"
+                  >
+                    <span class="text-sm">{m.settings[field]}</span>
+                    <select
+                      value={settingsStore.settings.readingLayout[field]}
+                      onchange={(e) => changeReadingLayout(field, e.currentTarget.value)}
+                      class="w-48 max-w-full rounded border bg-background px-2 py-1 text-sm focus-visible:outline-offset-2"
+                    >
+                      {#each READING_CHOICES[field] as value, index (value)}
+                        <option {value}>{readingOption(field, value, index)}</option>
+                      {/each}
+                    </select>
+                  </label>
+                {/each}
+                <div class="flex justify-end pt-1.5">
+                  <button
+                    type="button"
+                    class="rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-accent"
+                    onclick={() =>
+                      toggle(() => settingsStore.setReadingLayout(DEFAULT_READING_LAYOUT))}
+                  >
+                    {m.settings.resetReadingLayout}
+                  </button>
+                </div>
               </div>
             </details>
 

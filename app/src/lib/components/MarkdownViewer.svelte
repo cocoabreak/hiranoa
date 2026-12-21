@@ -7,6 +7,7 @@
   import { tabStore as sharedtabStore } from "$lib/stores/tab.svelte";
   import { contentStore } from "$lib/stores/content.svelte";
   import { settingsStore } from "$lib/stores/settings.svelte";
+  import { DEFAULT_READING_LAYOUT } from "$lib/reading-layout";
   import { explorerStore } from "$lib/stores/explorer.svelte";
   import { tocStore as sharedtocStore } from "$lib/stores/toc.svelte";
   import { readingStatsStore as sharedreadingStatsStore } from "$lib/stores/reading-stats.svelte";
@@ -193,6 +194,22 @@
   const codeTheme = $derived(settingsStore.settings.codeTheme);
   const showLineNumbers = $derived(settingsStore.settings.showLineNumbers);
   const externalImagePolicy = $derived(settingsStore.settings.externalImagePolicy);
+  const readingLayout = $derived(
+    scrollViewMode === "rendered" ? settingsStore.settings.readingLayout : DEFAULT_READING_LAYOUT
+  );
+  const spacedLines = $derived(readingLayout.lineHeight !== DEFAULT_READING_LAYOUT.lineHeight);
+  const spacedLetters = $derived(
+    readingLayout.letterSpacing !== DEFAULT_READING_LAYOUT.letterSpacing
+  );
+
+  // ペインの外寸が同じでも折り返しが変わる。旧 DOM で取得し、次のフレームで補正する。
+  $effect.pre(() => {
+    void readingLayout;
+    untrack(() => {
+      const view = readingPositionStore.active(paneId);
+      if (view?.mode === "rendered") view.restore(view.capture());
+    });
+  });
 
   const restoreVersion = $derived(activeTab ? sessionUiStateStore.restoreVersion(activeTab.id) : 0);
   $effect.pre(() => {
@@ -931,7 +948,14 @@
     role="main"
     class="print-expand document-content markdown-body flex-1 overflow-y-auto"
     class:selectable-content={!isLoading && !!activeContent}
+    class:spaced-lines={spacedLines}
+    class:spaced-letters={spacedLetters}
     style="scrollbar-gutter: stable; font-size: {settingsStore.settings.contentZoom}%"
+    style:--reading-width={readingLayout.maxWidth !== DEFAULT_READING_LAYOUT.maxWidth
+      ? `${readingLayout.maxWidth}px`
+      : null}
+    style:--reading-line-height={spacedLines ? readingLayout.lineHeight : null}
+    style:--reading-letter-spacing={spacedLetters ? `${readingLayout.letterSpacing}em` : null}
     onclick={handleClick}
     onauxclick={interceptPreviewLink}
     oncontextmenu={handleContextMenu}
