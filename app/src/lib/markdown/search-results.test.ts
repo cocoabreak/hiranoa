@@ -91,6 +91,21 @@ describe("searchPage", () => {
     root.innerHTML = html;
     return searchPage(root, raw, query, false, false, new AbortController().signal);
   }
+  it.each([
+    ["撮影照合番号", [1]],
+    ["記録", [3, 4]],
+  ])("表の列見出しと値の表示位置を同じ原文行に対応させる %s", async (query, expected) => {
+    const result = await renderedSearch(
+      "| 時刻 | 写真 | 撮影照合番号 |\n|---|---|---|\n| 06:10 | A | 記録 |\n| 06:17 | B | 記録 |",
+      query
+    );
+    expect(result.lines).toEqual(expected);
+    expect(result.results.items.map((item) => item.line)).toEqual(expected);
+    expect(result.results.items.map((item) => item.markIndex)).toEqual(
+      expected.map((_, index) => index)
+    );
+  });
+
   it("強制改行と直後の改行を重複して数えない", async () => {
     const result = await renderedSearch("one  \ntwo  \nthree", "two");
     expect(result.lines).toEqual([2]);

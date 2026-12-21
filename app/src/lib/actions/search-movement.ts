@@ -1,6 +1,11 @@
 import type { readingPositions } from "$lib/markdown/reading-position";
 import { matchParts } from "$lib/markdown/search-highlight";
-import { atTableEnd, revealInTable, tableView } from "$lib/markdown/table-scroll";
+import {
+  revealInTable,
+  revealTableHeader,
+  tableInset,
+  tableView,
+} from "$lib/markdown/table-scroll";
 import type { createHistoryStore, Location } from "$lib/stores/history.svelte";
 import type { Tab } from "$lib/types";
 import { revealHeading } from "./heading-focus";
@@ -20,28 +25,36 @@ export function trackSearchMovement(
   let start: number | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let originTop: number | undefined;
+  let closedOrigin: number | undefined;
+  let closedHeight = 0;
   let height = 0;
 
   // 一覧を閉じると文末の両位置が同じ高さに収まる場合がある。
   function measure(origin: Location, refresh: boolean) {
-    if (refresh || height !== root.scrollHeight) {
+    const panel = root.parentElement?.querySelector(":scope > .find-panel");
+    const afterClose = Math.round(root.clientHeight + (panel?.getBoundingClientRect().height ?? 0));
+    if (refresh || height !== root.scrollHeight || closedHeight !== afterClose) {
       height = root.scrollHeight;
+      closedHeight = afterClose;
       const position = origin.position;
       const point = position.top === 0 ? { top: 0 } : positions.locate(position, false);
       originTop = point?.provisional ? undefined : point?.top;
+      // 一覧を閉じたときに列見出しが追従を再開すると、同じ行の復元座標も変わる。
+      closedOrigin =
+        position.top && position.anchor?.tag === "TR" && afterClose !== root.clientHeight
+          ? positions.locate(position, false, afterClose)?.top
+          : originTop;
     }
     const top = root.scrollTop;
     const limit = Math.max(0, height - root.clientHeight);
-    const panel = root.parentElement?.querySelector(":scope > .find-panel");
-    const closedLimit = Math.max(0, limit - (panel?.getBoundingClientRect().height ?? 0));
-    const away = (max: number) =>
-      originTop === undefined ||
-      Math.abs(Math.min(max, Math.max(0, originTop)) - Math.min(max, top)) >= 1;
+    const closedLimit = Math.max(0, height - afterClose);
+    const away = (max: number, from: number | undefined) =>
+      from === undefined || Math.abs(Math.min(max, Math.max(0, from)) - Math.min(max, top)) >= 1;
     return {
       top,
-      away: away(limit),
+      away: away(limit, originTop),
       closedTop: Math.min(top, closedLimit),
-      closedAway: away(closedLimit),
+      closedAway: away(closedLimit, closedOrigin),
     };
   }
 
@@ -80,13 +93,14 @@ export function trackSearchMovement(
       start = root.scrollTop;
       timer = setTimeout(settled, 250);
       if (table) {
-        const firstLine = revealInTable(table, matchParts(element), MATCH_MARGIN);
-        const bar = table.controls?.bar;
+        const parts = matchParts(element);
+        const firstLine = revealInTable(table, parts, MATCH_MARGIN);
         const rect = firstLine ?? element.getBoundingClientRect();
-        const inset =
-          bar?.classList.contains("is-sticky") && !atTableEnd(table, rect.top)
-            ? bar.offsetHeight
-            : 0;
+        if (revealTableHeader(table, element, rect, 0, "smooth")) {
+          preview(true);
+          return;
+        }
+        const inset = tableInset(table, rect.top);
         const center = (root.clientHeight - rect.height) / 2;
         // 低い画面で中央が隠れる時だけ、バー下の読める範囲の中央へ寄せる。
         // 長い一致も、先頭に合わせた列を scrollIntoView で再び動かさない。

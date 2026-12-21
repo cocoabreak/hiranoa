@@ -104,10 +104,13 @@ export function textRuns(root: HTMLElement, offset: number): TextRun[] {
     }
   }
   function visit(parent: Element, line: number): number {
+    // Markdown の表は 1 行が 1 つの tr。描画時にセル間へ挿入された改行は原文にない。
+    const tableRow = parent.tagName === "TR" && parent.hasAttribute("data-source-line");
     for (let node = parent.firstChild; node; node = node.nextSibling) {
       if (node.nodeType === Node.TEXT_NODE) {
         const part = node as Text;
-        if (!part.length || (parent === root && !text && !part.data.trim())) continue;
+        if (!part.length || ((tableRow || (parent === root && !text)) && !part.data.trim()))
+          continue;
         if (!nodes.length) firstLine = line;
         text += part.data;
         nodes.push(part);

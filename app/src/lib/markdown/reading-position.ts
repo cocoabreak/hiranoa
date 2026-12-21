@@ -1,7 +1,8 @@
 import type { ScrollViewMode } from "$lib/stores/session-ui-state.svelte";
 import type { SafeOutlineHeading } from "$lib/types";
 import { logicalElementId } from "./view-dom";
-import { atTableEnd, tableView } from "./table-scroll";
+import { tableView } from "./table-scroll";
+import { coveredTop, endReached, layoutAt, shiftAt } from "./table-sticky";
 
 const headings = "h1,h2,h3,h4,h5,h6";
 const diagram = ".viewer-plugin--mermaid";
@@ -163,11 +164,18 @@ function topOf(root: HTMLElement) {
   return root.getBoundingClientRect().top + root.clientTop;
 }
 
+function normalBox(node: HTMLElement) {
+  const rect = node.getBoundingClientRect();
+  // 二分探索では、画面上でデータ行を追い越した見出し行も文書順に戻す。
+  const shift = node.parentElement?.tagName === "THEAD" ? tableView(node)?.shift : 0;
+  return shift ? new DOMRect(rect.left, rect.top - shift, rect.width, rect.height) : rect;
+}
+
 // WebView2 は閉じた details の行にも展開中の矩形を返すことがある。
 // 行番号の対応は残し、見えないブロックを現在地の探索だけから除く。
 function visibleBox(node: HTMLElement) {
   if (node.checkVisibility?.() === false) return;
-  const rect = node.getBoundingClientRect();
+  const rect = normalBox(node);
   return rect.height ? rect : undefined;
 }
 
@@ -206,29 +214,29 @@ function readableRow(row: HTMLElement, top: number, bottom: number) {
 
 function rowTop(row: HTMLElement, top: number) {
   const view = tableView(row);
-  const bar = view?.controls?.bar;
-  if (
-    !view ||
-    !bar?.classList.contains("is-sticky") ||
-    view.frame.getBoundingClientRect().top > top + 0.5
-  )
-    return top;
-  return Math.max(top, bar.getBoundingClientRect().bottom);
+  if (!view) return top;
+  if (view.header?.contains(row) && shiftAt(view, top)) return;
+  return coveredTop(view, top, row);
 }
 
-// 移動前に別の表が追従していても、復元先のバーの高さだけを使う。
+// 移動前に別の表が追従していても、復元先の表の寸法だけを使う。
 function restoreRow(row: HTMLElement, anchor: Anchor, height: number) {
   const y = anchor.blockY;
   const view = tableView(row);
   if (!view) return y;
-  const top = row.getBoundingClientRect().top;
+  const top = normalBox(row).top;
   const frame = view.frame.getBoundingClientRect();
-  const bar = view.controls?.bar;
-  const stickyHeight = bar?.classList.contains("is-sticky")
-    ? bar.getBoundingClientRect().height
-    : 0;
-  // 最終行がバーを押し上げた位置では、記録時に残っていた部分だけを戻す。
-  const inset = atTableEnd(view, top - y) ? Math.min(stickyHeight, anchor.y - y) : stickyHeight;
+  const layout = layoutAt(view, height);
+  const control = view.controls?.bar;
+  const bar =
+    height === view.root.clientHeight && control?.classList.contains("is-sticky")
+      ? control.getBoundingClientRect().height || layout.bar
+      : layout.bar;
+  const stickyHeight = bar + (view.header?.contains(row) ? 0 : layout.head);
+  // 最終行が追従部分を押し上げた位置では、記録時に残っていた高さだけを戻す。
+  const inset = endReached(view, top - y, layout)
+    ? Math.min(stickyHeight, anchor.y - y)
+    : stickyHeight;
   const distance = top - frame.top;
   if (y < 0 && !readableRow(row, top - y, top - y + height - inset))
     return Math.min(stickyHeight, Math.max(0, distance));
@@ -290,7 +298,7 @@ export function readingPositions(
       if (r.bottom <= top || !root.contains(node)) continue;
       const tag = kind(node);
       const origin = tag === "TR" ? rowTop(node, top) : top;
-      if (tag === "TR" && !readableRow(node, origin, bottom)) continue;
+      if (origin === undefined || (tag === "TR" && !readableRow(node, origin, bottom))) continue;
       const blockY = r.top - origin;
       const anchor: Anchor = {
         section,
@@ -351,7 +359,11 @@ export function readingPositions(
     );
   }
 
-  function locate(position: ReadingPosition, reveal = true): Placement | undefined {
+  function locate(
+    position: ReadingPosition,
+    reveal = true,
+    height = root.clientHeight
+  ): Placement | undefined {
     const { anchor } = position;
     const fallback = { top: position.top };
     if (!anchor) return fallback;
@@ -370,8 +382,9 @@ export function readingPositions(
         opened = true;
       }
     }
-    if (opened) tableView(node)?.measure();
-    const r = node.getBoundingClientRect();
+    if (opened || (reveal && anchor.tag === "TR" && tableView(node)?.header))
+      tableView(node)?.measure();
+    const r = normalBox(node);
     if (!r.height && anchor.ratio === undefined) return;
     const origin = topOf(root);
     const scroll = root.scrollTop;
@@ -392,8 +405,7 @@ export function readingPositions(
       }
       return { top: scroll + r.top - origin + r.height * anchor.ratio - anchor.y };
     }
-    const offset =
-      anchor.tag === "TR" ? restoreRow(node, anchor, root.clientHeight) : anchor.blockY;
+    const offset = anchor.tag === "TR" ? restoreRow(node, anchor, height) : anchor.blockY;
     return { top: scroll + r.top - origin - offset };
   }
 
