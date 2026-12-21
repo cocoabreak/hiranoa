@@ -1,4 +1,4 @@
-import { focusReadingTarget } from "$lib/actions/focus-trap";
+import { focusReadingTarget, isReadingTarget } from "$lib/actions/focus-trap";
 import { revealHeading } from "$lib/actions/heading-focus";
 import type { Locale } from "$lib/i18n/index.svelte";
 import { enableDirection, tableControls } from "./table-controls";
@@ -338,7 +338,9 @@ function listen(
   root.addEventListener(
     "focusin",
     (event) => {
-      if (event.target instanceof HTMLElement) revealTableTarget(event.target, "focus");
+      // 既に表示中の本文への移動で、セルの端やリンクを追い直さない。
+      if (event.target instanceof HTMLElement && !isReadingTarget(event.target))
+        revealTableTarget(event.target, "focus");
     },
     { signal }
   );

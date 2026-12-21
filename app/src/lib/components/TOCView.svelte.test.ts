@@ -39,6 +39,7 @@ describe("目次と戻る・進む", () => {
       mode: "rendered",
       revision: 0,
       current: () => true,
+      documentFocus: { remember: vi.fn(), preferred: vi.fn(), focus: vi.fn() },
       startSearch: vi.fn(),
       scrollToMatch: vi.fn(),
       stopSearchMove: vi.fn(),

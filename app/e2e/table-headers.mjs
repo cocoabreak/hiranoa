@@ -34,6 +34,10 @@ const visits = `(async () => {
   const { historyStore:h }=await import('/src/lib/stores/history.svelte.ts');
   return h.entries.map(entry=>entry.id);
 })()`;
+const candidate = `(async()=>{
+  const {historyCandidate:get}=await import('/src/lib/actions/history-actions.ts');
+  return [get(-1)?.entry.id??null,get(1)?.entry.id??null];
+})()`;
 
 function documentText() {
   const rows = Array.from({ length: 42 }, (_, i) =>
@@ -82,10 +86,6 @@ async function search(driver, client, word) {
 
 // 検索欄の開閉で 1/3 の境界をまたいでも候補と確定後の訪問 ID が一致する。
 async function verifyBoundary(driver, client) {
-  const candidate = `(async()=>{
-    const {historyCandidate:get}=await import('/src/lib/actions/history-actions.ts');
-    return [get(-1)?.entry.id??null,get(1)?.entry.id??null];
-  })()`;
   await press(client, "ArrowLeft", 37, ALT);
   await driver.waitFor(`(${candidate}).then(v=>v[1]!==null)`);
   await client.send("Emulation.setDeviceMetricsOverride", {
@@ -263,6 +263,23 @@ export async function verifyTableHeaders(driver, workDir) {
     const hit = await read();
     assert.ok(hit.aligned && Math.abs(hit.scroll - before[1].scroll) <= 1);
     assert.ok(await driver.evaluate("document.activeElement.matches('.find-panel input')"));
+    // 強制カラーでも追従中のセル罫線とフォーカス枠を区別できる。
+    try {
+      await client.send("Emulation.setEmulatedMedia", {
+        features: [{ name: "forced-colors", value: "active" }],
+      });
+      await press(client, "F6", 117);
+      await driver.waitFor(`matchMedia('(forced-colors: active)').matches &&
+        document.activeElement.matches('${root} th') &&
+        document.activeElement.textContent === '撮影照合番号' &&
+        getComputedStyle(document.activeElement).outlineWidth === '2px' &&
+        getComputedStyle(document.activeElement.previousElementSibling).outlineWidth === '1px'`);
+      assert.equal((await read()).left, hit.left);
+    } finally {
+      await client.send("Emulation.setEmulatedMedia", { media: "", features: [] });
+    }
+    await press(client, "f", 70, CTRL, "KeyF");
+    await driver.waitFor("document.activeElement.matches('.find-panel input')");
     await press(client, "Escape", 27);
     await driver.waitFor("!document.querySelector('.find-panel')");
     assert.deepEqual(await driver.evaluate(visits), ids);
@@ -275,12 +292,16 @@ export async function verifyTableHeaders(driver, workDir) {
     })()`);
     await press(client, "Escape", 27);
     await driver.waitFor("!document.querySelector('.find-panel')");
-    assert.equal((await driver.evaluate(visits)).length, ids.length + 1);
+    const afterSearch = await driver.evaluate(visits);
+    assert.equal(afterSearch.length, ids.length + 1);
     const moved = await read();
+    // 座標の復元に続いて履歴が確定する。次のキーは実際に戻る・進む候補が切り替わってから送る。
     await press(client, "ArrowLeft", 37, ALT);
     await driver.waitFor(`Math.abs((${state})[1].line-3)<24`);
+    await driver.waitFor(`(${candidate}).then(v=>v[1]===${afterSearch.at(-1)})`);
     await press(client, "ArrowRight", 39, ALT);
     await driver.waitFor(`Math.abs((${state})[1].scroll-${moved.scroll})<=2`);
+    await driver.waitFor(`(${candidate}).then(v=>v[0]===${ids.at(-1)})`);
     const unchanged = (await driver.evaluate(state))[0];
     assert.ok(
       Math.abs(unchanged.scroll - before[0].scroll) <= 1 && unchanged.left === before[0].left

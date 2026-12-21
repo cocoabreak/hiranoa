@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { pointer, press, setPanels } from "./focus-visibility.mjs";
+import { clickPaletteCommand, pointer, press, setPanels } from "./focus-visibility.mjs";
 
 const CTRL = 2,
   SHIFT = 8;
-const palette = 'nav.rail button[title$="(Ctrl+Shift+P)"]';
 const pin = '[data-tab-id][aria-label="tab-a.md"] [data-tab-drag-handle] + button';
 const handle =
   '.pane-active [data-tab-id][aria-label="tab-d.md"] [data-tab-drag-handle][aria-current=page]';
@@ -20,19 +19,7 @@ const history = `(async () => {
 })()`;
 
 async function chooseCommand(driver, client, id) {
-  await pointer(driver, client, palette, "click");
-  await driver.waitFor(`document.activeElement.matches('input[aria-controls=picker-results]') &&
-    document.activeElement.value === ""`);
-
-  // 絞り込みなしで、左レールからコマンドまでポインターだけで選べる。
-  const option = await driver.evaluate(`(() => {
-    const button = [...document.querySelectorAll('#picker-results .picker-result-detail')]
-      .find(el => el.textContent === '${id}')?.closest('button');
-    button?.scrollIntoView({block: 'center'});
-    return button?.id;
-  })()`);
-  assert.ok(option, id);
-  await pointer(driver, client, `#${option}`, "click");
+  const palette = await clickPaletteCommand(driver, client, id);
   await driver.waitFor(
     `!document.querySelector('#picker-results') && document.activeElement.matches('${palette}')`
   );

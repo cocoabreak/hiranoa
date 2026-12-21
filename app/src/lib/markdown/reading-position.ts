@@ -409,5 +409,11 @@ export function readingPositions(
     return { top: scroll + r.top - origin - offset };
   }
 
-  return { capture, locate, matches };
+  function visibleBlock() {
+    if (mode !== "rendered") return;
+    const { anchor } = capture();
+    return anchor && find(anchor);
+  }
+
+  return { capture, locate, matches, visibleBlock };
 }

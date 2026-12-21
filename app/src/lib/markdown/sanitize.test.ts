@@ -14,6 +14,11 @@ describe("sanitizeHtml", () => {
     expect(root.querySelector('.mermaid-rendered[data-code="sample"] svg path')).not.toBeNull();
   });
 
+  it("文書の入力欄やその親にアプリ専用の検索欄・フォーカス枠の印を残さない", () => {
+    const html = '<p data-reading-focus><input DATA-DOCUMENT-SEARCH value="本文"></p>';
+    expect(sanitizeHtml(html)).toBe('<p><input value="本文"></p>');
+  });
+
   it("ブラウザーの最前面レイヤーを操作する属性を除去し、本文を保持する", () => {
     const result = sanitizeHtml(
       '<div id="note" popover>補足</div>' +

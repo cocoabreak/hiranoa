@@ -1,0 +1,234 @@
+import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import path from "node:path";
+import { clickPaletteCommand, pointer, press, setPanels } from "./focus-visibility.mjs";
+
+const CTRL = 2;
+const ALT = 1;
+const SHIFT = 8;
+const root = "document.querySelector('.document-content')";
+const active = "document.activeElement";
+const input = ".find-panel input";
+const hit = "船着き場";
+const paragraph = `${active}.matches('.document-content p') && ${active}.textContent.includes('${hit}')`;
+
+export async function verifyDocumentFocus(driver, workDir) {
+  await driver.evaluate("window.__e2e.resetSession()");
+  const client = await driver.connect();
+  const previous = await setPanels(driver, false, true, "notes");
+  const resize = (width) =>
+    client.send("Emulation.setDeviceMetricsOverride", {
+      width,
+      height: 800,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+  const focus = () => press(client, "F6", 117);
+  const find = async () => {
+    await press(client, "f", 70, CTRL, "KeyF");
+    await driver.waitFor(`${active}.matches('${input}')`);
+  };
+  const centered = `(() => {
+    const body = ${root}, match = body.querySelector('.search-match-current');
+    if (match?.textContent !== '${hit}') return false;
+    const r = match.getBoundingClientRect(), b = body.getBoundingClientRect();
+    return Math.abs(r.top + r.bottom - b.top - b.bottom) < 4;
+  })()`;
+  try {
+    await resize(1250);
+    const file = path.join(workDir, "fixtures", "focus.md");
+    writeFileSync(
+      file,
+      "# 港\n\n[案内](#港)\n\n" +
+        "前の段落。\n\n".repeat(35) +
+        `記録。**${hit}**を確認。\n\n[次の案内](#港)\n\n` +
+        "後の段落。\n\n".repeat(35) +
+        "<input data-document-search>\n\n<textarea>本文の欄</textarea>"
+    );
+    await driver.evaluate(
+      `window.__e2e.openMarkdownFile(${JSON.stringify(file.replaceAll("\\", "/"))})`
+    );
+    await driver.waitFor(
+      `${root}.querySelector('strong') && document.querySelector('.annotations')`
+    );
+    await find();
+    await client.send("Input.insertText", { text: hit });
+    await driver.waitFor(centered);
+    const top = await driver.evaluate(`${root}.scrollTop`);
+    assert.ok(top > 0);
+    await focus();
+    await driver.waitFor(`${paragraph} && ${centered} &&
+      getComputedStyle(${active}).outlineWidth === '2px' &&
+      document.querySelector('${input}').value === '${hit}'`);
+    await press(client, "Tab", 9);
+    await driver.waitFor(`${active}.matches('a') && ${active}.textContent === '次の案内'`);
+    assert.equal(await driver.evaluate(`${root}.scrollTop`), top);
+    assert.equal(await driver.evaluate(`${root}.querySelector("p[tabindex]")`), null);
+    // 画面外にある本文内の入力欄からは検索を閉じず、フォーカスも奪わない。
+    for (const [field, key, code] of [
+      ["input", "F6", 117],
+      ["textarea", "Escape", 27],
+    ]) {
+      await driver.evaluate(`${root}.querySelector('${field}').focus({preventScroll:true})`);
+      await press(client, key, code);
+      assert.ok(
+        await driver.evaluate(
+          `${active}.matches('.document-content ${field}') && document.querySelector('.find-panel') !== null`
+        )
+      );
+    }
+    await driver.evaluate(`document.querySelector('${input}').focus()`);
+    await find();
+    await press(client, "Escape", 27);
+    await driver.waitFor(
+      `${paragraph} && !document.querySelector('.find-panel,.search-match-current')`
+    );
+    assert.equal(await driver.evaluate(`${root}.scrollTop`), top);
+    await press(client, "ArrowLeft", 37, ALT);
+    await driver.waitFor(`${active} === ${root} && ${root}.scrollTop === 0`);
+
+    // 同一ターンの検索結果移動を予約した直後に本文へ移ったら、後からスクロールしない。
+    await find();
+    await driver.waitFor(centered);
+    await driver.evaluate(`(async () => {
+      ${root}.scrollTop = 0;
+      const field = ${active};
+      const pressKey = key => field.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      pressKey("Enter");
+      await Promise.resolve();
+      pressKey("F6");
+      // 遅延した移動開始を過ぎてもフォーカスと位置が一致することを検証する。
+      await new Promise(resolve => setTimeout(resolve, 250));
+    })()`);
+    await driver.waitFor(`${active}.matches('.document-content h1')`);
+    assert.equal(await driver.evaluate(`${root}.scrollTop`), 0);
+    await press(client, "Escape", 27);
+    await driver.waitFor("!document.querySelector('.find-panel')");
+    assert.equal(await driver.evaluate(`${root}.scrollTop`), 0);
+
+    await find();
+    await driver.waitFor(centered);
+    await pointer(driver, client, ".find-controls button:last-child", "click");
+    await driver.waitFor(`${paragraph} && !document.querySelector('.find-panel')`);
+    assert.equal(await driver.evaluate(`getComputedStyle(${active}).outlineWidth`), "2px");
+    await driver.evaluate(`(() => {
+      window.__readingScrollEnded = false;
+      ${root}.addEventListener("scrollend", () => { window.__readingScrollEnded = true; }, {once: true});
+    })()`);
+    await press(client, "PageDown", 34);
+    await driver.waitFor(`window.__readingScrollEnded && ${root}.scrollTop > ${top}`);
+
+    // 注釈一覧で続けて選べる状態を保ち、明示的に戻ったときだけ引用段落へ移す。
+    await driver.evaluate(`(() => {
+      const strong = ${root}.querySelector('strong');
+      strong.scrollIntoView({block: 'center'});
+      const range = document.createRange();
+      range.selectNodeContents(strong);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+    })()`);
+    const color = "[data-annotation-toolbar] [data-pick=yellow]";
+    await driver.waitFor(`document.querySelector('${color}')`);
+    await driver.click(color);
+    await driver.waitFor("document.querySelector('.annotations button q')");
+    await driver.evaluate(
+      `${root}.scrollTop = 0; document.querySelector('.annotations button q').parentElement.focus()`
+    );
+    await press(client, "Enter", 13);
+    await driver.waitFor(`${active}.matches('.annotations button') && ${root}.scrollTop > 0`);
+    const quoted = await driver.evaluate(`${root}.scrollTop`);
+    await focus();
+    await driver.waitFor(`${paragraph} && document.querySelector('.annotations')`);
+    assert.equal(await driver.evaluate(`${root}.scrollTop`), quoted);
+    await driver.click(".annotations [data-edit]");
+    await driver.evaluate("document.querySelector('.annotations textarea').focus()");
+    await client.send("Input.insertText", { text: "編集中" });
+    await focus();
+    assert.ok(
+      await driver.evaluate(`${active}.matches('textarea') && ${active}.value === '編集中'`)
+    );
+    await driver.click(".annotations [data-save]");
+    await driver.waitFor("!document.querySelector('.annotations textarea')");
+
+    // コマンドパレットからポインターで選んでも起動元へ戻らず、同じ段落に枠を付ける。
+    await clickPaletteCommand(driver, client, "view.focusDocument");
+    await driver.waitFor(`${paragraph} && !document.querySelector('#picker-results')`);
+    assert.equal(await driver.evaluate(`getComputedStyle(${active}).outlineWidth`), "2px");
+    assert.equal(await driver.evaluate(`${root}.scrollTop`), quoted);
+
+    // 一時パネルを閉じる。画面外の引用には戻らない。
+    await resize(580);
+    await driver.waitFor("!document.querySelector('.annotations')");
+    await driver.evaluate(`${root}.scrollTop = 0`);
+    for (const [key, code] of [
+      ["b", 66],
+      ["j", 74],
+    ]) {
+      await press(client, key, code, CTRL, "Key" + key.toUpperCase());
+      await driver.waitFor(`${active}.closest('[role=dialog]')`);
+      await focus();
+      await driver.waitFor(
+        `${active}.matches('.document-content h1') && !document.querySelector('[role=dialog]')`
+      );
+      assert.equal(await driver.evaluate(`${root}.scrollTop`), 0);
+    }
+
+    await resize(1250);
+    await setPanels(driver, false, true, "notes");
+    await verifyDeletedAnnotation(driver, client);
+    // パレットを閉じてフォーカスが戻った後も、画面用の枠は印刷しない。
+    await press(client, "p", 80, CTRL | SHIFT, "KeyP");
+    await driver.waitFor(`${active}.matches('input[aria-controls=picker-results]')`);
+    await press(client, "Escape", 27);
+    await driver.waitFor(`${active}.matches('.pane-active h1') &&
+      getComputedStyle(${active}).outlineStyle === 'solid'`);
+    try {
+      await client.send("Emulation.setEmulatedMedia", { media: "print" });
+      await driver.waitFor(`matchMedia('print').matches && ${active}.matches('.pane-active h1') &&
+        getComputedStyle(${active}).outlineStyle === 'none'`);
+    } finally {
+      await client.send("Emulation.setEmulatedMedia", { media: "", features: [] });
+    }
+  } finally {
+    try {
+      await driver.evaluate("window.__e2e.resetSession()");
+      await client.send("Emulation.clearDeviceMetricsOverride");
+      await setPanels(driver, ...previous);
+    } finally {
+      client.close();
+    }
+  }
+}
+
+async function verifyDeletedAnnotation(driver, client) {
+  await press(client, "\\", 220, CTRL, "Backslash");
+  await driver.waitFor(
+    "document.querySelectorAll('.document-content h1').length === 2 && document.querySelector('.annotations [data-edit]')"
+  );
+  await driver.click(".annotations [data-edit]");
+  await driver.waitFor("document.querySelector('.annotations textarea')");
+  const tab = ".pane-active [data-tab-drag-handle]";
+  await driver.evaluate(`document.querySelector('${tab}').focus()`);
+  await press(client, "F6", 117);
+  assert.ok(await driver.evaluate(`${active}.matches('${tab}')`));
+
+  // もう一方で削除したときのライブラリー更新を、ネイティブの確認ダイアログを介さず発生させる。
+  await press(client, "ArrowLeft", 37, CTRL | ALT);
+  await driver.waitFor("document.querySelector('.annotations [data-edit]')");
+  await driver.evaluate(`(async () => {
+    const { readBook, changeBook } = await import('/src/lib/annotation-library.svelte.ts');
+    const { documentLocation } = await import('/src/lib/annotations.ts');
+    const { tabStore } = await import('/src/lib/stores/tab.svelte.ts');
+    const tab = tabStore.tabs.find(t => t.id === tabStore.activeTabId);
+    const book = await readBook(await documentLocation(tab.source, tab.document));
+    await changeBook(book, notes => notes.filter(n => n.id !== book.annotations[0].id));
+  })()`);
+  await driver.waitFor("!document.querySelector('.annotations article')");
+  await press(client, "ArrowRight", 39, CTRL | ALT);
+  await driver.waitFor(
+    "document.querySelector('.annotations') && !document.querySelector('.annotations article')"
+  );
+  await driver.evaluate(`document.querySelector('${tab}').focus()`);
+  await press(client, "F6", 117);
+  await driver.waitFor(`${active}.matches('.pane-active .document-content h1')`);
+}

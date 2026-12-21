@@ -221,6 +221,10 @@
             & > tr > :is(th, td) {
               outline: 1px solid CanvasText;
               outline-offset: -1px;
+              &:focus {
+                outline: 2px solid Highlight;
+                outline-offset: -2px;
+              }
             }
           }
         }
@@ -344,6 +348,38 @@
 }
 
 @media print {
+  /* パレットからフォーカスを戻したときの共通の枠も紙面に出さない。 */
+  .document-content:focus,
+  .document-content :focus {
+    outline: none;
+  }
+
+  /* コードブロックはテーマの配色（背景色）ごと印刷する。ブラウザ既定の背景除去に
+     任せると、ダーク系コードテーマの薄色文字だけが白地に残って読めなくなる */
+  pre.shiki {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  /* 改ページ制御: 見出し直後・ブロック要素の途中で改ページしない */
+  h1,
+  h2,
+  h3 {
+    break-after: avoid;
+  }
+  pre,
+  table,
+  img,
+  .mermaid-rendered {
+    break-inside: avoid;
+  }
+
+  /* ホバーで現れる操作ボタン（コードコピー・図の展開）は印刷に含めない */
+  .code-copy-button,
+  .lightbox-trigger-button {
+    display: none !important;
+  }
+
   .document-content.markdown-body [data-hiranoa-screen="table"] {
     & > .table-scroll-area > table > thead[data-hiranoa-screen="table-head"] {
       top: auto !important;
@@ -429,6 +465,19 @@
 }
 
 @media screen {
+  /* 明示的な移動ではポインター利用時も枠を描き、文字に重ならないようにする。 */
+  .document-content[data-reading-focus] {
+    &:focus,
+    & :focus {
+      outline: 2px solid hsl(var(--ring));
+      outline-offset: -2px;
+    }
+
+    & :is(p, h1, h2, h3, h4, h5, h6, li, dt, dd):focus {
+      outline-offset: 2px;
+    }
+  }
+
   .document-content.markdown-body :is(.code-copy-button, .lightbox-trigger-button):focus-visible,
   .history-document.markdown-body .lightbox-trigger-button:focus-visible {
     opacity: 1;

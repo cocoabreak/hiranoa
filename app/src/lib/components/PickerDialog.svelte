@@ -14,6 +14,7 @@
     noResultsMessage,
     onselect,
     onclose,
+    restoreFocus,
   }: {
     title: string;
     placeholder: string;
@@ -24,6 +25,7 @@
     noResultsMessage: string;
     onselect: (item: PickerItem) => void | Promise<void>;
     onclose: () => void;
+    restoreFocus?: () => boolean;
   } = $props();
 
   let query = $state("");
@@ -89,7 +91,7 @@
     aria-modal="true"
     aria-label={title}
     tabindex="-1"
-    use:focusTrap={{ onEscape: onclose }}
+    use:focusTrap={{ onEscape: onclose, restoreFocus }}
   >
     <header>{title}</header>
     <label class="picker-input">

@@ -4,6 +4,7 @@ export const keymap: Record<string, string> = {
   "Ctrl+Shift+|": "view.unsplit",
   "Ctrl+Alt+ArrowRight": "view.focusOther",
   "Ctrl+Alt+ArrowLeft": "view.focusOther",
+  F6: "view.focusDocument",
   "Ctrl+O": "file.open",
   "Ctrl+Shift+O": "file.openFolder",
   "Ctrl+W": "tab.close",

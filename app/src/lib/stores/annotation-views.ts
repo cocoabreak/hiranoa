@@ -9,5 +9,6 @@ export const annotationViews = new SvelteMap<
     list: Snippet<[onNavigate: () => void]>;
     readonly count: number;
     readonly hasMatch: boolean;
+    readonly editing: boolean;
   }
 >();

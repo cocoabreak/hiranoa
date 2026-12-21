@@ -43,6 +43,7 @@
   import { showViewerContextMenu } from "$lib/actions/context-menu";
   import { lightboxStore } from "$lib/stores/lightbox.svelte";
   import { hasFocusTrap } from "$lib/actions/focus-trap";
+  import { closeSearchAndFocus } from "$lib/actions/document-focus";
   import { searchStore as sharedsearchStore } from "$lib/stores/search.svelte";
   import { clearHighlights, setCurrentMatch } from "$lib/markdown/search-highlight";
   import { searchPage } from "$lib/markdown/search-results";
@@ -241,6 +242,9 @@
           !isLoading &&
           !renderError,
         onNavigate: cancelNavigation,
+        stopPendingSearch: () => {
+          if (searchStore.open) cancelSearchMove();
+        },
       })
     );
   }
@@ -505,6 +509,8 @@
     currentMarkedElement = el ?? null;
     if (el) {
       setCurrentMatch(el, true);
+      if (!isSourceMode)
+        readingPositionStore.active(paneId)?.documentFocus.remember(() => currentMarkedElement);
       if (scroll && canScrollToMatch()) {
         readingPositionStore.active(paneId)?.stopSearchMove();
         // 本文の初回位置が確定するまで、同じ要求だけを待たせる。
@@ -891,7 +897,7 @@
         <button
           type="button"
           class="rounded px-2 py-1 hover:bg-muted"
-          onclick={() => searchStore.closeSearch()}>{m.common.close}</button
+          onclick={() => closeSearchAndFocus(paneId)}>{m.common.close}</button
         >
       </div>
     {:else}

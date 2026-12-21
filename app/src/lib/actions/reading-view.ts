@@ -9,6 +9,7 @@ import { tocStore } from "$lib/stores/toc.svelte";
 import { workspaceStore } from "$lib/stores/workspace.svelte";
 import type { SafeOutlineHeading, Tab } from "$lib/types";
 import { headingFocus, revealHeading } from "./heading-focus";
+import { readingFocus } from "./reading-focus";
 import { hasFocusTrap } from "./focus-trap";
 import { navigateHistory } from "./history-actions";
 import { trackSearchMovement } from "./search-movement";
@@ -27,6 +28,7 @@ interface ViewOptions {
   images?: Promise<unknown>;
   current(): boolean;
   onNavigate(source?: "search"): void;
+  stopPendingSearch?: () => void;
 }
 
 // 本文の差し替えごとに作り直す。タイマーや監視はこのビューだけの所有物。
@@ -52,11 +54,9 @@ export function mountReadingView(options: ViewOptions) {
   const alive = () => !inactive && current();
   const visible = () => alive() && root.clientWidth > 0 && root.clientHeight > 0;
 
-  const focus = headingFocus(
-    root,
-    () => visible() && workspaceStore.activePaneId === paneId,
-    toc.setActiveId
-  );
+  const handlers = new AbortController();
+  const foreground = () => visible() && workspaceStore.activePaneId === paneId;
+  const focus = headingFocus(root, foreground, toc.setActiveId);
 
   // 本文では見出し以外の要素も同じ ID を持ち得る。原文のアンカーは抽出順の ID。
   function outlineHeading(logical: string) {
@@ -274,6 +274,13 @@ export function mountReadingView(options: ViewOptions) {
   }
 
   const view: ReadingView = {
+    documentFocus: readingFocus(
+      root,
+      foreground,
+      positions.visibleBlock,
+      handlers.signal,
+      options.stopPendingSearch
+    ),
     tabId: tab.id,
     documentId: documentIdentity(tab),
     revision,
@@ -343,7 +350,6 @@ export function mountReadingView(options: ViewOptions) {
     if (["ArrowDown", "ArrowUp", "PageUp", "PageDown", "Home", "End", " "].includes(event.key))
       interrupt();
   }
-  const handlers = new AbortController();
   const listener = { capture: true, passive: true, signal: handlers.signal };
   root.addEventListener("scroll", onScroll, { signal: handlers.signal });
   root.addEventListener("scrollend", settled, { signal: handlers.signal });

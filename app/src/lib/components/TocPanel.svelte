@@ -35,7 +35,11 @@
   let followingHeading = false;
   function trapDrawer(node: HTMLElement) {
     followingHeading = false;
-    return focusTrap(node, { onEscape: closeDrawer, restoreFocus: () => !followingHeading });
+    return focusTrap(node, {
+      onEscape: closeDrawer,
+      panelDrawer: true,
+      restoreFocus: () => !followingHeading,
+    });
   }
   function closeDrawer() {
     panels.closeTocDrawer();

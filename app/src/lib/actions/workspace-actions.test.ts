@@ -76,6 +76,7 @@ describe("split workspace", () => {
       revision: 1,
       mode: "rendered",
       current: () => true,
+      documentFocus: { remember: vi.fn(), preferred: vi.fn(), focus: vi.fn() },
       startSearch: vi.fn(),
       scrollToMatch: vi.fn(),
       stopSearchMove: vi.fn(),

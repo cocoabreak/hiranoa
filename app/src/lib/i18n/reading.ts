@@ -3,6 +3,7 @@ import type { SearchError } from "$lib/markdown/search-highlight";
 
 // 文書ビューの操作と読み上げで使う文言は、共通の起動用辞書から分けて読み込む。
 const ja = {
+  focusDocument: "本文にフォーカスを移す",
   table: {
     heading: "横スクロール",
     left: "表を左へスクロール",
@@ -68,6 +69,7 @@ const ja = {
   },
 };
 const en: typeof ja = {
+  focusDocument: "Focus Document",
   table: {
     heading: "Horizontal scroll",
     left: "Scroll table left",

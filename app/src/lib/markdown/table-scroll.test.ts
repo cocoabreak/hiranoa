@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { focusReadingTarget } from "$lib/actions/focus-trap";
 import { setupLinkPreviewTrigger } from "$lib/actions/link-preview";
 import { indexText, locate } from "$lib/annotations";
 import { LinkPreviewStore } from "$lib/stores/link-preview.svelte";
@@ -501,6 +502,24 @@ describe("表の独立スクロール", () => {
       expect(next.range(position, anchor.quote.length)?.toString()).toBe("写真");
     }
   );
+
+  it("既に tabindex のあるセルに本文として移る場合だけ表の位置を保つ", () => {
+    const cell = root.querySelector("td")!;
+    cell.tabIndex = -1;
+    mount();
+    const { viewport } = size(root.querySelector("table")!);
+    viewport.getBoundingClientRect = () => new DOMRect(0, 0, 250, 150);
+    cell.getBoundingClientRect = () => new DOMRect(210, 20, 60, 30);
+    const lifetime = new AbortController();
+    focusReadingTarget(cell, lifetime.signal);
+    expect(cell).toHaveFocus();
+    expect(viewport.scrollLeft).toBe(0);
+    cell.blur();
+    lifetime.abort();
+    expect(cell).toHaveAttribute("tabindex", "-1");
+    cell.focus();
+    expect(viewport.scrollLeft).toBeGreaterThan(0);
+  });
 
   it("一致の後半だけが隠れた場合は必要な距離だけ移動し、既に読める場合は動かない", async () => {
     mount();
