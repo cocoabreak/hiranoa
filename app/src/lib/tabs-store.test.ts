@@ -239,11 +239,28 @@ describe("tabs session persistence", () => {
 describe("split session restoration", () => {
   it("非同期読込と最終ペイン比率の確定後に保存位置を復元する", async () => {
     const restorePositions = vi.spyOn(sessionUiStateStore, "restoreScrollPositions");
+    const readingAnchor = {
+      digest: "a".repeat(64),
+      block: 12,
+      tag: "P",
+      y: 6,
+      blockY: -48,
+      offset: 20,
+    };
     mockedInvoke.mockResolvedValue({
       schemaVersion: 2,
       workspace: {
         panes: [
-          { tabs: [{ path: "D:/notes/a.md", pinned: false, scrollPositions: { rendered: 5000 } }] },
+          {
+            tabs: [
+              {
+                path: "D:/notes/a.md",
+                pinned: false,
+                scrollPositions: { rendered: 5000 },
+                readingAnchor,
+              },
+            ],
+          },
           { tabs: [{ path: "D:/notes/b.md", pinned: false, scrollPositions: { source: 8000 } }] },
         ],
         activePaneIndex: 0,
@@ -258,8 +275,19 @@ describe("split session restoration", () => {
     });
     await restoreSavedTabs();
     expect(workspaceStore.splitRatio).toBe(0.7);
-    expect(restorePositions).toHaveBeenCalledWith("D:/notes/a.md", { rendered: 5000 });
-    expect(restorePositions).toHaveBeenCalledWith("D:/notes/b.md", { source: 8000 });
+    expect(restorePositions).toHaveBeenCalledWith(
+      "D:/notes/a.md",
+      { rendered: 5000 },
+      readingAnchor
+    );
+    expect(restorePositions).toHaveBeenCalledWith("D:/notes/b.md", { source: 8000 }, undefined);
+    expect(captureSessionSnapshot().workspace?.panes[0].tabs[0]).not.toHaveProperty(
+      "readingAnchor"
+    );
+    expect(captureSessionSnapshot(true).workspace?.panes[0].tabs[0].readingAnchor).toEqual(
+      readingAnchor
+    );
+    expect(sessionUiStateStore.anchor("D:/notes/b.md")).toBeUndefined();
     restorePositions.mockRestore();
   });
   it("左側の全ファイルが失敗しても右側だけを残す", async () => {

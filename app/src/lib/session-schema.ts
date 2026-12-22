@@ -1,4 +1,5 @@
 import type { SourceSpec, ViewMode } from "$lib/types";
+import { sessionAnchor, type SessionAnchor } from "./session-anchor";
 import { sanitizeScrollPositions, type ScrollPositions } from "$lib/stores/session-ui-state.svelte";
 import type { PersistedSearchState } from "$lib/stores/search.svelte";
 
@@ -8,6 +9,7 @@ export interface PersistedTab {
   source?: SourceSpec;
   documentPath?: string;
   scrollPositions?: ScrollPositions;
+  readingAnchor?: SessionAnchor;
   viewMode?: ViewMode;
 }
 export interface PersistedPane {
@@ -37,9 +39,21 @@ function source(value: unknown): SourceSpec | undefined {
     ? { kind: data.kind, nativePath: data.nativePath }
     : undefined;
 }
+function oversized(value: PersistedSession) {
+  return new TextEncoder().encode(JSON.stringify(value)).byteLength > 1024 * 1024;
+}
+
+// 上限近くの従来データでも、任意項目の追加でセッション全体を失わない。
+export function fitSession(value: PersistedSession) {
+  if (value.workspace && oversized(value)) {
+    for (const pane of value.workspace.panes) for (const tab of pane.tabs) delete tab.readingAnchor;
+  }
+  return value;
+}
+
 export function normalizeSession(value: unknown): PersistedSession {
   const data = object(value);
-  if (new TextEncoder().encode(JSON.stringify(data)).byteLength > 1024 * 1024) return {};
+  if (oversized(data)) return {};
   if (data.schemaVersion !== undefined && data.schemaVersion !== 2) return { schemaVersion: -1 };
   const workspace = object(data.workspace);
   const panes = data.schemaVersion === 2 ? workspace.panes : [data];
@@ -53,6 +67,7 @@ export function normalizeSession(value: unknown): PersistedSession {
       const tab = object(value);
       if (typeof tab.path !== "string" || tab.path.length > 32768)
         return { path: "", pinned: false };
+      const readingAnchor = data.schemaVersion === 2 ? sessionAnchor(tab.readingAnchor) : undefined;
       return {
         path: tab.path,
         pinned: tab.pinned === true,
@@ -60,6 +75,7 @@ export function normalizeSession(value: unknown): PersistedSession {
         documentPath:
           typeof tab.documentPath === "string" ? tab.documentPath.slice(0, 32768) : undefined,
         scrollPositions: sanitizeScrollPositions(tab.scrollPositions),
+        ...(readingAnchor ? { readingAnchor } : {}),
         viewMode: tab.viewMode === "source" ? ("source" as const) : ("rendered" as const),
       };
     });

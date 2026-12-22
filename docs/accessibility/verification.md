@@ -34,6 +34,8 @@ Windows の CI はビルドと本番用出力に開発用フックがないこ�
 
 ### 検索と閲覧位置
 
+[セッション復元](../../.kiro/specs/session-reading-position/tasks.md)では、図を表示してから後続の見出しや段落まで移動する。[WebView2 の F5 検査](../../app/e2e/smoke.mjs)に加え、終了して「復元する」を選び、同じ見出しや文字を含む行が左右それぞれで見えるか、F6 と PageDown で読めるかを確認する。スクロール量が同じでも図や折り返しの差で位置は変わり得る。
+
 ID がない操作にも設計原則を適用する。[文書内検索と履歴](../../.kiro/specs/in-file-search-history/requirements.md)の場合、[Vitest の検索操作](../../app/src/lib/actions/reading-view.test.ts)で複数候補をたどった場合と起点に戻って終えた場合を比べ、[WebView2 の履歴](../../app/e2e/reading-position.mjs)で実際の上端位置を確認する。内蔵サンプルは履歴対象外。ダークテーマの拡大操作バーも専用 ID がないため、[配色のテスト](../../app/e2e/color-visibility.mjs)と図を閉じた後の復帰を組み合わせる。
 
 ## 全28項目とテストの対応

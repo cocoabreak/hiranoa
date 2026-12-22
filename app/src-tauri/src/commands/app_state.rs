@@ -69,7 +69,13 @@ fn validate_state(kind: &str, value: &Value) -> Result<(), String> {
     }
     if kind == "tabs" {
         if object.contains_key("schemaVersion") || object.contains_key("workspace") {
-            validate_workspace(object)?;
+            validate_workspace(object, true)?;
+        } else if object
+            .get("tabs")
+            .and_then(Value::as_array)
+            .is_some_and(|tabs| tabs.iter().any(|tab| tab.get("readingAnchor").is_some()))
+        {
+            return Err("旧形式のタブに読書位置の追加情報は保存できません".to_string());
         }
         if let Some(expanded_dirs) = object.get("expandedDirs") {
             let paths = expanded_dirs
@@ -79,24 +85,29 @@ fn validate_state(kind: &str, value: &Value) -> Result<(), String> {
                 return Err("Explorer展開状態が不正です".to_string());
             }
         }
-        if let Some(search) = object.get("search") {
-            let search = search
-                .as_object()
-                .ok_or_else(|| "検索状態はオブジェクトである必要があります".to_string())?;
-            let valid_keys = ["open", "query", "useRegex"];
-            if search.keys().any(|key| !valid_keys.contains(&key.as_str()))
-                || search.get("open").is_some_and(|value| !value.is_boolean())
-                || search
-                    .get("useRegex")
-                    .is_some_and(|value| !value.is_boolean())
-                || search.get("query").is_some_and(|value| {
-                    value
-                        .as_str()
-                        .is_none_or(|query| query.encode_utf16().count() > 10_000)
-                })
-            {
-                return Err("検索状態が不正です".to_string());
-            }
+        validate_search(object)?;
+    }
+    Ok(())
+}
+
+fn validate_search(object: &Map<String, Value>) -> Result<(), String> {
+    if let Some(search) = object.get("search") {
+        let search = search
+            .as_object()
+            .ok_or_else(|| "検索状態はオブジェクトである必要があります".to_string())?;
+        let valid_keys = ["open", "query", "useRegex"];
+        if search.keys().any(|key| !valid_keys.contains(&key.as_str()))
+            || search.get("open").is_some_and(|value| !value.is_boolean())
+            || search
+                .get("useRegex")
+                .is_some_and(|value| !value.is_boolean())
+            || search.get("query").is_some_and(|value| {
+                value
+                    .as_str()
+                    .is_none_or(|query| query.encode_utf16().count() > 10_000)
+            })
+        {
+            return Err("検索状態が不正です".to_string());
         }
     }
     Ok(())
@@ -146,9 +157,12 @@ fn validate_layouts(object: &Map<String, Value>) -> Result<(), String> {
         let session = layout.get("session").ok_or_else(invalid)?;
         validate_state("tabs", session)?;
         let session = session.as_object().ok_or_else(invalid)?;
-        validate_workspace(session)?;
+        validate_workspace(session, false)?;
         if let Some(source) = session.get("explorer").filter(|v| !v.is_null()) {
-            validate_workspace_tab(&serde_json::json!({"path": "explorer", "source": source}))?;
+            validate_workspace_tab(
+                &serde_json::json!({"path": "explorer", "source": source}),
+                false,
+            )?;
         }
         let appearance = layout
             .get("appearance")
@@ -192,7 +206,7 @@ fn validate_layouts(object: &Map<String, Value>) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_workspace(object: &Map<String, Value>) -> Result<(), String> {
+fn validate_workspace(object: &Map<String, Value>, allow_anchor: bool) -> Result<(), String> {
     let invalid = || "Workspace状態が不正です".to_string();
     if object.get("schemaVersion").and_then(Value::as_u64) != Some(2)
         || ["tabs", "activeIndex", "search"]
@@ -255,18 +269,53 @@ fn validate_workspace(object: &Map<String, Value>) -> Result<(), String> {
             return Err(invalid());
         }
         for tab in tabs {
-            validate_workspace_tab(tab)?;
+            validate_workspace_tab(tab, allow_anchor)?;
         }
         count += tabs.len();
         if count > 100 {
             return Err(invalid());
         }
-        validate_state("tabs", pane)?;
+        validate_search(pane_object)?;
     }
     Ok(())
 }
 
-fn validate_workspace_tab(tab: &Value) -> Result<(), String> {
+fn valid_reading_anchor(value: &Value) -> bool {
+    let Some(a) = value.as_object() else {
+        return false;
+    };
+    let uint = |n: &Value| n.as_u64().is_some_and(|n| u32::try_from(n).is_ok());
+    let distance = |n: &Value| n.as_f64().is_some_and(|n| n.abs() <= f64::from(u32::MAX));
+    let Some(tag) = a.get("tag").and_then(Value::as_str) else {
+        return false;
+    };
+    let media = matches!(tag, "IMG" | "mermaid");
+    let text = matches!(tag, "P" | "LI" | "DT" | "DD" | "BLOCKQUOTE" | "PRE");
+    (media || text || matches!(tag, "TR" | "H1" | "H2" | "H3" | "H4" | "H5" | "H6"))
+        && a.keys().all(|k| {
+            matches!(
+                k.as_str(),
+                "digest" | "block" | "tag" | "line" | "blockY" | "y" | "offset" | "ratio" | "end"
+            )
+        })
+        && a.get("digest").and_then(Value::as_str).is_some_and(|s| {
+            s.len() == 64
+                && s.bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        })
+        && a.get("block").is_some_and(uint)
+        && a.get("line")
+            .is_none_or(|n| uint(n) && n.as_u64() != Some(0))
+        && a.get("blockY").is_some_and(distance)
+        && a.get("y").is_some_and(distance)
+        && a.get("end").is_none_or(|b| b.as_bool() == Some(true))
+        && a.get("offset").is_none_or(|n| text && uint(n))
+        && a.get("ratio").map_or(!media, |n| {
+            media && n.as_f64().is_some_and(|r| (0.0..=1.0).contains(&r))
+        })
+}
+
+fn validate_workspace_tab(tab: &Value, allow_anchor: bool) -> Result<(), String> {
     let invalid = || "タブ状態が不正です".to_string();
     let tab = tab.as_object().ok_or_else(invalid)?;
     if tab.keys().any(|key| {
@@ -276,6 +325,7 @@ fn validate_workspace_tab(tab: &Value) -> Result<(), String> {
             "source",
             "documentPath",
             "scrollPositions",
+            "readingAnchor",
             "viewMode",
         ]
         .contains(&key.as_str())
@@ -292,6 +342,18 @@ fn validate_workspace_tab(tab: &Value) -> Result<(), String> {
             .is_some_and(|value| !matches!(value.as_str(), Some("rendered" | "source")))
     {
         return Err(invalid());
+    }
+    if let Some(anchor) = tab.get("readingAnchor") {
+        if !allow_anchor
+            || !valid_reading_anchor(anchor)
+            || !tab
+                .get("scrollPositions")
+                .and_then(|p| p.get("rendered"))
+                .and_then(Value::as_f64)
+                .is_some_and(|top| top > 0.0)
+        {
+            return Err(invalid());
+        }
     }
     if let Some(source) = tab.get("source") {
         let source = source.as_object().ok_or_else(invalid)?;
@@ -413,6 +475,50 @@ mod tests {
         json!({"schemaVersion": 1, "layouts": [{"id": "one", "name": "Review",
             "session": {"schemaVersion": 2, "workspace": {"panes": [{"tabs": [{"path": "D:/notes/a.md", "pinned": true, "viewMode": "source"}], "activeIndex": 0}], "activePaneIndex": 0, "splitRatio": 0.5}, "explorer": null, "expandedDirs": []},
             "appearance": {"sidebarVisible": true, "tocVisible": true, "sidebarWidth": 224, "tocWidth": 208, "tocRatio": 0.7, "contentZoom": 100}}]})
+    }
+
+    #[test]
+    fn reading_anchors_are_bounded_and_only_for_session_tabs() {
+        let mut layouts = layout_state();
+        let session = &mut layouts["layouts"][0]["session"];
+        let tab = &mut session["workspace"]["panes"][0]["tabs"][0];
+        let anchor = json!({"digest":"a".repeat(64), "block":3, "line":5, "tag":"P", "blockY":-54.5, "y":2, "offset":54});
+        tab["readingAnchor"] = anchor.clone();
+        assert!(validate_state("tabs", session).is_err());
+        session["workspace"]["panes"][0]["tabs"][0]["scrollPositions"] = json!({"rendered":458});
+        assert!(validate_state("tabs", session).is_ok());
+        let mut legacy = session["workspace"]["panes"][0].clone();
+        assert!(validate_state("tabs", &legacy).is_err());
+        legacy["tabs"][0]["readingAnchor"]["before"] = json!("text");
+        assert!(validate_state("tabs", &legacy).is_err());
+        legacy["tabs"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("readingAnchor");
+        assert!(validate_state("tabs", &legacy).is_ok());
+        let mut invalid_search = session.clone();
+        invalid_search["workspace"]["panes"][0]["search"] = json!({"query": 1});
+        assert!(validate_state("tabs", &invalid_search).is_err());
+        for (key, value) in [
+            ("block", json!(-1)),
+            ("offset", json!(1.5)),
+            ("line", json!(0)),
+            ("end", json!(false)),
+            ("digest", json!("F".repeat(64))),
+            ("tag", json!("DIV")),
+            ("y", json!(1e20)),
+            ("before", json!("text")),
+            ("ratio", json!(0.5)),
+        ] {
+            let mut invalid = session.clone();
+            invalid["workspace"]["panes"][0]["tabs"][0]["readingAnchor"][key] = value;
+            assert!(validate_state("tabs", &invalid).is_err(), "{key}");
+        }
+        let image = &mut session["workspace"]["panes"][0]["tabs"][0]["readingAnchor"];
+        *image =
+            json!({"digest":"0".repeat(64),"tag":"IMG","block":2,"blockY":-8,"y":0,"ratio":0.25});
+        assert!(validate_state("tabs", session).is_ok());
+        assert!(validate_state("layouts", &layouts).is_err());
     }
 
     #[test]

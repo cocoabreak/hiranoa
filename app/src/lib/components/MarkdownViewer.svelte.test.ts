@@ -10,6 +10,8 @@ import { readingMessages } from "$lib/i18n/reading";
 import { searchStore } from "$lib/stores/search.svelte";
 import { sessionUiStateStore } from "$lib/stores/session-ui-state.svelte";
 import { contentStore } from "$lib/stores/content.svelte";
+import { documentDigest } from "$lib/document-digest";
+import * as images from "$lib/markdown/local-images";
 import { readingPositionStore } from "$lib/stores/reading-position.svelte";
 import { settingsStore } from "$lib/stores/settings.svelte";
 import { DEFAULT_READING_LAYOUT } from "$lib/reading-layout";
@@ -195,6 +197,52 @@ describe("描画待ちの移動要求", () => {
     vi.unstubAllGlobals();
   });
 
+  it("後から届くセッションの位置で同じ DOM のローカル画像取得を中止しない", async () => {
+    const cancel = vi.fn();
+    const load = vi
+      .spyOn(images, "hydrateLocalImages")
+      .mockReturnValue({ done: new Promise(() => {}), cancel });
+    vi.mocked(createMarkdownRenderSession).mockReturnValue({
+      render: vi.fn(async () => ({
+        html: '<p><img src="img.png" alt="表紙"></p>',
+        frontmatter: null,
+      })),
+      cancel: vi.fn(),
+    });
+    tabStore.addOrActivate({
+      ...first,
+      source: {
+        id: "test",
+        kind: "native",
+        label: "notes",
+        nativePath: "D:/notes",
+        capabilities: {
+          watch: "entries",
+          externalEditor: true,
+          respectGitignore: true,
+          fullTextSearch: true,
+          wikiLinks: true,
+        },
+      },
+    });
+    try {
+      render(MarkdownViewer);
+      const image = await screen.findByAltText("表紙");
+      const view = readingPositionStore.active(workspaceStore.activePaneId);
+      expect(view).toBeDefined();
+      sessionUiStateStore.restoreScrollPositions(first.id, { rendered: 540 });
+      await tick();
+      expect(readingPositionStore.active(workspaceStore.activePaneId)).not.toBe(view);
+      expect(screen.getByAltText("表紙")).toBe(image);
+      expect(load).toHaveBeenCalledOnce();
+      expect(cancel).not.toHaveBeenCalled();
+      cleanup();
+      expect(cancel).toHaveBeenCalledOnce();
+    } finally {
+      load.mockRestore();
+    }
+  });
+
   it.each(["same", "switch", "mode", "replaced"])(
     "リンク先の描画完了まで、元の移動指示だけを有効にする（%s）",
     async (action) => {
@@ -358,6 +406,8 @@ describe("描画待ちの移動要求", () => {
     redraw?: Promise<void>,
     html = "<p>word word</p>"
   ) {
+    // Web Crypto の完了は偽タイマーで進められない。
+    await documentDigest(contentStore.get(first.path)!);
     vi.useFakeTimers({
       toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"],
     });

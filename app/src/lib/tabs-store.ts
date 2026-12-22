@@ -1,7 +1,7 @@
 import { sessionRestorePromptStore } from "$lib/stores/session-restore-prompt.svelte";
 import { workspaceStore } from "$lib/stores/workspace.svelte";
 import { captureOpenTarget } from "$lib/actions/workspace-actions";
-import { normalizeSession, type PersistedSession } from "$lib/session-schema";
+import { fitSession, normalizeSession, type PersistedSession } from "$lib/session-schema";
 import { invoke } from "@tauri-apps/api/core";
 import { tabStore } from "$lib/stores/tab.svelte";
 import { explorerStore } from "$lib/stores/explorer.svelte";
@@ -17,10 +17,12 @@ import { withRegisteredArchive } from "$lib/document-resources";
 import type { DocumentSourceInfo } from "$lib/types";
 import { LatestSaveQueue } from "$lib/state-save-queue";
 import { sessionUiStateStore } from "$lib/stores/session-ui-state.svelte";
+import type { SessionAnchor } from "./session-anchor";
+import { readingPositionStore } from "$lib/stores/reading-position.svelte";
 import { searchStore } from "$lib/stores/search.svelte";
 
 const tabsSaveQueue = new LatestSaveQueue<PersistedSession>(
-  (value) => invoke("save_app_state", { kind: "tabs", value }),
+  (value) => invoke("save_app_state", { kind: "tabs", value: fitSession(value) }),
   200
 );
 
@@ -53,7 +55,7 @@ export async function restoreSessionSnapshot(session: PersistedSession): Promise
   if (!session.workspace) return;
   const sourceCache = new Map<string, DocumentSourceInfo>();
   const restoredPanes = new Map<number, string>();
-  const positions: { id: string; value: unknown }[] = [];
+  const positions: { id: string; value: unknown; readingAnchor?: SessionAnchor }[] = [];
 
   if (session.explorer) {
     const opened =
@@ -75,7 +77,15 @@ export async function restoreSessionSnapshot(session: PersistedSession): Promise
     const restoredTabIds = new Map<number, string>();
     for (const [
       savedIndex,
-      { path, pinned, source: persistedSource, documentPath, scrollPositions, viewMode },
+      {
+        path,
+        pinned,
+        source: persistedSource,
+        documentPath,
+        scrollPositions,
+        readingAnchor,
+        viewMode,
+      },
     ] of savedPane.tabs.entries()) {
       try {
         if (!path) continue;
@@ -137,7 +147,7 @@ export async function restoreSessionSnapshot(session: PersistedSession): Promise
         if (restored) {
           restoredTabIds.set(savedIndex, restored.id);
           tabs.updateTab(restored.id, { viewMode });
-          positions.push({ id: restored.id, value: scrollPositions });
+          positions.push({ id: restored.id, value: scrollPositions, readingAnchor });
           if (pinned !== !!restored.pinned) tabs.togglePin(restored.id);
         }
       } catch {
@@ -161,7 +171,8 @@ export async function restoreSessionSnapshot(session: PersistedSession): Promise
 
   await restoreExpandedDirectories(session.expandedDirs);
   // Restore after the final pane geometry and all asynchronous document loads settle.
-  for (const { id, value } of positions) sessionUiStateStore.restoreScrollPositions(id, value);
+  for (const { id, value, readingAnchor } of positions)
+    sessionUiStateStore.restoreScrollPositions(id, value, readingAnchor);
 }
 
 /** 保存済みタブを使わない場合に呼ぶ。tabs.jsonの内容を即座に破棄する */
@@ -218,13 +229,13 @@ export async function loadTabsOnStartup(): Promise<{ promptRestore: boolean }> {
 export async function saveTabs(): Promise<void> {
   if (sessionRestorePromptStore.restoring) return;
   try {
-    await tabsSaveQueue.enqueue(captureSessionSnapshot());
+    await tabsSaveQueue.enqueue(captureSessionSnapshot(true));
   } catch (e) {
     console.warn("タブの保存に失敗しました:", e);
   }
 }
 
-export function captureSessionSnapshot(): PersistedSession {
+export function captureSessionSnapshot(includeAnchors = false): PersistedSession {
   return {
     schemaVersion: 2,
     workspace: {
@@ -239,6 +250,7 @@ export function captureSessionSnapshot(): PersistedSession {
             source: t.source ? { kind: t.source.kind, nativePath: t.source.nativePath } : undefined,
             documentPath: t.document?.path,
             scrollPositions: sessionUiStateStore.snapshot(t.id),
+            ...(includeAnchors ? { readingAnchor: sessionUiStateStore.anchor(t.id) } : {}),
             viewMode: t.viewMode ?? "rendered",
           })),
           activeIndex: activeIndex < 0 ? null : activeIndex,
@@ -268,6 +280,14 @@ export async function flushTabs(): Promise<void> {
 
 /** 終了時にリアクティブな保存通知を待たず、最新snapshotを確実に永続化する。 */
 export async function saveAndFlushTabs(): Promise<void> {
+  // scrollend より前の終了・再読み込みでも最終位置を採る。
+  for (const id of workspaceStore.paneIds) {
+    try {
+      readingPositionStore.active(id)?.saveSession?.();
+    } catch {
+      // DOM から位置を取り直せない場合も数値の保存と終了を妨げない。
+    }
+  }
   const saving = saveTabs();
   await flushTabs();
   await saving;

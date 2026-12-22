@@ -14,7 +14,7 @@
 
 3-D で見つけた[ダークテーマの設定見出しの枠](../docs/accessibility/trial-20261222-3d.md#設定見出しのフォーカス枠)は[設定画面内で改善した](specs/settings-summary-focus/tasks.md)。
 
-[第4段階 4-A の実機調査](../docs/accessibility/assessment-20261222-4a.md)で、Windows の拡大設定を併用しても主要な操作を確認できた。調査時点で A11Y-005 は一部対応。[改善候補](../docs/accessibility/assessment-20261222-4a.md#改善候補の優先順位)のうち、[目次移動中の F6](specs/toc-jump-document-focus/tasks.md)は選択した見出しに直接移るよう改善した。[長い名前の識別](specs/long-file-name-accessibility/tasks.md)ではタブとツリーの末尾を残し、フォーカス時に全文を表示する。[キーボード・支援技術の調査](../docs/accessibility/status-20261222-3b.md#残る課題と確認順)では、目次移動中の発話と、読み上げで同名のタブを区別できるかを確認する。Windows のコントラストテーマを実際に適用したときの枠も確認する。
+[第4段階 4-A の実機調査](../docs/accessibility/assessment-20261222-4a.md)で、Windows の拡大設定を併用しても主要な操作を確認できた。調査時点で A11Y-005 は一部対応。[改善候補](../docs/accessibility/assessment-20261222-4a.md#改善候補の優先順位)のうち、[目次移動中の F6](specs/toc-jump-document-focus/tasks.md)は選択した見出しに直接移るよう改善した。[長い名前の識別](specs/long-file-name-accessibility/tasks.md)ではタブとツリーの末尾を残し、フォーカス時に全文を表示する。[再起動後の読書位置](specs/session-reading-position/tasks.md)は通常表示の同じ一節を基準に復元する。[キーボード・支援技術の調査](../docs/accessibility/status-20261222-3b.md#残る課題と確認順)では、目次移動中の発話と、読み上げで同名のタブを区別できるかを確認する。Windows のコントラストテーマを実際に適用したときの枠も確認する。
 
 [3-A](../docs/accessibility/status-20261220-3a.md)から[3-B 改善後](../docs/accessibility/status-20261222-3b.md)までの変化を記録した。[3-B の改善候補](../docs/accessibility/assessment-20261220-3b.md#残る課題と優先順位)は[9 件すべて実装済み](../docs/accessibility/status-20261222-3b.md#9件の改善と検証)で、[検索後の復帰を含む 3-B の完了を確認](../docs/accessibility/assessment-20261222-3b-completion.md)した。
 

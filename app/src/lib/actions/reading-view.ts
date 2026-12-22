@@ -23,6 +23,7 @@ interface ViewOptions {
   tab: Tab;
   mode: ScrollViewMode;
   revision: number;
+  digest?: string;
   reset: boolean;
   outline: SafeOutlineHeading[];
   images?: Promise<unknown>;
@@ -38,6 +39,7 @@ export function mountReadingView(options: ViewOptions) {
   const toc = tocStore.forPane(paneId);
   let last: ReadingPosition | undefined;
   let target: ReadingPosition | undefined;
+  let sessionTarget: ReadingPosition | undefined;
   let correction: ReturnType<typeof restorePosition> | undefined;
   let media: Iterable<HTMLElement> | undefined;
   const history = historyStore.forPane(paneId);
@@ -85,7 +87,28 @@ export function mountReadingView(options: ViewOptions) {
   function record() {
     if (!visible()) return;
     presented = true;
+    if (target && target === sessionTarget) return;
     sessionUiStateStore.setScroll(tab.id, mode, root.scrollTop);
+  }
+
+  function saveSession(position?: ReadingPosition) {
+    if (
+      mode !== "rendered" ||
+      !options.digest ||
+      tab.sample ||
+      !presented ||
+      target ||
+      initialFrame ||
+      !visible() ||
+      (split && root.clientWidth !== width)
+    )
+      return;
+    record();
+    if (!root.scrollTop) return;
+    sessionUiStateStore.setAnchor(
+      tab.id,
+      positions.toSession(position ?? positions.capture(), options.digest)
+    );
   }
 
   function cancel() {
@@ -134,6 +157,7 @@ export function mountReadingView(options: ViewOptions) {
     if (!target && !initialFrame && !jump && visible() && (!split || root.clientWidth === width)) {
       last = positions.capture();
       history.update(tab, location(last));
+      saveSession(last);
     }
   }
 
@@ -173,6 +197,7 @@ export function mountReadingView(options: ViewOptions) {
     if (visible() && root.scrollTop !== start) {
       last = positions.capture();
       history.jump(tab, from, location(last));
+      saveSession(last);
     }
     if (reason === "arrived") void focus.arrive(element, drawer);
     if (reason === "command") record();
@@ -186,6 +211,7 @@ export function mountReadingView(options: ViewOptions) {
     if (id !== paneId) return;
     cancelJumpFrame();
     finishJump();
+    if (target && target === sessionTarget && presented) interrupt();
   });
 
   function interrupt(event?: Event | "search") {
@@ -208,10 +234,12 @@ export function mountReadingView(options: ViewOptions) {
     if (!history.request && visible() && !initialFrame) {
       last = capture();
       history.update(tab, location(last));
+      saveSession(last);
     }
+    const pending = target && target === sessionTarget;
     cancel();
     onNavigate();
-    record();
+    if (!pending) record();
   }
 
   function restore(position: ReadingPosition, travel?: NonNullable<typeof history.request>) {
@@ -236,7 +264,11 @@ export function mountReadingView(options: ViewOptions) {
           (workspaceStore.activePaneId === paneId &&
             (confirmed || (history.request === travel && travel.valid())))),
       // 文書先頭では幅に応じて変わる余白をスクロールで打ち消さない。
-      locate: () => (position.top === 0 ? { top: 0 } : positions.locate(position)),
+      locate: () =>
+        position.top === 0
+          ? { top: 0 }
+          : (positions.locate(position) ??
+            (position === sessionTarget ? { top: position.top } : undefined)),
       confirmed() {
         record();
         if (!travel || !history.confirm(travel)) return;
@@ -246,10 +278,16 @@ export function mountReadingView(options: ViewOptions) {
         if (workspaceStore.activePaneId === paneId && !hasFocusTrap())
           root.focus({ preventScroll: true });
       },
-      finish() {
+      finish(provisional) {
         correction = undefined;
         target = undefined;
         if (travel && !confirmed) history.fail(travel);
+        // 画像・図が確定しなかったときは、読み込み用の仮位置を保存しない。
+        if (provisional && position === sessionTarget && visible())
+          root.scrollTop = Math.max(
+            0,
+            Math.min(position.top, root.scrollHeight - root.clientHeight)
+          );
         record();
         remember();
       },
@@ -336,6 +374,7 @@ export function mountReadingView(options: ViewOptions) {
     mode,
     current: alive,
     capture,
+    saveSession,
     restore,
     startSearch,
     scrollToMatch,
@@ -361,7 +400,17 @@ export function mountReadingView(options: ViewOptions) {
           e.positions[mode]?.revision === revision &&
           e.positions[mode]?.position.top === saved
       )?.positions[mode]?.position;
-      restore(queued ?? (prior?.anchor?.ratio !== undefined ? prior : { top: saved, heading: "" }));
+      if (!queued)
+        sessionTarget = positions.fromSession(
+          sessionUiStateStore.anchor(tab.id),
+          options.digest,
+          saved
+        );
+      restore(
+        queued ??
+          sessionTarget ??
+          (prior?.anchor?.ratio !== undefined ? prior : { top: saved, heading: "" })
+      );
     } else {
       last = { top: saved, heading: "" };
       initialFrame = requestAnimationFrame(() => {
@@ -402,6 +451,23 @@ export function mountReadingView(options: ViewOptions) {
       interrupt();
   }
   const listener = { capture: true, passive: true, signal: handlers.signal };
+  // 復元直後は本文にフォーカスがない。F6 や Tab などで操作を始めた後は引き戻さない。
+  if (sessionTarget)
+    window.addEventListener(
+      "keydown",
+      (event) => {
+        if (!target || target !== sessionTarget || !foreground()) return;
+        // 再読み込み・終了は表示途中の座標を確定せず、保存済みの位置を引き継ぐ。
+        if (
+          ["Shift", "Control", "Alt", "Meta", "F5"].includes(event.key) ||
+          (event.altKey && event.key === "F4") ||
+          ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "r")
+        )
+          return;
+        interrupt();
+      },
+      listener
+    );
   root.addEventListener("scroll", onScroll, { signal: handlers.signal });
   root.addEventListener("scrollend", settled, { signal: handlers.signal });
   root.addEventListener("keydown", onKey, listener);

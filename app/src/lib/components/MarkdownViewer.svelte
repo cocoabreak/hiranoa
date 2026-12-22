@@ -6,6 +6,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { tabStore as sharedtabStore } from "$lib/stores/tab.svelte";
   import { contentStore } from "$lib/stores/content.svelte";
+  import { documentDigest } from "$lib/document-digest";
   import { settingsStore } from "$lib/stores/settings.svelte";
   import { DEFAULT_READING_LAYOUT } from "$lib/reading-layout";
   import { explorerStore } from "$lib/stores/explorer.svelte";
@@ -226,44 +227,50 @@
     anchorFrame = undefined;
   }
 
+  let renderedDigest: string | undefined;
+
   function trackReading(images?: Promise<unknown>) {
     const tab = activeTab;
     const content = activeContent;
     const mode = scrollViewMode;
     if (!tab || !content) return;
-    const key = `${tab.id}:${mode}`;
-    const restore = shouldRestoreScroll(
-      key,
-      prevViewKey,
-      restoreVersion !== handledScrollRestoreVersion
-    );
-    prevViewKey = key;
-    handledScrollRestoreVersion = restoreVersion;
-    const generation = renderGeneration;
-    return untrack(() =>
-      mountReadingView({
-        root: contentEl,
-        paneId,
-        tab,
-        mode,
-        outline: content.safeOutline,
-        images,
-        revision: contentStore.revision(tab.path),
-        reset: restore,
-        current: () =>
-          (mode !== "rendered" || generation === renderGeneration) &&
-          workspaceStore.hasPane(paneId) &&
-          activeTab?.id === tab.id &&
-          activeContent === content &&
-          scrollViewMode === mode &&
-          !isLoading &&
-          !renderError,
-        onNavigate: cancelNavigation,
-        stopPendingSearch: () => {
-          if (searchStore.open) cancelSearchMove();
-        },
-      })
-    );
+    // 復元値だけが後から届いた場合、同じ DOM の画像取得や図の描画を中止しない。
+    $effect(() => {
+      const key = `${tab.id}:${mode}`;
+      const restore = shouldRestoreScroll(
+        key,
+        prevViewKey,
+        restoreVersion !== handledScrollRestoreVersion
+      );
+      prevViewKey = key;
+      handledScrollRestoreVersion = restoreVersion;
+      const generation = renderGeneration;
+      return untrack(() =>
+        mountReadingView({
+          root: contentEl,
+          paneId,
+          tab,
+          mode,
+          outline: content.safeOutline,
+          images,
+          revision: contentStore.revision(tab.path),
+          digest: mode === "rendered" && content.raw ? renderedDigest : undefined,
+          reset: restore,
+          current: () =>
+            (mode !== "rendered" || generation === renderGeneration) &&
+            workspaceStore.hasPane(paneId) &&
+            activeTab?.id === tab.id &&
+            activeContent === content &&
+            scrollViewMode === mode &&
+            !isLoading &&
+            !renderError,
+          onNavigate: cancelNavigation,
+          stopPendingSearch: () => {
+            if (searchStore.open) cancelSearchMove();
+          },
+        })
+      );
+    });
   }
 
   function cleanupDomEnhancements() {
@@ -352,9 +359,13 @@
     void layout;
     void layoutOverride;
     isLoading = true;
-    renderMarkdown(raw, renderOptions)
-      .then((result) => {
+    Promise.all([
+      renderMarkdown(raw, renderOptions),
+      documentDigest(activeContent).catch(() => undefined),
+    ])
+      .then(([result, hash]) => {
         if (generation !== renderGeneration) return;
+        renderedDigest = hash;
         simpleDocument = !!result.simple;
         if (result.simple || mayLoadExternalImages(imagePolicy, tabPath)) {
           renderedHtml = result.html;
@@ -990,7 +1001,7 @@
           documentRef={activeTab.document}
           source={activeTab.source}
           title={activeTab.title}
-          raw={activeContent.raw}
+          content={activeContent}
           rendered={!isLoading && !isSafeMode && !isSourceMode && !renderError && !!renderedHtml}
         />
       {/await}

@@ -39,6 +39,91 @@ afterEach(() => {
 });
 
 describe("閲覧位置の基準", () => {
+  const digest = "d".repeat(64);
+  it.each(["p", "li", "pre"])("セッションの %s は本文を含めず、改行後も同じ文字を追う", (tag) => {
+    const html = `<h2 id="secret">非公開</h2><${tag} data-source-line="8">本文の冒頭と<em>添付の写真</em>を照らし合わせる</${tag}>`;
+    const root = pane(html);
+    Object.defineProperty(root, "scrollHeight", { value: 2000 });
+    root.scrollTop = 700;
+    position(root.children[0], -120);
+    position(root.children[1], -32, 120);
+    mockLetters(root.children[1], 4, 20);
+    const before = readingPositions(root, "rendered");
+    const saved = before.toSession(before.capture(), digest)!;
+    expect(JSON.parse(JSON.stringify(saved))).toEqual({
+      digest,
+      tag: tag.toUpperCase(),
+      block: 1,
+      line: 8,
+      offset: 8,
+      blockY: -32,
+      y: 8,
+    });
+    const next = pane(html);
+    position(next.children[1], 220, 80);
+    mockLetters(next.children[1], 8, 30);
+    const after = readingPositions(next, "rendered");
+    const restored = after.fromSession(saved, digest, 700)!;
+    expect(after.locate(restored)).toEqual({ top: 242 });
+    expect(after.fromSession(saved, "c".repeat(64), 700)).toBeUndefined();
+    expect(after.fromSession(saved, undefined, 700)).toBeUndefined();
+    for (const invalid of [{ block: 3 }, { tag: "TR" }, { line: 12 }, { offset: 200 }])
+      expect(after.fromSession({ ...saved, ...invalid }, digest, 700)).toBeUndefined();
+  });
+
+  it("末尾は新たな下限に合わせ、先頭は記録しない", () => {
+    const root = pane('<h2 id="final">結び</h2>');
+    position(root.children[0], 12);
+    Object.defineProperty(root, "scrollHeight", { value: 1000 });
+    const index = readingPositions(root, "rendered");
+    expect(index.toSession(index.capture(), digest)).toBeUndefined();
+    root.scrollTop = 760;
+    const saved = index.toSession(index.capture(), digest)!;
+    expect(saved.end).toBe(true);
+    const restored = index.fromSession(saved, digest, 760)!;
+    expect(index.locate(restored, true, 300)).toEqual({ top: 700 });
+    expect(readingPositions(root, "source").fromSession(saved, digest, 760)).toBeUndefined();
+  });
+
+  it("文末の折りたたみ内は開いた後の高さで末尾に戻る", () => {
+    const root = pane("<details open><summary>注</summary><p>最終段落</p></details>");
+    const details = root.querySelector("details")!;
+    const paragraph = root.querySelector("p")!;
+    Object.defineProperty(root, "scrollHeight", { get: () => (details.open ? 1200 : 800) });
+    position(paragraph, 7);
+    mockLetters(paragraph, 8, 24);
+    root.scrollTop = 960;
+    const before = readingPositions(root, "rendered");
+    const saved = before.toSession(before.capture(), digest)!;
+    expect(saved).toMatchObject({ tag: "P", end: true });
+    details.open = false;
+    root.scrollTop = 0;
+    const after = readingPositions(root, "rendered");
+    const restored = after.fromSession(saved, digest, 960)!;
+    expect(after.locate(restored, false)).toBeUndefined();
+    expect(after.locate(restored)).toEqual({ top: 960 });
+    expect(details.open).toBe(true);
+  });
+
+  it("図の上下で同じ見出しが続いても、処理中の図に待たされず同じ節に戻る", () => {
+    const root = pane(
+      '<h2 id="a">見出し</h2><div class="viewer-plugin--mermaid mermaid-rendered"></div><h2 id="b">見出し</h2>'
+    );
+    Object.defineProperty(root, "scrollHeight", { value: 8303 });
+    root.scrollTop = 2954;
+    position(root.children[0], -700);
+    position(root.children[1], -560, 73);
+    position(root.children[2], 24);
+    const index = readingPositions(root, "rendered");
+    const saved = index.toSession(index.capture(), digest)!;
+    expect(saved).toMatchObject({ tag: "H2", block: 2, blockY: 24 });
+    root.scrollTop = 0;
+    position(root.children[1], 2305, 0);
+    position(root.children[2], 2889);
+    const restored = index.fromSession(saved, digest, 2954)!;
+    expect(index.locate(restored)).toEqual({ top: 2865 });
+  });
+
   it("frontmatter を除いた先頭行で同じ見出しを照合し、見出しの変更を無効化する", async () => {
     const { html } = await renderMarkdown("---\ntitle: Test\n---\n## 目次\n\n本文です", {
       renderers: { mermaid: false, katex: false, "markdown-dialects": false, "wiki-links": false },
@@ -258,6 +343,13 @@ describe("閲覧位置の基準", () => {
     const index = readingPositions(root, "rendered");
     const saved = index.capture();
     expect(saved.anchor).toMatchObject({ tag: "TR", blockIndex: 1 });
+    Object.defineProperty(root, "scrollHeight", { value: 1200 });
+    const row = index.toSession({ ...saved, top: 100 }, digest);
+    expect(index.fromSession(row, digest, 100)?.anchor).toMatchObject({
+      tag: "TR",
+      blockIndex: 1,
+      blockY: -8,
+    });
     root.firstElementChild!.scrollLeft = 40;
     position(rows[1], 23);
     expect(index.locate(saved)?.top).toBe(31);
