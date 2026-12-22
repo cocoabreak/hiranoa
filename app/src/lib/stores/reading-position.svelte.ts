@@ -13,6 +13,7 @@ export interface ReadingView extends Identity {
   documentFocus: ReturnType<typeof readingFocus>;
   current(): boolean;
   capture(): ReadingPosition;
+  saveSession?(): void;
   restore(position: ReadingPosition): void;
   jump(target: HTMLElement, drawer: boolean): boolean;
   startSearch(): void;

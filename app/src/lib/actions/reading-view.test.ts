@@ -37,7 +37,8 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
-function setup(loading = false) {
+const savedHeading = { digest: "a".repeat(64), block: 1, tag: "H2", blockY: 24, y: 24 };
+function setup(loading = false, digest?: string, imageTarget?: "pending" | "missing") {
   const root = document.createElement("main");
   root.tabIndex = -1;
   root.innerHTML = '<h2 id="start">Start</h2><h2 id="end">End</h2>';
@@ -54,8 +55,19 @@ function setup(loading = false) {
   const start = root.children[0] as HTMLElement;
   const end = root.children[1] as HTMLElement;
   if (loading) {
-    root.append(document.createElement("img"));
-    sessionUiStateStore.restoreScrollPositions("a", { rendered: 90 });
+    const image = document.createElement("img");
+    root.append(image);
+    if (imageTarget)
+      image.getBoundingClientRect = () => new DOMRect(0, 400 - root.scrollTop, 400, 28);
+    sessionUiStateStore.restoreScrollPositions(
+      "a",
+      { rendered: imageTarget ? 900 : 90 },
+      imageTarget
+        ? { digest: savedHeading.digest, tag: "IMG", block: 2, blockY: -500, y: 0, ratio: 0.5 }
+        : digest
+          ? savedHeading
+          : undefined
+    );
   }
   start.getBoundingClientRect = () => new DOMRect(0, 110 - root.scrollTop, width, 35);
   end.getBoundingClientRect = () => new DOMRect(0, 710 - root.scrollTop, width, 35);
@@ -82,13 +94,14 @@ function setup(loading = false) {
     }))
   );
   const stop = mountReadingView({
+    digest,
     paneId,
     root,
     tab,
     revision: 1,
     mode: "rendered",
     outline: [],
-    images: loading ? new Promise<void>(() => {}) : undefined,
+    images: loading && imageTarget !== "missing" ? new Promise<void>(() => {}) : undefined,
     current: () => valid,
     reset: true,
     onNavigate: vi.fn(),
@@ -98,7 +111,7 @@ function setup(loading = false) {
     root.remove();
   });
   vi.advanceTimersByTime(40);
-  goTo(90);
+  if (!digest) goTo(90);
   return {
     root,
     paneId,
@@ -110,6 +123,78 @@ function setup(loading = false) {
     resize: (value: number) => (width = value),
   };
 }
+
+describe("セッションの読書位置", () => {
+  it.each([
+    { key: "F5" },
+    { key: "r", ctrlKey: true },
+    { key: "r", metaKey: true },
+    { key: "F4", altKey: true },
+  ])("復元中の再読み込み・終了で元の位置を保つ %o", (key) => {
+    const { paneId } = setup(true, savedHeading.digest);
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { ...key, bubbles: true }));
+    store.active(paneId)?.saveSession?.();
+    expect(sessionUiStateStore.getScroll("a", "rendered")).toBe(90);
+    expect(sessionUiStateStore.anchor("a")).toEqual(savedHeading);
+  });
+  it("取得できない画像の中は仮位置を保存せず、従来の数値に戻る", () => {
+    const { root } = setup(true, savedHeading.digest, "missing");
+    expect(root.scrollTop).toBe(900);
+    expect(sessionUiStateStore.getScroll("a", "rendered")).toBe(900);
+  });
+  it.each(["timeout", "wheel"])("画像の仮移動後は時間切れだけ数値に戻る %s", (reason) => {
+    const { root } = setup(true, savedHeading.digest, "pending");
+    expect(root.scrollTop).toBe(398);
+    if (reason === "wheel") {
+      root.dispatchEvent(new Event("wheel"));
+      root.scrollTop = 520;
+      root.dispatchEvent(new Event("scroll"));
+    }
+    vi.advanceTimersByTime(2100);
+    const expected = reason === "wheel" ? 520 : 900;
+    expect(root.scrollTop).toBe(expected);
+    expect(sessionUiStateStore.getScroll("a", "rendered")).toBe(expected);
+  });
+  it("画像読込中の終了で仮の座標を保存せず、読込後の高さを補正する", () => {
+    const { root, end, paneId } = setup(true, savedHeading.digest);
+    expect(root.scrollTop).toBe(686);
+    store.active(paneId)?.saveSession?.();
+    expect(sessionUiStateStore.getScroll("a", "rendered")).toBe(90);
+    expect(sessionUiStateStore.anchor("a")).toEqual(savedHeading);
+    end.getBoundingClientRect = () => new DOMRect(0, 810 - root.scrollTop, 400, 32);
+    root.querySelector("img")!.dispatchEvent(new Event("load"));
+    vi.advanceTimersByTime(100);
+    expect(root.scrollTop).toBe(786);
+    expect(document.activeElement).toBe(document.body);
+    vi.advanceTimersByTime(2000);
+    expect(sessionUiStateStore.getScroll("a", "rendered")).toBe(786);
+    expect(sessionUiStateStore.anchor("a")).toMatchObject(savedHeading);
+    root.scrollTop = 85;
+    store.active(paneId)?.saveSession?.();
+    expect(sessionUiStateStore.anchor("a")).toMatchObject({ block: 0, y: 25 });
+  });
+  it.each(["wheel", "pointerdown", "touchstart", "Tab", "F6", "PageDown"])(
+    "%s 後は読み進めた場所を優先する",
+    (key) => {
+      const { root, end } = setup(true, savedHeading.digest);
+      expect(root.scrollTop).toBe(686);
+      if (["Tab", "F6", "PageDown"].includes(key))
+        document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+      else root.dispatchEvent(new Event(key));
+      root.scrollTop = 900;
+      root.dispatchEvent(new Event("scroll"));
+      end.getBoundingClientRect = () => new DOMRect(0, 810 - root.scrollTop, 400, 32);
+      root.querySelector("img")!.dispatchEvent(new Event("load"));
+      vi.advanceTimersByTime(2400);
+      expect(root.scrollTop).toBe(900);
+      expect(sessionUiStateStore.getScroll("a", "rendered")).toBe(900);
+      expect(sessionUiStateStore.anchor("a")).toBeUndefined();
+    }
+  );
+  it("内容が変わった場合は数値で復元する", () => {
+    expect(setup(true, "b".repeat(64)).root.scrollTop).toBe(90);
+  });
+});
 
 describe("表示中の本文への直接移動", () => {
   it("操作中のペインだけに移り、閲覧位置と履歴を維持する", () => {

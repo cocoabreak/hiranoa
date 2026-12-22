@@ -4,8 +4,9 @@
   import { onDestroy } from "svelte";
   import { i18n } from "$lib/i18n/index.svelte";
   import type { DocumentRef, DocumentSourceInfo } from "$lib/types";
+  import type { FileContent } from "$lib/stores/content.svelte";
+  import { documentDigest } from "$lib/document-digest";
   import {
-    digest,
     documentLocation,
     indexText,
     locate,
@@ -40,7 +41,7 @@
     documentRef,
     source,
     title,
-    raw,
+    content,
     rendered,
   }: {
     paneId: string;
@@ -48,7 +49,7 @@
     documentRef: DocumentRef;
     source: DocumentSourceInfo;
     title: string;
-    raw: string;
+    content: FileContent;
     rendered: boolean;
   } = $props();
   const m = $derived(i18n.m.annotations);
@@ -81,13 +82,16 @@
     mounted = false;
   });
   $effect(() => {
-    const params = { source, documentRef, title, raw };
+    const params = { source, documentRef, title, content };
     let active = true;
     current = undefined;
     failed = null;
     draft = null;
     selected = null;
-    Promise.all([documentLocation(params.source, params.documentRef), digest(params.raw)])
+    Promise.all([
+      documentLocation(params.source, params.documentRef),
+      documentDigest(params.content),
+    ])
       .then(async ([location, revision]) => {
         if (!active) return;
         const book = { location, revision, title: params.title };

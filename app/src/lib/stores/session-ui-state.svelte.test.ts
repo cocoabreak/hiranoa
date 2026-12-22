@@ -6,6 +6,20 @@ import {
 } from "./session-ui-state.svelte";
 
 describe("sessionUiStateStore", () => {
+  it("DPI 変更による端数だけの scroll で隠れるペインの位置を消さない", () => {
+    const store = createSessionUiStateStore();
+    const anchor = { digest: "a".repeat(64), tag: "P", block: 31, offset: 47, y: 7, blockY: -52 };
+    store.restoreScrollPositions("a", { rendered: 3023.2 }, anchor);
+    store.setScroll("a", "rendered", 3023.47);
+    store.setScroll("a", "source", 30);
+    expect(store.anchor("a")).toEqual(anchor);
+    store.setScroll("a", "rendered", 3024);
+    store.setScroll("a", "rendered", 3024.5);
+    expect(store.anchor("a")).toBeUndefined();
+    store.restoreScrollPositions("a", { rendered: 0.5 }, anchor);
+    store.setScroll("a", "rendered", 0);
+    expect(store.anchor("a")).toBeUndefined();
+  });
   it("表示モードごとのスクロール位置を保持する", () => {
     const store = createSessionUiStateStore();
     store.setScroll("tab-a", "rendered", 120);

@@ -1,5 +1,8 @@
 import { nativeComparisonPath, nativeDocumentIdentity } from "$lib/document-sources";
+import { digest } from "$lib/document-digest";
 import type { DocumentRef, DocumentSourceInfo } from "$lib/types";
+
+export { digest };
 
 export const colors = ["yellow", "blue", "pink"] as const;
 export type Color = (typeof colors)[number];
@@ -25,11 +28,6 @@ export interface Annotation extends Anchor {
   color: Color;
   memo: string;
   created: string;
-}
-
-export async function digest(text: string): Promise<string> {
-  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(bytes), (n) => n.toString(16).padStart(2, "0")).join("");
 }
 
 export function documentLocation(source: DocumentSourceInfo, document: DocumentRef) {

@@ -11,7 +11,7 @@ interface RestoreOptions {
   current(): boolean;
   locate(): Placement | undefined;
   confirmed(): void;
-  finish(): void;
+  finish(provisional: boolean): void;
   images?: Promise<unknown>;
 }
 
@@ -27,6 +27,7 @@ export function restorePosition({
 }: RestoreOptions) {
   let disposed = false;
   let applied = false;
+  let provisional = false;
   let stable = 0;
   let frame = 0;
   let imagesPending = !!images;
@@ -46,7 +47,7 @@ export function restorePosition({
   }
   function end() {
     cancel();
-    finish();
+    finish(provisional);
   }
   function changed() {
     if (disposed) return;
@@ -104,7 +105,8 @@ export function restorePosition({
       stable = 0;
     }
     const pending = waiting();
-    if (placement.provisional) {
+    provisional = !!placement.provisional;
+    if (provisional) {
       // 失敗・ブロックが確定した図は、期限を待たずに再試行を受け付ける。
       if (!pending) end();
       return;

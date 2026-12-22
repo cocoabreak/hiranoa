@@ -800,6 +800,44 @@ try {
     );
   });
 
+  await test("F5 で画面外の図が未描画に戻っても同じ見出しで読み始められる", async () => {
+    await driver.evaluate("window.__e2e.resetSession()");
+    const file = path.join(workDir, "fixtures", "restore-heading.md");
+    const lines = "行を読み進める。\n\n".repeat(80);
+    writeFileSync(
+      file,
+      lines + "~~~mermaid\nflowchart LR\n  A --> B\n~~~\n\n" + lines + "## 続きの目印\n\n" + lines
+    );
+    await open("openMarkdownFile", file);
+    await driver.waitFor("document.querySelector('.markdown-body .mermaid-pending')");
+    await driver.evaluate(
+      "document.querySelector('.mermaid-pending').scrollIntoView({block:'center'})"
+    );
+    await driver.waitFor("document.querySelector('.markdown-body .mermaid-rendered svg')", {
+      timeoutMs: 30000,
+    });
+    const y = `(() => {
+      const root = document.querySelector('.document-content');
+      return root?.querySelector("h2")?.getBoundingClientRect().top - root?.getBoundingClientRect().top;
+    })()`;
+    await driver.evaluate(
+      `document.querySelector('.document-content').scrollTop += ${y} - 24; window.__e2eReloadMarker = true`
+    );
+    await driver.waitFor(`Math.abs(${y}-24) <= 2 && window.__e2e.getState().scroll.rendered > 500`);
+    await driver.key("F5");
+    await driver.waitFor(
+      "window.__e2eReloadMarker === undefined && window.__e2e?.getState().hydrated",
+      { timeoutMs: 30000 }
+    );
+    await driver.waitFor(
+      `Math.abs(${y}-24) <= 2 && document.querySelector('.markdown-body .mermaid-pending')`
+    );
+    await driver.key("F6");
+    await driver.waitFor(
+      "document.activeElement.matches('h2') && document.activeElement.textContent === '続きの目印'"
+    );
+  });
+
   await test("リロード後にタブ・検索・スクロールを復元する", async () => {
     await driver.evaluate("window.__e2e.resetSession()");
     await open("openMarkdownFile", fixtures.basic);

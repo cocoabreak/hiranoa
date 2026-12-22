@@ -1,5 +1,6 @@
 import type { ScrollViewMode } from "$lib/stores/session-ui-state.svelte";
 import type { SafeOutlineHeading } from "$lib/types";
+import { sessionAnchor, type SessionAnchor } from "$lib/session-anchor";
 import { logicalElementId } from "./view-dom";
 import { tableView } from "./table-scroll";
 import { coveredTop, endReached, layoutAt, shiftAt } from "./table-sticky";
@@ -35,6 +36,7 @@ export interface ReadingPosition {
   top: number;
   heading: string;
   anchor?: Anchor;
+  end?: true;
 }
 
 export interface Placement {
@@ -102,8 +104,17 @@ function textMap(block: HTMLElement) {
     );
   }
 
+  function character(offset: number) {
+    return {
+      offset,
+      before: slice(offset - contextSize, offset),
+      after: slice(offset, offset + contextSize),
+    };
+  }
+
   return {
     matches,
+    character: (offset: number) => (offset < length ? character(offset) : undefined),
     // 一行が非常に長くても、位置の計測は二分探索に限定する。
     firstVisible(top: number, bottom: number) {
       let lo = 0,
@@ -124,11 +135,7 @@ function textMap(block: HTMLElement) {
       if (!r.height || r.top < top - 0.5 || r.bottom > bottom + 0.5) return;
       return {
         y: r.top - top,
-        character: {
-          offset,
-          before: slice(offset - contextSize, offset),
-          after: slice(offset, offset + contextSize),
-        },
+        character: character(offset),
       };
     },
     locate(character: Character) {
@@ -338,6 +345,56 @@ export function readingPositions(
     return { top: scroll, heading: "" };
   }
 
+  function toSession({ anchor, top }: ReadingPosition, digest: string) {
+    if (!anchor || mode !== "rendered" || !top || !find(anchor)) return;
+    const start = sections.get(anchor.section)!;
+    return sessionAnchor({
+      digest,
+      block: start + anchor.blockIndex,
+      tag: anchor.tag,
+      line: anchor.line === undefined ? undefined : Number(anchor.line),
+      blockY: anchor.blockY,
+      y: anchor.y,
+      offset: anchor.character?.offset,
+      ratio: anchor.ratio,
+      end: root.scrollHeight - root.clientHeight - top <= 1 ? true : undefined,
+    });
+  }
+
+  function fromSession(
+    saved: SessionAnchor | undefined,
+    digest: string | undefined,
+    top: number
+  ): ReadingPosition | undefined {
+    if (mode !== "rendered" || !saved || saved.digest !== digest || !top) return;
+    const block = index()[saved.block];
+    if (
+      !block ||
+      kind(block.node) !== saved.tag ||
+      block.node.dataset.sourceLine !== saved.line?.toString()
+    )
+      return;
+    const { node, section, blockIndex } = block;
+    const character =
+      saved.offset === undefined ? undefined : textMap(node).character(saved.offset);
+    if (saved.offset !== undefined && !character) return;
+    return {
+      top,
+      heading: section,
+      end: saved.end,
+      anchor: {
+        section,
+        blockIndex,
+        tag: saved.tag,
+        line: node.dataset.sourceLine,
+        blockY: saved.blockY,
+        y: saved.y,
+        ratio: saved.ratio,
+        character,
+      },
+    };
+  }
+
   // 非表示ペインの更新でも照合できるよう、ここでは座標を計測しない。
   function matches({ anchor, heading }: ReadingPosition) {
     if (!anchor) return false;
@@ -384,6 +441,7 @@ export function readingPositions(
     }
     if (opened || (reveal && anchor.tag === "TR" && tableView(node)?.header))
       tableView(node)?.measure();
+    if (position.end) return { top: root.scrollHeight - height };
     const r = normalBox(node);
     if (!r.height && anchor.ratio === undefined) return;
     const origin = topOf(root);
@@ -415,5 +473,5 @@ export function readingPositions(
     return anchor && find(anchor);
   }
 
-  return { capture, locate, matches, visibleBlock };
+  return { capture, locate, matches, visibleBlock, toSession, fromSession };
 }

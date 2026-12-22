@@ -1,4 +1,5 @@
 import { SvelteMap } from "svelte/reactivity";
+import type { SessionAnchor } from "$lib/session-anchor";
 
 export type ScrollViewMode = "rendered" | "source" | "safe";
 
@@ -34,6 +35,7 @@ export function createSessionUiStateStore() {
   let scrollPositions = $state<Map<string, ScrollPositions>>(new Map());
   let version = $state(0);
   const restores = new SvelteMap<string, number>();
+  const anchors = new Map<string, SessionAnchor>();
   let versionTimer: ReturnType<typeof setTimeout> | undefined;
 
   function scheduleVersionChange() {
@@ -58,14 +60,30 @@ export function createSessionUiStateStore() {
       if (!validScrollPosition(position)) return;
       const current = scrollPositions.get(tabId);
       if (current?.[mode] === position) return;
+      if (mode === "rendered" && anchors.has(tabId)) {
+        // DPI 切替時、非表示になる直前に scrollTop だけが端数分丸められることがある。
+        // 元の値を基準にして、細かい連続スクロールは累積 1 px から反映する。
+        if (position > 0 && Math.abs(position - (current?.rendered ?? 0)) < 1) return;
+        anchors.delete(tabId);
+      }
       const next = new Map(scrollPositions);
       next.set(tabId, { ...current, [mode]: position });
       scrollPositions = next;
       scheduleVersionChange();
     },
-    restoreScrollPositions(tabId: string, value: unknown) {
+    anchor(tabId: string) {
+      return anchors.get(tabId);
+    },
+    setAnchor(tabId: string, anchor?: SessionAnchor) {
+      if (anchor && scrollPositions.get(tabId)?.rendered) anchors.set(tabId, anchor);
+      else if (!anchors.delete(tabId)) return;
+      scheduleVersionChange();
+    },
+    restoreScrollPositions(tabId: string, value: unknown, anchor?: SessionAnchor) {
       const restored = sanitizeScrollPositions(value);
       if (Object.keys(restored).length === 0) return;
+      if (anchor && restored.rendered) anchors.set(tabId, anchor);
+      else anchors.delete(tabId);
       const next = new Map(scrollPositions);
       next.set(tabId, restored);
       scrollPositions = next;
@@ -78,6 +96,7 @@ export function createSessionUiStateStore() {
     deleteTab(tabId: string) {
       if (!scrollPositions.has(tabId)) return;
       restores.delete(tabId);
+      anchors.delete(tabId);
       const next = new Map(scrollPositions);
       next.delete(tabId);
       scrollPositions = next;
@@ -86,6 +105,7 @@ export function createSessionUiStateStore() {
     clear() {
       if (scrollPositions.size === 0) return;
       restores.clear();
+      anchors.clear();
       scrollPositions = new Map();
       version++;
     },

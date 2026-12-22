@@ -163,6 +163,9 @@
       flushRecent(),
       flushSettings(),
     ]);
+    // WebView だけを読み直すと前のページの close 監視が残り、次の終了要求を止める。
+    await unlistenCloseRequested?.();
+    unlistenCloseRequested = undefined;
     window.location.reload();
   }
 
