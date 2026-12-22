@@ -740,3 +740,14 @@
     </div>
   </div>
 </div>
+
+<style>
+  /* 子コンポーネントの見出しも含め、枠と開閉マーカーが重ならないようにする。 */
+  main :global(summary) {
+    scroll-margin-block: 4px;
+  }
+  main :global(summary:focus-visible) {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+</style>

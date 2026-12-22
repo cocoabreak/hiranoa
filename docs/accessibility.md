@@ -149,4 +149,4 @@ UI の変更時は[変更別の確認方法と全28項目のテスト](accessibi
 
 ### 今後の進め方
 
-[3-D の試行](accessibility/trial-20261222-3d.md)で、[開発規約](../.kiro/steering/conventions.md#アクセシビリティ)と既存の設計・差分レビューに確認方法を組み込んだ。第4段階では[残る 10 項目の調査候補](accessibility/status-20261222-3b.md#残る課題と確認順)のうち、Windows の拡大設定の併用とキーボード・支援技術を使った一連の操作を優先する。後者では[設定見出しのフォーカス枠](accessibility/trial-20261222-3d.md#設定見出しのフォーカス枠)も確認する。
+[3-D の試行](accessibility/trial-20261222-3d.md)で、[開発規約](../.kiro/steering/conventions.md#アクセシビリティ)と既存の設計・差分レビューに確認方法を組み込んだ。試行で見つかった[設定見出しのフォーカス枠](../.kiro/specs/settings-summary-focus/tasks.md)を改善した。第4段階では[残る 10 項目の調査候補](accessibility/status-20261222-3b.md#残る課題と確認順)のうち、Windows の拡大設定の併用とキーボード・支援技術を使った一連の操作を優先する。

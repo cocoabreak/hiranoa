@@ -9,7 +9,7 @@ const settings = (driver, code) =>
     ${code}
   })()`);
 
-function contrast(foreground, background) {
+export function contrast(foreground, background) {
   function luminance(color) {
     const rgb = color.match(/^rgb\((\d+), (\d+), (\d+)\)$/);
     // color-mix(in srgb, …) の計算値は 0〜1 の成分で返る。
