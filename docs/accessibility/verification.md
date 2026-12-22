@@ -48,7 +48,7 @@ ID がない操作にも設計原則を適用する。[文書内検索と履歴]
 | A11Y-002 | 色以外の手掛かり | Vitest [検索欄](../../app/src/lib/components/SearchBar.svelte.test.ts)で現在の一致を識別。WebView2 [フォーカス](../../app/e2e/focus-visibility.mjs)でペイン、[配色](../../app/e2e/color-visibility.mjs)で目印を確認 | 通常配色で注釈・リンク・検索が重なっても区別できるか |
 | A11Y-003 | 通常配色の明暗差 | WebView2 [配色](../../app/e2e/color-visibility.mjs)で行番号、図の矢印、拡大操作バー、[本文復帰](../../app/e2e/document-focus.mjs)で「本文の読みやすさ」の枠と背景の明暗差を計測 | 未測定の文字・背景や実画面での視認性 |
 | A11Y-004 | 本文の文字拡大 | WebView2 [閲覧位置](../../app/e2e/reading-position.mjs)で本文 200% 時の行位置、[横長の表](../../app/e2e/wide-table-scroll.mjs)で分割時の段落を検査 | 別の書体・表示倍率と併用したときの欠け |
-| A11Y-005 | UI 全体の拡大 | 関連のみ。WebView2 [横長の表](../../app/e2e/wide-table-scroll.mjs)は狭幅と本文拡大を組み合わせる | Windows のテキストサイズと表示倍率の併用は実設定で確認 |
+| A11Y-005 | UI 全体の拡大 | WebView2 [長い名前](../../app/e2e/file-name.mjs)で幅変更時の省略と全文表示。[横長の表](../../app/e2e/wide-table-scroll.mjs)は狭幅と本文拡大を組み合わせる | Windows のテキストサイズと表示倍率の併用は[実設定で確認](../../.kiro/specs/long-file-name-accessibility/tasks.md) |
 | A11Y-011 | 色覚に配慮した配色 | 関連のみ。WebView2 [配色](../../app/e2e/color-visibility.mjs)は目印の形と色を検査 | 色を区別しにくい状況で引用を探し出せるか |
 | A11Y-012 | コードの高コントラストテーマ | Vitest [設定](../../app/src/lib/components/SettingsPanel.svelte.test.ts)で日英の選択・保存。WebView2 [配色](../../app/e2e/color-visibility.mjs)で構文色と背景を比較 | 普段の配色との読み比べ。全言語・全コードの保証はしない |
 | A11Y-013 | アプリ独自のカラーフィルター | なし。OS の機能を優先 | フィルターと色以外の手掛かりを併用しても残る問題 |

@@ -12,8 +12,13 @@
   import type { FileEntry } from "$lib/types";
   import { i18n } from "$lib/i18n/index.svelte";
   import { nativeDocumentPath } from "$lib/document-sources";
+  import FileName from "./FileName.svelte";
 
   const m = $derived(i18n.m);
+
+  // 深い階層でも開閉記号と名前のための幅を確保する。
+  const indent = (depth: number, directory = false) =>
+    `min(${depth * 12 + (directory ? 8 : 22)}px, 100% - ${directory ? 7 : 6}rem)`;
 
   async function handleFileClick(entry: FileEntry, other = false) {
     const target = other ? captureOtherTarget() : captureOpenTarget();
@@ -198,14 +203,14 @@
       <div
         data-tree-row
         class="flex w-full cursor-pointer items-center gap-1 rounded py-0.5 text-left text-xs hover:bg-accent hover:text-accent-foreground"
-        style="padding-left: {depth * 12 + (entry.isDir ? 8 : 22)}px; padding-right: 8px"
+        style="padding-left: {indent(depth, entry.isDir)}; padding-right: 8px"
       >
         {#if entry.isDir}
           <span aria-hidden="true" class="shrink-0 text-muted-foreground"
             >{row.expanded ? "▾" : "▸"}</span
           >
         {/if}
-        <span class="truncate">{entry.name}</span>
+        <FileName name={entry.name} />
       </div>
       {#if row.expanded}
         {#if row.children.length}
@@ -215,7 +220,7 @@
             id={description}
             role="status"
             class="py-0.5 text-xs text-muted-foreground"
-            style="padding-left: {(depth + 1) * 12 + 22}px"
+            style:padding-left={indent(depth + 1)}
           >
             {row.loading ? m.common.loading : m.sidebar.emptyFolder}
           </p>

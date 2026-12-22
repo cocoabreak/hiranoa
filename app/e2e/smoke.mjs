@@ -12,9 +12,10 @@ import {
 import { createFixtures } from "./fixtures.mjs";
 import { verifyReadingHome, verifyDecoratedSearch, verifyNarrowSearch } from "./reading-shell.mjs";
 import { verifyAnnotationMigration } from "./annotation-migration.mjs";
-import { setPanels, verifyFocusVisibility } from "./focus-visibility.mjs";
+import { pointer, press, setPanels, verifyFocusVisibility } from "./focus-visibility.mjs";
 import { verifyAccessibleReading } from "./accessible-reading.mjs";
 import { verifyExplorerTree } from "./explorer-tree.mjs";
+import { verifyFileNames } from "./file-name.mjs";
 import { verifyTabReorder } from "./tab-reorder.mjs";
 import { verifyDocumentFocus } from "./document-focus.mjs";
 import { verifyColorVisibility } from "./color-visibility.mjs";
@@ -694,6 +695,9 @@ try {
   await test("ZIP のツリーをキーで移動し、履歴と別ペインでの表示を使える", () =>
     verifyExplorerTree(driver, fixtures.directoryArchive));
 
+  await test("長い名前の末尾と全文をツリーとタブで識別できる", () =>
+    verifyFileNames(driver, workDir));
+
   await test("分割中のタブをキーとパレットで並べ替え、本文の位置と履歴を保つ", () =>
     verifyTabReorder(driver, workDir));
 
@@ -1040,6 +1044,17 @@ try {
         const input=document.activeElement;
         input.value="編集中のメモ";input.dispatchEvent(new Event('input',{bubbles:true}));
       })()`);
+      await pointer(
+        driver,
+        client,
+        ".pane-active [data-tab-drag-handle][aria-current=page]",
+        "hover"
+      );
+      await driver.waitFor("!!document.querySelector('[data-full-name]')");
+      await press(client, "Escape", 27);
+      await driver.waitFor(`!document.querySelector('[data-full-name]') &&
+        document.activeElement.matches('[data-annotation-toolbar] textarea') &&
+        document.activeElement.value === '編集中のメモ'`);
       await driver.click(toolbar + " [data-pick=pink]");
       const clickParagraph = async (text) => {
         const point = await driver.evaluate(`(() => {

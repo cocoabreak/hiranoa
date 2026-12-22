@@ -24,21 +24,36 @@ describe("TabBar", () => {
     vi.clearAllMocks();
   });
 
+  it("同じ短い名前でも表示用の親パスで区別し、ファイル名を繰り返さない", () => {
+    tabStore.addOrActivate({ id: "a", path: "one/README.md", title: "README.md" });
+    tabStore.addOrActivate({
+      id: "b",
+      path: "internal-key",
+      displayPath: "two.zip / docs/README.md",
+      title: "README.md",
+    });
+    const view = render(TabBar);
+    const buttons = view.getAllByRole("button", { name: "README.md" });
+    expect(buttons.map((button) => button.textContent?.trim())).toEqual(["README.md", "README.md"]);
+    expect(buttons[0]).toHaveAccessibleDescription("one/");
+    expect(buttons[1]).toHaveAccessibleDescription("two.zip / docs/");
+  });
+
   it("分割状態を切り替えても表示中のタブだけを選択状態に保つ", async () => {
     tabStore.addOrActivate({ id: "a", path: "/a.md", title: "a.md" });
     tabStore.addOrActivate({ id: "b", path: "/b.md", title: "b.md" });
     const view = render(TabBar);
     const current = () => view.container.querySelectorAll('[aria-current="page"]');
-    const selected = view.getByTitle("/b.md");
+    const selected = view.getByRole("button", { name: "b.md" });
     expect(selected.closest(".split")).toBeNull();
     await view.rerender({ split: true });
     expect(current()).toHaveLength(1);
     expect(current()[0]).toBe(selected);
     expect(selected.closest(".split .active-tab")).not.toBeNull();
-    await fireEvent.click(view.getByTitle("/a.md"));
+    await fireEvent.click(view.getByRole("button", { name: "a.md" }));
     await view.rerender({ split: false });
     expect(current()).toHaveLength(1);
-    expect(current()[0]).toBe(view.getByTitle("/a.md"));
+    expect(current()[0]).toBe(view.getByRole("button", { name: "a.md" }));
     expect(view.container.querySelector(".split")).toBeNull();
   });
 
@@ -46,7 +61,7 @@ describe("TabBar", () => {
     tabStore.addOrActivate({ id: "a", path: "/a.md", title: "a.md" });
     tabStore.addOrActivate({ id: "b", path: "/b.md", title: "b.md" });
     const view = render(TabBar);
-    const aHandle = view.getByTitle("/a.md");
+    const aHandle = view.getByRole("button", { name: "a.md" });
     const aTab = aHandle.closest("[data-tab-id]") as HTMLElement;
     Object.defineProperty(aTab, "setPointerCapture", { value: vi.fn(), configurable: true });
     Object.defineProperty(aTab, "releasePointerCapture", { value: vi.fn(), configurable: true });
@@ -67,9 +82,9 @@ describe("TabBar", () => {
     tabStore.addOrActivate({ id: "a", path: "/a.md", title: "a.md" });
     tabStore.addOrActivate({ id: "b", path: "/b.md", title: "b.md" });
     const view = render(TabBar);
-    const aHandle = view.getByTitle("/a.md");
+    const aHandle = view.getByRole("button", { name: "a.md" });
     const aTab = aHandle.closest("[data-tab-id]") as HTMLElement;
-    const bTab = view.getByTitle("/b.md").closest("[data-tab-id]") as HTMLElement;
+    const bTab = view.getByRole("button", { name: "b.md" }).closest("[data-tab-id]") as HTMLElement;
     Object.defineProperty(aTab, "setPointerCapture", { value: vi.fn(), configurable: true });
     Object.defineProperty(aTab, "releasePointerCapture", { value: vi.fn(), configurable: true });
     vi.spyOn(bTab, "getBoundingClientRect").mockReturnValue({
@@ -105,7 +120,7 @@ describe("TabBar", () => {
     tabStore.addOrActivate({ id: "b", path: "/b.md", title: "b.md" });
     const view = render(TabBar);
 
-    await fireEvent.contextMenu(view.getByTitle("/a.md"));
+    await fireEvent.contextMenu(view.getByRole("button", { name: "a.md" }));
     await waitFor(() => expect(Menu.new).toHaveBeenCalled());
     const items = (vi.mocked(Menu.new).mock.calls[0]?.[0]?.items ?? []) as Array<{
       text: string;
@@ -133,7 +148,7 @@ describe("TabBar", () => {
   it("サブメニューを含むメニューを次の表示時と破棄時に解放する", async () => {
     tabStore.addOrActivate({ id: "a", path: "/a.md", title: "a.md" });
     const view = render(TabBar);
-    const button = view.getByTitle("/a.md");
+    const button = view.getByRole("button", { name: "a.md" });
     await fireEvent.contextMenu(button);
     const first = await vi.mocked(Menu.new).mock.results[0].value;
     expect(first.items[1].enabled).toBe(false);
@@ -150,7 +165,7 @@ describe("TabBar", () => {
     for (const id of ["a", "b", "c"])
       tabStore.addOrActivate({ id, path: `/${id}.md`, title: `${id}.md` });
     const view = render(TabBar);
-    const button = view.getByTitle("/b.md");
+    const button = view.getByRole("button", { name: "b.md" });
     button.focus();
     vi.spyOn(button, "getBoundingClientRect").mockReturnValue({ left: 80, bottom: 40 } as DOMRect);
     await fireEvent.keyDown(button, { key: "F10", shiftKey: true, isComposing: true });
