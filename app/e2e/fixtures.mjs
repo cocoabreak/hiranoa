@@ -13,7 +13,7 @@ function crc32(buffer) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-function createStoredZipEntries(entries) {
+export function createStoredZipEntries(entries) {
   const locals = [];
   const centrals = [];
   let offset = 0;

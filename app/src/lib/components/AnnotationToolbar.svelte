@@ -65,7 +65,9 @@
       if (
         e.key === "Escape" &&
         !e.isComposing &&
+        e.keyCode !== 229 &&
         !e.defaultPrevented &&
+        !document.querySelector("body > [data-full-name]") &&
         (viewer.contains(document.activeElement) ||
           el?.contains(document.activeElement) ||
           document.activeElement === document.body) &&

@@ -149,4 +149,4 @@ UI の変更時は[変更別の確認方法と全28項目のテスト](accessibi
 
 ### 今後の進め方
 
-[3-D の試行](accessibility/trial-20261222-3d.md)で、[開発規約](../.kiro/steering/conventions.md#アクセシビリティ)と既存の設計・差分レビューに確認方法を組み込んだ。試行で見つかった[設定見出しのフォーカス枠](../.kiro/specs/settings-summary-focus/tasks.md)を改善した。[第4段階 4-A](accessibility/assessment-20261222-4a.md)で Windows の拡大設定を併用して見つかった[目次移動中のフォーカス](../.kiro/specs/toc-jump-document-focus/tasks.md)を改善した。長い名前の識別と目次移動時の発話を[次の調査](accessibility/status-20261222-3b.md#残る課題と確認順)に引き継いだ。
+[3-D の試行](accessibility/trial-20261222-3d.md)で、[開発規約](../.kiro/steering/conventions.md#アクセシビリティ)と既存の設計・差分レビューに確認方法を組み込んだ。試行で見つかった[設定見出しのフォーカス枠](../.kiro/specs/settings-summary-focus/tasks.md)を改善した。[第4段階 4-A](accessibility/assessment-20261222-4a.md)で Windows の拡大設定を併用して見つかった[目次移動中のフォーカス](../.kiro/specs/toc-jump-document-focus/tasks.md)を改善した。[長い名前の識別](../.kiro/specs/long-file-name-accessibility/tasks.md)では、タブとツリーの中央省略と全文表示を確認した。目次移動時と名前を読み上げる際の発話を[次の調査](accessibility/status-20261222-3b.md#残る課題と確認順)に引き継いだ。

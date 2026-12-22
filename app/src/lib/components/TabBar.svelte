@@ -13,11 +13,13 @@
   import { copyTabToOther, moveTabToOther } from "$lib/actions/workspace-actions";
   import { workspaceStore } from "$lib/stores/workspace.svelte";
   import { onMount, tick, untrack } from "svelte";
+  import FileName from "./FileName.svelte";
   let {
     paneId = workspaceStore.activePaneId,
     split = false,
   }: { paneId?: string; split?: boolean } = $props();
   const tabStore = untrack(() => sharedtabStore.forPane(paneId));
+  const barId = $props.id();
 
   const m = $derived(i18n.m);
   const DRAG_THRESHOLD_PX = 5;
@@ -274,7 +276,10 @@
   class="flex h-[38px] shrink-0 items-stretch overflow-x-auto print:hidden"
   class:split
 >
-  {#each tabStore.tabs as tab (tab.id)}
+  {#each tabStore.tabs as tab, index (tab.id)}
+    {@const path = tab.displayPath ?? tab.path}
+    {@const location = path.endsWith(tab.title) ? path.slice(0, -tab.title.length) : path}
+    {@const description = barId + "-location-" + index}
     <div
       class="group flex min-w-0 max-w-[220px] shrink-0 items-center border-r px-1.5"
       class:active-tab={tab.id === tabStore.activeTabId}
@@ -306,14 +311,15 @@
         data-tab-drag-handle
         onkeydown={(event) => handleMenuKey(event, tab.id)}
         onclick={() => activateTab(tab.id)}
-        title={tab.displayPath ?? tab.path}
+        aria-label={tab.title}
+        aria-describedby={location ? description : undefined}
       >
         {#if tab.status === "deleted"}
           <X size={14} class="text-destructive" />
         {:else}
           <FileText size={14} class={tab.id === tabStore.activeTabId ? "text-primary" : ""} />
         {/if}
-        <span class="truncate">{tab.title}</span>
+        <FileName name={tab.title} {path} />
       </button>
       <button
         class="icon-button h-5 w-5 group-hover:opacity-100 group-focus-within:opacity-100"
@@ -337,6 +343,7 @@
           <X size={14} />
         </button>
       {/if}
+      {#if location}<span id={description} hidden>{location}</span>{/if}
     </div>
   {/each}
 
