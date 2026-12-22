@@ -74,6 +74,8 @@ Hiranoa は「[知識の湖畔で、静かに読む。](design-concept.md)」と
 
 ## チェックリスト
 
+UI の変更時は[変更別の確認方法と全28項目のテスト](accessibility/verification.md)、配布前は[Windows リリース QA](releases/windows-accessibility-qa.md)から、影響を受ける操作を選ぶ。
+
 変更に関係する項目を選んで使う。ここはひな形のため空欄のままにする。未確認と対象外は理由を添えて区別し、判断の強さは[全28項目との対応表](accessibility/policy-3c.md)で確認する。
 
 ### 読書の継続性
@@ -147,4 +149,4 @@ Hiranoa は「[知識の湖畔で、静かに読む。](design-concept.md)」と
 
 ### 今後の進め方
 
-3-D で UI 変更時のレビュー、自動回帰テスト、Windows 実機確認の分担を決める。第4段階では[残る 10 項目の調査候補](accessibility/status-20261222-3b.md#残る課題と確認順)を順に扱う。まず Windows の拡大設定の併用と、キーボード・支援技術を使った一連の操作を優先する。
+[3-D の試行](accessibility/trial-20261222-3d.md)で、[開発規約](../.kiro/steering/conventions.md#アクセシビリティ)と既存の設計・差分レビューに確認方法を組み込んだ。第4段階では[残る 10 項目の調査候補](accessibility/status-20261222-3b.md#残る課題と確認順)のうち、Windows の拡大設定の併用とキーボード・支援技術を使った一連の操作を優先する。後者では[設定見出しのフォーカス枠](accessibility/trial-20261222-3d.md#設定見出しのフォーカス枠)も確認する。

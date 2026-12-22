@@ -76,6 +76,23 @@ async function position(driver, row, y) {
   })()`);
 }
 
+// WebView2 が公開する読み順を各親の childIds からたどる。
+async function accessibleCells(client) {
+  const { nodes } = await client.send("Accessibility.getFullAXTree");
+  const tables = nodes.filter((n) => !n.ignored && n.role.value === "table");
+  assert.equal(tables.length, 1);
+  const byId = new Map(nodes.map((n) => [n.nodeId, n]));
+  const cells = [];
+  function visit(node) {
+    if (!node.ignored && ["columnheader", "cell"].includes(node.role.value)) {
+      cells.push([node.role.value, node.name.value]);
+    }
+    for (const id of node.childIds ?? []) visit(byId.get(id));
+  }
+  visit(tables[0]);
+  return cells;
+}
+
 async function search(driver, client, word) {
   await press(client, "f", 70, CTRL, "KeyF");
   await driver.waitFor("document.activeElement.matches('.find-panel input')");
@@ -230,12 +247,27 @@ export async function verifyTableHeaders(driver, workDir) {
       driver,
       `document.querySelectorAll('${root} .table-scroll-area tbody tr').length===42`
     );
+    const expected = await driver.evaluate(`Array.from(
+      document.querySelectorAll('${root} table :is(th, td)'),
+      cell => [cell.matches('th') ? 'columnheader' : 'cell', cell.textContent.trim()]
+    )`);
+    assert.deepEqual(
+      expected.filter(([role]) => role === "columnheader"),
+      [
+        ["columnheader", "手帳"],
+        ["columnheader", "観測記録"],
+        ["columnheader", "撮影照合番号"],
+      ]
+    );
+    assert.equal(expected.filter(([role]) => role === "cell").length, 42 * 3);
+    assert.deepEqual(await accessibleCells(client), expected, "追従前の列名とセルの順序");
     await position(driver, 11, "t.tHead.getBoundingClientRect().height+3");
     const normal = await read();
     assert.equal(normal.bar, 0);
     assert.ok(
       Math.abs(normal.head) <= 1 && Math.abs(normal.line - 3) <= 1 && normal.headerCount === 1
     );
+    assert.deepEqual(await accessibleCells(client), expected, "追従中の列名とセルの順序");
     await position(driver, 41, 20);
     const end = await read();
     assert.ok(Math.abs(end.bottom - end.end) <= 1 && end.head < 0);
