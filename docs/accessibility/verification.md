@@ -75,7 +75,7 @@ ID がない操作にも設計原則を適用する。[文書内検索と履歴]
 | A11Y-021 | ドラッグの代替操作 | WebView2 [タブ順](../../app/e2e/tab-reorder.mjs)・[図・目次・通知](../../app/e2e/accessible-reading.mjs)でキーとクリックを別々に操作。Vitest [リサイズ境界](../../app/src/lib/components/ResizeHandle.test.ts)でキー調整 | パネル幅・分割位置の任意調整でドラッグが必要な場面 |
 | A11Y-022 | ボタンの操作領域 | 関連のみ。WebView2 [図・目次・通知](../../app/e2e/accessible-reading.mjs)で狭幅のボタン配置、[横長の表](../../app/e2e/wide-table-scroll.mjs)でクリック位置を確認 | 実際のタッチやマウスでの隣接ボタンの押し間違い |
 | A11Y-023 | ショートカットの変更 | 関連のみ。WebView2 [タブ順](../../app/e2e/tab-reorder.mjs)で固定キーとパレットを操作。割り当て変更は将来候補 | 補助機器との競合や同時押しの負担 |
-| A11Y-024 | 本文へ直接移動 | Vitest [本文操作](../../app/src/lib/actions/reading-view.test.ts)と WebView2 [本文復帰](../../app/e2e/document-focus.mjs)で F6・パレット、入力・設定中の抑止を確認 | 実際の読み上げの再開位置と画面の位置が合うか |
+| A11Y-024 | 本文へ直接移動 | Vitest [本文操作](../../app/src/lib/actions/reading-view.test.ts)と WebView2 [本文復帰](../../app/e2e/document-focus.mjs)で F6・パレット、入力・設定中の抑止、[目次移動中の F6](../../app/e2e/accessible-reading.mjs)で見出しと履歴を確認 | 拡大時も移動後に枠が見え、実際の読み上げの再開位置と画面の位置が合うか |
 
 ### 読み上げと聴覚
 

@@ -63,5 +63,5 @@ export function closeSearchAndFocus(pane: string) {
       : undefined;
   const block = focus?.preferred();
   search.closeSearch();
-  focus?.focus(block);
+  focus?.focus({ block });
 }

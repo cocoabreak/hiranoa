@@ -154,7 +154,7 @@ export function tableInset(view: TableView, top: number) {
 // 表のセルに直接移動するときは、列見出しと操作バーの補正を 1 回だけ行う。
 export function revealTableTarget(
   target: Element,
-  mode: "anchor" | "annotation" | "focus",
+  mode: "anchor" | "instant-anchor" | "annotation" | "focus",
   range?: Range
 ) {
   const view = tableView(target);

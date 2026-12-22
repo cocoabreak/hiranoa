@@ -50,7 +50,8 @@ export function readingFocus(
   current: () => boolean,
   visibleBlock: () => HTMLElement | undefined,
   lifetime: AbortSignal,
-  stopPendingMove?: () => void
+  stopPendingMove?: () => void,
+  completeJump?: () => HTMLElement | undefined
 ) {
   let destination: Destination | undefined;
   const clearRing = () => root.removeAttribute("data-reading-focus");
@@ -76,13 +77,19 @@ export function readingFocus(
     return blockOf(root, first);
   }
 
-  function focus(preferredBlock?: HTMLElement) {
+  function focus(afterSearch?: { block: HTMLElement | undefined }) {
     if (lifetime.aborted || !current() || hasFocusTrap() || !root.isConnected) return;
     stopPendingMove?.();
+    // 検索の終了では目次の移動を早送りしない。明示した移動先は途中で見えた候補より優先。
+    const heading = afterSearch ? undefined : completeJump?.();
     const active = document.activeElement;
-    if (active instanceof HTMLElement && active !== root && visible(root, active)) return;
-    const block = (preferredBlock ? blockOf(root, preferredBlock) : preferred()) ?? atTop();
-    const target = block ?? root;
+    if (!heading && active instanceof HTMLElement && active !== root && visible(root, active))
+      return;
+    const target =
+      heading ??
+      (afterSearch?.block ? blockOf(root, afterSearch.block) : preferred()) ??
+      atTop() ??
+      root;
     focusReadingTarget(target, lifetime);
     if (document.activeElement !== target) root.focus({ preventScroll: true });
     // ポインターでパレットや検索の閉じるボタンを押したときも移動先を示す。

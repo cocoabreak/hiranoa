@@ -510,6 +510,183 @@ describe("文書内検索からの復帰", () => {
 });
 
 describe("目次の明示選択とフォーカス", () => {
+  it.each([90, 370, 688])("移動中の F6 は位置 %i から選択した見出しへ一度で移る", async (top) => {
+    const { root, end, paneId } = setup();
+    const heading = vi.spyOn(end, "focus");
+    end.scrollIntoView = vi.fn((options) => {
+      root.scrollTop = typeof options === "object" && options.behavior === "instant" ? 690 : top;
+    });
+    const previous = root.querySelector("h2")!;
+    previous.tabIndex = -1;
+    previous.focus();
+    store.jump(paneId, end);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "F6" }));
+    focusDocument();
+    expect(root.scrollTop).toBe(690);
+    expect(end).toHaveFocus();
+    expect(root).toHaveAttribute("data-reading-focus");
+    expect(tocStore.activeId).toBe("end");
+    expect(sessionUiStateStore.getScroll("a", "rendered")).toBe(690);
+    focusDocument();
+    root.dispatchEvent(new Event("scrollend"));
+    await vi.advanceTimersByTimeAsync(400);
+    expect(heading).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+    expect(historyStore.entries).toHaveLength(2);
+    await navigateHistory(-1);
+    vi.advanceTimersByTime(100);
+    expect(root.scrollTop).toBe(90);
+    expect(historyCandidate(-1)).toBeUndefined();
+    await navigateHistory(1);
+    vi.advanceTimersByTime(100);
+    expect(root.scrollTop).toBe(690);
+  });
+
+  it.each(["scrollend", "PageDown", "wheel", "Tab", "pane", "replace"])(
+    "F6 直後の描画では残ったスクロールだけを補正する（%s）",
+    (next) => {
+      const { root, end, jumpTo, paneId, replace, goTo } = setup();
+      jumpTo(360);
+      const focus = vi.spyOn(end, "focus");
+      end.scrollIntoView = () => {
+        root.scrollTop = 690;
+      };
+      focusDocument();
+      expect(root.scrollTop).toBe(690);
+      if (next === "PageDown") root.dispatchEvent(new KeyboardEvent("keydown", { key: next }));
+      if (next === "wheel") root.dispatchEvent(new WheelEvent("wheel"));
+      if (next === "Tab") {
+        const link = document.createElement("a");
+        link.href = "#next";
+        root.append(link);
+        end.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+        link.focus();
+      }
+      if (next === "pane") {
+        workspaceStore.activate(workspaceStore.addPane()!);
+        workspaceStore.activate(paneId);
+      }
+      if (next === "replace") replace();
+      goTo(825);
+      vi.advanceTimersByTime(50);
+      expect(root.scrollTop).toBe(next === "scrollend" ? 690 : 825);
+      expect(focus).toHaveBeenCalledTimes(1);
+      if (next === "scrollend") {
+        expect(sessionUiStateStore.getScroll("a", "rendered")).toBe(690);
+        expect(historyStore.entries).toHaveLength(2);
+        expect(historyStore.entries[1].positions.rendered?.position.top).toBe(690);
+      }
+    }
+  );
+
+  it("一時目次での連続選択は最後の見出しに到着し、設定を閉じてもそこに戻る", async () => {
+    const { root, end, paneId, jumpTo } = setup();
+    jumpTo(300);
+    const next = document.createElement("h2");
+    next.id = "next";
+    next.getBoundingClientRect = () => new DOMRect(0, 1210 - root.scrollTop, 390, 35);
+    next.scrollIntoView = (options) => {
+      if (typeof options === "object" && options.behavior === "instant") root.scrollTop = 1190;
+    };
+    root.append(next);
+    end.tabIndex = -1;
+    end.focus();
+    store.jump(paneId, next, true);
+    // 2 回目の移動が始まる前に、1 回目の終了通知だけが届く。
+    root.dispatchEvent(new Event("scrollend"));
+    expect(root.scrollTop).toBe(300);
+    expect(historyStore.entries).toHaveLength(1);
+    focusDocument();
+    expect(next).toHaveFocus();
+    const dialog = document.createElement("div");
+    dialog.tabIndex = -1;
+    document.body.append(dialog);
+    const trap = focusTrap(dialog, { onEscape: vi.fn() });
+    try {
+      dialog.focus();
+      root.dispatchEvent(new Event("scrollend"));
+      await vi.advanceTimersByTimeAsync(400);
+      expect(dialog).toHaveFocus();
+    } finally {
+      trap.destroy();
+      dialog.remove();
+    }
+    expect(next).toHaveFocus();
+    expect(historyStore.entries).toHaveLength(2);
+    expect(historyCandidate(-1)?.location?.position.top).toBe(90);
+  });
+
+  it("検索を閉じても目次を早送りせず、続く F6 で選択先へ移る", () => {
+    const { root, end, paneId, jumpTo } = setup();
+    searchStore.openSearch();
+    jumpTo(105);
+    end.scrollIntoView = vi.fn(() => {
+      root.scrollTop = 690;
+    });
+    closeSearchAndFocus(paneId);
+    expect(root.scrollTop).toBe(105);
+    expect(end.scrollIntoView).not.toHaveBeenCalled();
+    focusDocument();
+    expect(end).toHaveFocus();
+  });
+
+  it("表内の見出しは操作バーの下へ即時移動し、表の横位置を保つ", () => {
+    const { root, paneId, end } = setup();
+    root.insertAdjacentHTML("beforeend", "<table><tr><td></td></tr></table>");
+    root.querySelector("td")!.append(end);
+    const tables = setupTableScroll(root, "ja", store.active(paneId)!.interrupt)!;
+    cleanups.push(tables.destroy);
+    const table = tableView(end)!;
+    Object.defineProperties(table.viewport, {
+      clientWidth: { value: 200 },
+      scrollWidth: { value: 520 },
+    });
+    table.viewport.getBoundingClientRect = () => new DOMRect(0, 0, 200, 200);
+    table.frame.getBoundingClientRect = () => new DOMRect(0, 0, 200, 1300);
+    table.measure();
+    Object.defineProperty(table.controls!.bar, "offsetHeight", { value: 40 });
+    end.getBoundingClientRect = () =>
+      new DOMRect(390 - table.viewport.scrollLeft, 710 - root.scrollTop, 48, 20);
+    root.scrollTo = (opts) => {
+      if (typeof opts === "object" && opts.behavior === "instant")
+        root.scrollTop = opts.top ?? root.scrollTop;
+    };
+    store.jump(paneId, end);
+    const left = table.viewport.scrollLeft;
+    expect(left).toBeGreaterThan(0);
+    focusDocument();
+    expect(end).toHaveFocus();
+    expect(table.viewport.scrollLeft).toBe(left);
+    expect(end.getBoundingClientRect().top).toBe(44);
+  });
+
+  it.each(["wheel", "PageDown", "pane", "hidden", "transparent", "removed", "replace"])(
+    "%s の後の F6 で古い目次移動を再開しない",
+    async (kind) => {
+      const { root, end, paneId, jumpTo, replace } = setup();
+      jumpTo(105);
+      end.scrollIntoView = vi.fn();
+      if (kind === "wheel") root.dispatchEvent(new WheelEvent("wheel"));
+      if (kind === "PageDown") root.dispatchEvent(new KeyboardEvent("keydown", { key: kind }));
+      if (kind === "pane") {
+        workspaceStore.activate(workspaceStore.addPane()!);
+        workspaceStore.activate(paneId);
+      }
+      if (kind === "hidden") end.hidden = true;
+      if (kind === "transparent") {
+        end.style.opacity = "0";
+        end.checkVisibility = (options) => !options?.opacityProperty;
+      }
+      if (kind === "removed") end.remove();
+      if (kind === "replace") replace();
+      focusDocument();
+      await vi.advanceTimersByTimeAsync(400);
+      expect(end.scrollIntoView).not.toHaveBeenCalled();
+      expect(root.scrollTop).toBe(105);
+      if (kind === "replace") expect(root.contains(document.activeElement)).toBe(false);
+      else expect(root.querySelector("h2")).toHaveFocus();
+    }
+  );
+
   it("到着してから見出しに1回だけ渡し、次の移動で仮の tabindex を外す", async () => {
     const { root, end, jumpTo } = setup();
     const focus = vi.spyOn(end, "focus");
