@@ -10,7 +10,9 @@
 
 2026-12-22 に第3段階 3-C で[アクセシビリティ基本方針を採用](../docs/decisions/ADR-012-20261222-アクセシビリティ基本方針.md)した。[ガイドライン](../docs/accessibility.md)に 6 つの設計原則と 3 段階の判断基準を、[全 28 項目との対応表](../docs/accessibility/policy-3c.md)に変更時の判断例をまとめた。
 
-次の 3-D では、UI 変更時のレビュー、自動回帰テスト、Windows 実機確認の分担を決める。第4段階では[一部対応 5 件と追加確認 5 件](../docs/accessibility/status-20261222-3b.md#残る課題と確認順)のうち、Windows の拡大設定の併用とキーボード・支援技術による一連の操作を優先する。
+3-D では[変更別の確認方法](../docs/accessibility/verification.md)を開発規約と既存レビューに組み込み、[Windows リリース QA](../docs/releases/windows-accessibility-qa.md)の手順を[開発版で試行](../docs/accessibility/trial-20261222-3d.md)した。
+
+第4段階では[一部対応 5 件と追加確認 5 件](../docs/accessibility/status-20261222-3b.md#残る課題と確認順)のうち、Windows の拡大設定の併用とキーボード・支援技術による一連の操作を優先する。3-D で見つけた[ダークテーマの設定見出しの枠](../docs/accessibility/trial-20261222-3d.md#設定見出しのフォーカス枠)も対象に含める。Tab・Shift+Tab で開閉前後の位置を見分けられるか確認する。
 
 [3-A](../docs/accessibility/status-20261220-3a.md)から[3-B 改善後](../docs/accessibility/status-20261222-3b.md)までの変化を記録した。[3-B の改善候補](../docs/accessibility/assessment-20261220-3b.md#残る課題と優先順位)は[9 件すべて実装済み](../docs/accessibility/status-20261222-3b.md#9件の改善と検証)で、[検索後の復帰を含む 3-B の完了を確認](../docs/accessibility/assessment-20261222-3b-completion.md)した。
 

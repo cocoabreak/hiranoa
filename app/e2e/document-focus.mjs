@@ -18,6 +18,41 @@ const input = ".find-panel input";
 const hit = "船着き場";
 const paragraph = `${active}.matches('.document-content p') && ${active}.textContent.includes('${hit}')`;
 
+async function verifyReadingPreferences(driver, client, top) {
+  const dialog = '[role="dialog"][aria-labelledby="settings-dialog-title"]';
+  const summary = `${active}.matches('summary') && ${active}.textContent.trim() === '本文の読みやすさ'`;
+  for (const firstOpen of [true, false]) {
+    await press(client, ",", 188, CTRL, "Comma");
+    await driver.waitFor(`!!${active}.closest('${dialog}')`);
+    // 初期位置から Tab で到達できることも検査する。ダイアログの外には出ない。
+    const limit = await driver.evaluate(
+      `document.querySelectorAll('${dialog} :is(summary, button, input, select, textarea, [tabindex])').length`
+    );
+    for (let i = 0; i < limit && !(await driver.evaluate(summary)); i++) {
+      await press(client, "Tab", 9);
+      assert.ok(await driver.evaluate(`!!${active}.closest('${dialog}')`));
+    }
+    assert.ok(await driver.evaluate(summary), "本文の読みやすさに Tab で到達");
+    assert.ok(await driver.evaluate(`${active}.closest('details').open`), "設定を開くたびに展開");
+    assert.equal(
+      await driver.evaluate(
+        `[...${active}.closest('details').querySelectorAll('select')].filter(field => field.getClientRects().length).length`
+      ),
+      3,
+      "行間・文字間隔・本文幅の上限を表示"
+    );
+    if (firstOpen) {
+      await press(client, "Enter", 13);
+      await driver.waitFor(`${summary} && !${active}.closest('details').open`);
+      await press(client, "F6", 117);
+      assert.ok(await driver.evaluate(summary), "設定の背後へ移動しない");
+    }
+    await press(client, "Escape", 27);
+    await driver.waitFor(`!document.querySelector('${dialog}') && ${paragraph}`);
+    assert.equal(await driver.evaluate(`${root}.scrollTop`), top);
+  }
+}
+
 export async function verifyDocumentFocus(driver, workDir) {
   await driver.evaluate("window.__e2e.resetSession()");
   const client = await driver.connect();
@@ -161,6 +196,7 @@ export async function verifyDocumentFocus(driver, workDir) {
     await driver.waitFor(`${paragraph} && !document.querySelector('#picker-results')`);
     assert.equal(await driver.evaluate(`getComputedStyle(${active}).outlineWidth`), "2px");
     assert.equal(await driver.evaluate(`${root}.scrollTop`), quoted);
+    await verifyReadingPreferences(driver, client, quoted);
 
     // 一時パネルを閉じる。画面外の引用には戻らない。
     await resize(580);
