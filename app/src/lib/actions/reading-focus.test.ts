@@ -36,7 +36,7 @@ describe("現在の閲覧箇所へのフォーカス", () => {
     const target = focus.preferred();
     mark.replaceWith(...mark.childNodes);
     const spy = vi.spyOn(paragraph, "focus");
-    focus.focus(target);
+    focus.focus({ block: target });
     expect(spy).toHaveBeenCalledWith({ preventScroll: true });
     expect(paragraph).toHaveFocus();
     expect(paragraph).toHaveAttribute("tabindex", "-1");

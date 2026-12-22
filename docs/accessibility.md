@@ -40,7 +40,7 @@ Hiranoa は「[知識の湖畔で、静かに読む。](design-concept.md)」と
 | 変更する場面 | 守ること | どこで判断するか |
 | --- | --- | --- |
 | [文書内検索](../.kiro/specs/in-file-search-history/requirements.md) | Esc で検索先に残る。履歴対象の文書で検索により本文が縦に移動し、閉じた後も起点から離れていれば「戻る」1 回で元の行へ戻れる | 一度も移動しなかった場合や、閉じた時点で起点に戻った場合は履歴を増やさない。内蔵サンプルは履歴の対象外。 |
-| [本文への復帰](../.kiro/specs/document-focus-accessibility/requirements.md) | F6 で操作中の本文へフォーカスを移し、表示位置と検索を保つ | 履歴を戻る操作とは区別する。ダイアログや編集中のメモから背後へ移さない。 |
+| [本文への復帰](../.kiro/specs/document-focus-accessibility/requirements.md) | F6 で操作中の本文へフォーカスを移し、表示位置と検索を保つ。[目次からの移動中](../.kiro/specs/toc-jump-document-focus/requirements.md)だけは選んだ見出しまで進める | 履歴を戻る操作とは区別する。ダイアログや編集中のメモから背後へ移さない。 |
 | [タブの並べ替え](../.kiro/specs/tab-reorder-accessibility/requirements.md) | 表示する文書や閲覧位置を変えずに順序を変えられる | キーだけとクリックだけでそれぞれ試す。同じペイン、同じグループ内という制約も維持する。 |
 | [横長の表](../.kiro/specs/wide-table-scroll/requirements.md) | 右端のセルの後も次の段落を左端から読める | 表の横移動を本文から分離する。列見出しの対応と、前後のフォーカス移動も確かめる。 |
 | [本文の読みやすさ](../.kiro/specs/reading-layout/requirements.md) | 幅の変更で折り返しが変わっても、同じ一節から読める | 変更前に見えた文字を目印にする。コードや数式の固有の文字組み、各ペインの位置も守る。 |
@@ -149,4 +149,4 @@ UI の変更時は[変更別の確認方法と全28項目のテスト](accessibi
 
 ### 今後の進め方
 
-[3-D の試行](accessibility/trial-20261222-3d.md)で、[開発規約](../.kiro/steering/conventions.md#アクセシビリティ)と既存の設計・差分レビューに確認方法を組み込んだ。試行で見つかった[設定見出しのフォーカス枠](../.kiro/specs/settings-summary-focus/tasks.md)を改善した。[第4段階 4-A](accessibility/assessment-20261222-4a.md)で Windows の拡大設定を併用し、長い名前の識別と目次移動中のフォーカスを[次の調査](accessibility/status-20261222-3b.md#残る課題と確認順)に引き継いだ。
+[3-D の試行](accessibility/trial-20261222-3d.md)で、[開発規約](../.kiro/steering/conventions.md#アクセシビリティ)と既存の設計・差分レビューに確認方法を組み込んだ。試行で見つかった[設定見出しのフォーカス枠](../.kiro/specs/settings-summary-focus/tasks.md)を改善した。[第4段階 4-A](accessibility/assessment-20261222-4a.md)で Windows の拡大設定を併用して見つかった[目次移動中のフォーカス](../.kiro/specs/toc-jump-document-focus/tasks.md)を改善した。長い名前の識別と目次移動時の発話を[次の調査](accessibility/status-20261222-3b.md#残る課題と確認順)に引き継いだ。

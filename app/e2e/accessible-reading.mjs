@@ -153,6 +153,44 @@ async function outlineFocus(driver, client, open) {
       document.activeElement.tabIndex===-1`);
   };
   // 移動中の見出しを通過した後も、目次と本文の現在地が一致する。
+  await follow("岸辺の記録");
+  const body = "document.querySelector('.document-content')";
+  const from = await driver.evaluate(`${body}.scrollTop`);
+  const target = "午後の読み合わせ";
+  await driver.evaluate(`document.querySelector('${outline(target)}').focus()`);
+  await press(client, "Enter", 13);
+  // 到着を待ってから F6 を押すと、移動途中のセルに残る回帰を検出できない。
+  await driver.evaluate(`window.addEventListener("keydown", event => {
+    const heading = [...${body}.querySelectorAll("h2")].find(h => h.textContent === "${target}");
+    window.__beforeHeading = event.key === "F6" &&
+      heading.getBoundingClientRect().top >= ${body}.getBoundingClientRect().bottom;
+  }, { once: true, capture: true })`);
+  await driver.waitFor(`${body}.scrollTop > ${from}`, { intervalMs: 10 });
+  await press(client, "F6", 117);
+  assert.equal(await driver.evaluate("window.__beforeHeading"), true);
+  await driver.evaluate("delete window.__beforeHeading");
+  const onHeading = `document.activeElement.matches('.markdown-body h2') &&
+    document.activeElement.textContent === '${target}' &&
+    getComputedStyle(document.activeElement).outlineStyle === 'solid'`;
+  assert.equal(await driver.evaluate(onHeading), true);
+  // 拡大時に、次の描画で見出しだけが画面外に流れることがあった。
+  await driver.evaluate(
+    "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+  );
+  assert.equal(
+    await driver.evaluate(`${onHeading} &&
+      document.activeElement.getBoundingClientRect().top >= ${body}.getBoundingClientRect().top &&
+      document.activeElement.getBoundingClientRect().bottom <= ${body}.getBoundingClientRect().bottom`),
+    true
+  );
+  const to = await driver.evaluate(`${body}.scrollTop`);
+  await press(client, "F6", 117);
+  // 復元位置が安定して履歴が確定するまで「進む」は使えない。
+  const forward = "document.querySelector('#nav-forward-detail')";
+  await press(client, "ArrowLeft", 37, 1);
+  await driver.waitFor(`!!${forward} && Math.abs(${body}.scrollTop - ${from}) < 2`);
+  await press(client, "ArrowRight", 39, 1);
+  await driver.waitFor(`!${forward} && Math.abs(${body}.scrollTop - ${to}) < 2`);
   await follow("午後の読み合わせ");
   await follow("午後の読み合わせ");
   assert.equal(
