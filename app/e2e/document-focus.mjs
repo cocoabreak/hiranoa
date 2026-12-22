@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
+import { contrast } from "./color-visibility.mjs";
 import {
   clickPaletteCommand,
   evaluatePrint,
@@ -21,6 +22,30 @@ const paragraph = `${active}.matches('.document-content p') && ${active}.textCon
 async function verifyReadingPreferences(driver, client, top) {
   const dialog = '[role="dialog"][aria-labelledby="settings-dialog-title"]';
   const summary = `${active}.matches('summary') && ${active}.textContent.trim() === '本文の読みやすさ'`;
+  const checkRing = async () => {
+    assert.ok(
+      await driver.evaluate(`${summary} && ${active}.matches(':focus-visible')`),
+      "本文の読みやすさにキーボードフォーカスがある"
+    );
+    const { outline, width, color, background, forced, fits } = await driver.evaluate(`(() => {
+      const el = document.activeElement, style = getComputedStyle(el);
+      const rect = el.getBoundingClientRect(), main = el.closest('main');
+      const view = main.getBoundingClientRect();
+      const edge = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+      return {
+        outline: style.outlineStyle, width: style.outlineWidth, color: style.outlineColor,
+        background: getComputedStyle(el.closest('${dialog}')).backgroundColor,
+        forced: matchMedia('(forced-colors: active)').matches,
+        fits: rect.top - edge >= view.top && rect.bottom + edge <= view.top + main.clientHeight &&
+          rect.left - edge >= view.left && rect.right + edge <= view.left + main.clientWidth
+      };
+    })()`);
+    if (!forced) {
+      assert.ok(contrast(color, background) >= 3, `設定見出しの枠: ${color} / ${background}`);
+    }
+    assert.deepEqual([outline, width], ["solid", "2px"]);
+    assert.ok(fits, "設定見出しの枠がスクロール領域に収まる");
+  };
   for (const firstOpen of [true, false]) {
     await press(client, ",", 188, CTRL, "Comma");
     await driver.waitFor(`!!${active}.closest('${dialog}')`);
@@ -32,7 +57,7 @@ async function verifyReadingPreferences(driver, client, top) {
       await press(client, "Tab", 9);
       assert.ok(await driver.evaluate(`!!${active}.closest('${dialog}')`));
     }
-    assert.ok(await driver.evaluate(summary), "本文の読みやすさに Tab で到達");
+    await checkRing();
     assert.ok(await driver.evaluate(`${active}.closest('details').open`), "設定を開くたびに展開");
     assert.equal(
       await driver.evaluate(
@@ -42,8 +67,17 @@ async function verifyReadingPreferences(driver, client, top) {
       "行間・文字間隔・本文幅の上限を表示"
     );
     if (firstOpen) {
+      await press(client, "Tab", 9);
+      assert.ok(
+        await driver.evaluate(`${active}.matches("select") &&
+        getComputedStyle(${active}.closest('details').querySelector('summary')).outlineStyle === 'none'`),
+        "設定項目に移ると見出しの枠が消える"
+      );
+      await press(client, "Tab", 9, SHIFT);
+      await checkRing();
       await press(client, "Enter", 13);
       await driver.waitFor(`${summary} && !${active}.closest('details').open`);
+      await checkRing();
       await press(client, "F6", 117);
       assert.ok(await driver.evaluate(summary), "設定の背後へ移動しない");
     }

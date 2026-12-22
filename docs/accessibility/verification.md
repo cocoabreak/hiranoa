@@ -46,7 +46,7 @@ ID がない操作にも設計原則を適用する。[文書内検索と履歴]
 | --- | --- | --- | --- |
 | A11Y-001 | Windows コントラストテーマ | WebView2 [配色](../../app/e2e/color-visibility.mjs)・[列見出し](../../app/e2e/table-headers.mjs)で強制配色を模擬し、目印・罫線・枠を検査 | 実際のコントラストテーマで操作部と無効状態を見分けられるか |
 | A11Y-002 | 色以外の手掛かり | Vitest [検索欄](../../app/src/lib/components/SearchBar.svelte.test.ts)で現在の一致を識別。WebView2 [フォーカス](../../app/e2e/focus-visibility.mjs)でペイン、[配色](../../app/e2e/color-visibility.mjs)で目印を確認 | 通常配色で注釈・リンク・検索が重なっても区別できるか |
-| A11Y-003 | 通常配色の明暗差 | WebView2 [配色](../../app/e2e/color-visibility.mjs)で行番号、図の矢印、拡大操作バーの明暗差を計測 | 未測定の文字・背景や実画面での視認性 |
+| A11Y-003 | 通常配色の明暗差 | WebView2 [配色](../../app/e2e/color-visibility.mjs)で行番号、図の矢印、拡大操作バー、[本文復帰](../../app/e2e/document-focus.mjs)で「本文の読みやすさ」の枠と背景の明暗差を計測 | 未測定の文字・背景や実画面での視認性 |
 | A11Y-004 | 本文の文字拡大 | WebView2 [閲覧位置](../../app/e2e/reading-position.mjs)で本文 200% 時の行位置、[横長の表](../../app/e2e/wide-table-scroll.mjs)で分割時の段落を検査 | 別の書体・表示倍率と併用したときの欠け |
 | A11Y-005 | UI 全体の拡大 | 関連のみ。WebView2 [横長の表](../../app/e2e/wide-table-scroll.mjs)は狭幅と本文拡大を組み合わせる | Windows のテキストサイズと表示倍率の併用は実設定で確認 |
 | A11Y-011 | 色覚に配慮した配色 | 関連のみ。WebView2 [配色](../../app/e2e/color-visibility.mjs)は目印の形と色を検査 | 色を区別しにくい状況で引用を探し出せるか |
@@ -71,7 +71,7 @@ ID がない操作にも設計原則を適用する。[文書内検索と履歴]
 | ID | 項目 | 自動テストで確認する範囲 | 実機・利用者に残る確認 |
 | --- | --- | --- | --- |
 | A11Y-006 | キーボードのみでの操作 | Vitest [リサイズ境界](../../app/src/lib/components/ResizeHandle.test.ts)でキー入力と確定値。WebView2 [ツリー](../../app/e2e/explorer-tree.mjs)・[本文復帰](../../app/e2e/document-focus.mjs)・[図・目次・通知](../../app/e2e/accessible-reading.mjs)で各経路 | OS のフォルダー選択から検索・図・本文復帰までの一連のキー操作 |
-| A11Y-020 | フォーカスの視認性 | Vitest [ダイアログ](../../app/src/lib/actions/focus-trap.test.ts)で循環と復帰。WebView2 [フォーカス](../../app/e2e/focus-visibility.mjs)で枠、[本文復帰](../../app/e2e/document-focus.mjs)で設定の開閉と本文復帰 | 拡大時にも現在の枠を見失わず、逆方向にも操作できるか |
+| A11Y-020 | フォーカスの視認性 | Vitest [ダイアログ](../../app/src/lib/actions/focus-trap.test.ts)で循環と復帰。WebView2 [フォーカス](../../app/e2e/focus-visibility.mjs)で枠、[本文復帰](../../app/e2e/document-focus.mjs)で正逆の Tab 移動と折りたたみ後の設定見出しの枠、本文復帰を検査 | 拡大時にも現在の枠を見失わず、逆方向にも操作できるか |
 | A11Y-021 | ドラッグの代替操作 | WebView2 [タブ順](../../app/e2e/tab-reorder.mjs)・[図・目次・通知](../../app/e2e/accessible-reading.mjs)でキーとクリックを別々に操作。Vitest [リサイズ境界](../../app/src/lib/components/ResizeHandle.test.ts)でキー調整 | パネル幅・分割位置の任意調整でドラッグが必要な場面 |
 | A11Y-022 | ボタンの操作領域 | 関連のみ。WebView2 [図・目次・通知](../../app/e2e/accessible-reading.mjs)で狭幅のボタン配置、[横長の表](../../app/e2e/wide-table-scroll.mjs)でクリック位置を確認 | 実際のタッチやマウスでの隣接ボタンの押し間違い |
 | A11Y-023 | ショートカットの変更 | 関連のみ。WebView2 [タブ順](../../app/e2e/tab-reorder.mjs)で固定キーとパレットを操作。割り当て変更は将来候補 | 補助機器との競合や同時押しの負担 |
