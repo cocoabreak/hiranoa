@@ -31,6 +31,10 @@ To find documents that link to the page you are reading, open **Links** in the s
 2. Choose **Add condition**, enter `tags` as the property, select **Value equals**, and enter `mermaid` as the value. Add a second condition with `lang` as the property, **Value equals**, and `en` as the value.
 3. Read the descriptions in the results. Open **View diagrams and images** to enlarge a diagram, **Settings** to change its default layout, or **Print and export** to save it as a PNG. Change `en` to `ja` to see the same three chapters in Japanese.
 
+## Tell tabs with the same name apart
+
+Use `Tab` or `Shift+Tab` to focus a tab name and check its location. When tabs in the same pane share a name, your screen reader reads the part of the folder path that distinguishes them first. For example, if both files are named `README.md` and both are in folders named `docs`, you hear `A/docs` or `B/docs`. Keep listening to hear the full folder path.
+
 ## Read two documents side by side
 
 1. Open the document you want to keep on the left.
