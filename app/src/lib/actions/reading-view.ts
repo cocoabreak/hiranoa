@@ -30,6 +30,7 @@ interface ViewOptions {
   current(): boolean;
   onNavigate(source?: "search"): void;
   stopPendingSearch?: () => void;
+  onHeadingReminder?: (id: string | null) => void;
 }
 
 // 本文の差し替えごとに作り直す。タイマーや監視はこのビューだけの所有物。
@@ -66,7 +67,7 @@ export function mountReadingView(options: ViewOptions) {
 
   const handlers = new AbortController();
   const foreground = () => visible() && workspaceStore.activePaneId === paneId;
-  const focus = headingFocus(root, foreground, toc.setActiveId);
+  const focus = headingFocus(root, foreground, toc.setActiveId, options.onHeadingReminder);
 
   // 本文では見出し以外の要素も同じ ID を持ち得る。原文のアンカーは抽出順の ID。
   function outlineHeading(logical: string) {
@@ -368,7 +369,7 @@ export function mountReadingView(options: ViewOptions) {
       positions.visibleBlock,
       handlers.signal,
       options.stopPendingSearch,
-      { arrived: focus.arrived, complete: () => finishJump("command") }
+      { arrived: focus.arrived, complete: () => finishJump("command"), remind: focus.remind }
     ),
     tabId: tab.id,
     documentId: documentIdentity(tab),

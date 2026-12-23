@@ -41,12 +41,23 @@ export function revealHeading(root: HTMLElement, element: HTMLElement) {
 export function headingFocus(
   root: HTMLElement,
   current: () => boolean,
-  onArrival: (id: string) => void
+  onArrival: (id: string) => void,
+  onReminder?: (id: string | null) => void
 ) {
   let pending: AbortController | undefined;
   let arrived: HTMLElement | undefined;
+  let reminder: AbortController | undefined;
+  let announced = false;
   const lifetime = new AbortController();
+  // パレットからの復帰先は残し、自動で移った見出しの聞き直しだけを解除する。
+  function clearReminder() {
+    reminder?.abort();
+    reminder = undefined;
+    if (announced) onReminder?.(null);
+    announced = false;
+  }
   function cancel() {
+    clearReminder();
     pending?.abort();
     pending = undefined;
     arrived = undefined;
@@ -86,10 +97,21 @@ export function headingFocus(
       if (drawer) root.focus({ preventScroll: true });
       return;
     }
-    if (confirm(element)) focusReadingTarget(element, lifetime.signal);
+    if (!confirm(element)) return;
+    focusReadingTarget(element, lifetime.signal);
+    if (!onReminder || document.activeElement !== element) return;
+    reminder = new AbortController();
+    const { signal } = reminder;
+    element.addEventListener("blur", clearReminder, { signal });
+    root.addEventListener("scroll", clearReminder, { signal });
   }
   return {
     arrived: () => arrived,
+    remind() {
+      if (!reminder || announced || !arrived || document.activeElement !== arrived) return;
+      announced = true;
+      onReminder?.(arrived.id);
+    },
     request,
     confirm,
     arrive,

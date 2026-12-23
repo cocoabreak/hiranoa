@@ -91,6 +91,26 @@
   const documentAnchorStore = untrack(() => shareddocumentAnchorStore.forPane(paneId));
 
   const m = $derived(i18n.m);
+  let headingReminder = $state("");
+
+  $effect(() => {
+    // 以前のペイン名を別の言語で再通知しない。
+    void i18n.locale;
+    headingReminder = "";
+  });
+
+  function onHeadingReminder(id: string | null) {
+    if (!id) {
+      // タブの切り替えで見出しを取り除く最中にも blur が同期的に発生する。
+      untrack(() => (headingReminder = ""));
+      return;
+    }
+    const name = tocStore.headings.find((heading) => heading.id === id)?.text;
+    if (!name) return;
+    const panes = workspaceStore.paneIds;
+    const pane = panes[0] === paneId ? m.split.left : m.split.right;
+    headingReminder = panes.length > 1 ? m.toc.arrival(pane, name) : name;
+  }
 
   const renderSession = createMarkdownRenderSession();
   const renderMarkdown = renderSession.render;
@@ -265,6 +285,7 @@
             !isLoading &&
             !renderError,
           onNavigate: cancelNavigation,
+          onHeadingReminder,
           stopPendingSearch: () => {
             if (searchStore.open) cancelSearchMove();
           },
@@ -949,6 +970,9 @@
     </div>
   {/if}
 
+  <span class="sr-only" role="status" aria-atomic="true" lang={i18n.locale} data-heading-reminder
+    >{headingReminder}</span
+  >
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <div
     bind:this={contentEl}

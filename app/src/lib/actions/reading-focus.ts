@@ -51,7 +51,11 @@ export function readingFocus(
   visibleBlock: () => HTMLElement | undefined,
   lifetime: AbortSignal,
   stopPendingMove?: () => void,
-  outline?: { arrived(): HTMLElement | undefined; complete(): HTMLElement | undefined }
+  outline?: {
+    arrived(): HTMLElement | undefined;
+    complete(): HTMLElement | undefined;
+    remind(): void;
+  }
 ) {
   let destination: Destination | undefined;
   const clearRing = () => root.removeAttribute("data-reading-focus");
@@ -86,8 +90,11 @@ export function readingFocus(
     const heading = afterSearch || arrived ? undefined : outline?.complete();
     const active = document.activeElement;
     if (!heading && active instanceof HTMLElement && active !== root && visible(root, active)) {
-      // 目次から既に到着した見出しではフォーカスを移し直さず、直接移動の表示だけを付ける。
-      if (!afterSearch && isReadingTarget(active)) root.toggleAttribute("data-reading-focus", true);
+      // 到着済みの見出しはフォーカスを移し直さず、明示的な聞き直しに応じる。
+      if (!afterSearch && isReadingTarget(active)) {
+        root.toggleAttribute("data-reading-focus", true);
+        if (active === arrived) outline?.remind();
+      }
       return;
     }
     // パレットの入力欄へ移ると見出しはフォーカスを失う。到着済みなら再スクロールせずに戻す。

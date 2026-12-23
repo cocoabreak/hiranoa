@@ -16,7 +16,7 @@
 
 [第4段階 4-A の実機調査](../docs/accessibility/assessment-20261222-4a.md)で見つかった[目次移動中の F6](specs/toc-jump-document-focus/tasks.md)、[長い名前の識別](specs/long-file-name-accessibility/tasks.md)、[再起動後の読書位置](specs/session-reading-position/tasks.md)を改善した。続いて[エクスプローラーの全文表示](specs/explorer-full-name-hover/tasks.md)と[本文のフォーカス表示](specs/document-focus-visibility/tasks.md)を改善した。手動再評価で 3 場面とも ◎ となり、**[4-A-12 で 4-A を完了](../docs/accessibility/status-20261223-4a.md)**。Windows の拡大設定で確認した範囲で 005 を対応済みに変更し、020・024 は対応済みを維持した。
 
-- [4-B-1〜4-B-5 の実機調査](../docs/accessibility/assessment-20261223-4b.md)を実施。[タブ切り替え後の文書名と位置の通知](specs/tab-switch-announcement/tasks.md)を実装。006・007 は一部対応を維持。次は[改善候補の優先順位](../docs/accessibility/assessment-20261223-4b.md#4-b-5-評価と改善候補の優先順位)に沿って、目次到着後の見出しの発話を確認する。同名タブの識別、フォルダー選択後のツリー、起動時の復元案内も候補に残す。
+- [4-B-1〜4-B-5 の実機調査](../docs/accessibility/assessment-20261223-4b.md)を実施。[タブ切り替え後の文書名と位置の通知](specs/tab-switch-announcement/tasks.md)と[目次到着後の見出し名の聞き直し](specs/toc-arrival-announcement/tasks.md)を実装。006・007 は一部対応を維持。次は[優先順位3の同名タブの親フォルダー](../docs/accessibility/assessment-20261223-4b.md#4-b-5-評価と改善候補の優先順位)を調べる。フォルダー選択後のツリー、起動時の復元案内に加え、ナレーターで見出し直後の段落を飛ばす場合を追う。
 - Windows のコントラストテーマを実際に適用し、ツリーの行と本文の枠・目印を確認する。
 - [横長の表](../docs/accessibility/assessment-20261223-4a-follow-up.md#4-a-6-横長の表の照合)では列見出しの追従条件を維持し、横移動時に時刻の取り違えや列名の探し直しが生じたら再検討する。
 

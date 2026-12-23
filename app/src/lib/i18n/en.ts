@@ -315,6 +315,7 @@ export const en: typeof ja = {
     openToc: "Open outline",
   },
   toc: {
+    arrival: (pane: string, name: string) => `${pane}, ${name}`,
     metadata: "Metadata",
     emptyPrompt: "Open a file to see its outline",
     outlineLimited: "This document has many headings; the outline shows the first 2,000.",

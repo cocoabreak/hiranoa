@@ -143,6 +143,7 @@ async function lightbox(driver, client) {
 }
 
 async function outlineFocus(driver, client, open) {
+  const reminder = "document.querySelector('[data-heading-reminder]')";
   const follow = async (title, selector = "h2", space = false) => {
     await driver.waitFor(`!!document.querySelector('${outline(title)}')`);
     await driver.evaluate(`document.querySelector('${outline(title)}').focus()`);
@@ -191,6 +192,7 @@ async function outlineFocus(driver, client, open) {
   );
   const to = await driver.evaluate(`${body}.scrollTop`);
   await press(client, "F6", 117);
+  assert.equal(await driver.evaluate(`${reminder}.textContent`), "");
   // 復元位置が安定して履歴が確定するまで「進む」は使えない。
   const forward = "document.querySelector('#nav-forward-detail')";
   await press(client, "ArrowLeft", 37, 1);
@@ -208,12 +210,18 @@ async function outlineFocus(driver, client, open) {
     driver.evaluate(`[${body}.scrollTop, ${body}.clientWidth,
     ${body}.clientHeight, ${body}.scrollWidth, ${body}.scrollHeight]`);
   const before = await layout();
+  assert.equal(await driver.evaluate(`${reminder}.textContent`), "");
   await press(client, "F6", 117);
+  await driver.waitFor(`${reminder}.textContent === '${target}' &&
+    ${reminder}.lang === 'ja' && ${reminder}.getAttribute('role') === 'status' &&
+    ${reminder}.getAttribute('aria-atomic') === 'true' &&
+    document.activeElement.nextElementSibling?.textContent.startsWith('午後二時、湖の東側')`);
   assert.ok(await driver.evaluate(onHeading));
   assert.deepEqual(await layout(), before);
   await press(client, "PageDown", 34);
   await driver.waitFor(`document.activeElement.getBoundingClientRect().bottom <
     ${body}.getBoundingClientRect().top`);
+  assert.equal(await driver.evaluate(`${reminder}.textContent`), "");
   assert.ok(await driver.evaluate(onHeading));
   await driver.evaluate(`document.querySelector('${outline(target)}').focus()`);
   assert.ok(await driver.evaluate(`!${body}.hasAttribute('data-reading-focus')`));
@@ -222,6 +230,8 @@ async function outlineFocus(driver, client, open) {
   await press(client, "j", 74, CTRL, "KeyJ");
   await follow("写真の仕分け");
   await driver.waitFor("!document.querySelector('#toc-drawer')");
+  await press(client, "F6", 117);
+  await driver.waitFor(`${reminder}.textContent === '写真の仕分け'`);
   await press(client, "j", 74, CTRL, "KeyJ");
   await driver.waitFor("!!document.querySelector('#toc-drawer .outline-entry')");
   await press(client, "Escape", 27);
@@ -237,6 +247,7 @@ async function outlineFocus(driver, client, open) {
   await clickPaletteCommand(driver, client, "view.focusDocument");
   await driver.waitFor(`document.activeElement.matches('.markdown-body h2') &&
     document.activeElement.textContent === '付録' && ${marked}`);
+  assert.equal(await driver.evaluate(`${reminder}.textContent`), "");
   await follow("鳥の記録", "h2", true);
   assert.equal(
     await driver.evaluate("document.querySelectorAll('.markdown-body details[open]').length"),
@@ -372,6 +383,36 @@ async function sourceSearchSpeech(driver, client, open) {
   await driver.waitFor("!document.querySelector('.find-panel')");
 }
 
+async function splitHeadingReminder(driver, client, open) {
+  await language(driver, "en");
+  await viewport(client, 1480, 800);
+  await press(client, "\\", 220, CTRL, "Backslash");
+  await driver.waitFor("!!document.querySelector('.pane-active:last-child .markdown-body h1')");
+  await open("review.md", "# Notes\n\n## Afternoon **review**\n\nThe group met at two.");
+  await driver.waitFor(`!!document.querySelector('${outline("Afternoon review")}')`);
+  await driver.evaluate(`document.querySelector('${outline("Afternoon review")}').focus()`);
+  await press(client, "Enter", 13);
+  await driver.waitFor("document.activeElement.matches('.pane-active .markdown-body h2')");
+  await press(client, "F6", 117);
+  await driver.waitFor(`document.querySelector('.pane-active [data-heading-reminder][lang=en]')?.textContent === 'Right pane, Afternoon review' &&
+    document.querySelector('.viewer-pane:first-child [data-heading-reminder]')?.textContent === '' &&
+    document.activeElement.nextElementSibling?.textContent === 'The group met at two.'`);
+  await language(driver, "ja");
+  await driver.waitFor(
+    "document.querySelector('.pane-active [data-heading-reminder][lang=ja]')?.textContent === ''"
+  );
+  await driver.evaluate(`document.querySelector('${outline("Afternoon review")}').focus()`);
+  await press(client, "Enter", 13);
+  await driver.waitFor("document.activeElement.matches('.pane-active .markdown-body h2')");
+  await press(client, "F6", 117);
+  await driver.waitFor(
+    "document.querySelector('.pane-active [data-heading-reminder]')?.textContent === '右ペイン、Afternoon review'"
+  );
+  await press(client, "Tab", 9, CTRL);
+  await driver.waitFor(`document.querySelector('.pane-active [data-tab-status]')?.textContent.includes('source-only-hit.md') &&
+    document.querySelector('.pane-active [data-heading-reminder]')?.textContent === ''`);
+}
+
 function language(driver, locale) {
   return driver.evaluate(`(async()=>{
     const {settingsStore:s}=await import('/src/lib/stores/settings.svelte.ts');
@@ -408,6 +449,7 @@ export async function verifyAccessibleReading(driver, workDir) {
     await searchSpeech(driver, client);
     await outlineFocus(driver, client, open);
     await sourceSearchSpeech(driver, client, open);
+    await splitHeadingReminder(driver, client, open);
   } finally {
     await client.send("Emulation.clearDeviceMetricsOverride");
     client.close();
