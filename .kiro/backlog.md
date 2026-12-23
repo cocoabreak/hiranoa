@@ -14,13 +14,11 @@
 
 3-D で見つけた[ダークテーマの設定見出しの枠](../docs/accessibility/trial-20261222-3d.md#設定見出しのフォーカス枠)は[設定画面内で改善した](specs/settings-summary-focus/tasks.md)。
 
-[第4段階 4-A の実機調査](../docs/accessibility/assessment-20261222-4a.md)で見つかった[目次移動中の F6](specs/toc-jump-document-focus/tasks.md)、[長い名前の識別](specs/long-file-name-accessibility/tasks.md)、[再起動後の読書位置](specs/session-reading-position/tasks.md)を改善した。[4-A-9 の手動評価と再確認](../docs/accessibility/assessment-20261223-4a-completion.md)を受け、**4-A の完了は保留、A11Y-005 は一部対応**とする。
+[第4段階 4-A の実機調査](../docs/accessibility/assessment-20261222-4a.md)で見つかった[目次移動中の F6](specs/toc-jump-document-focus/tasks.md)、[長い名前の識別](specs/long-file-name-accessibility/tasks.md)、[再起動後の読書位置](specs/session-reading-position/tasks.md)を改善した。続いて[エクスプローラーの全文表示](specs/explorer-full-name-hover/tasks.md)と[本文のフォーカス表示](specs/document-focus-visibility/tasks.md)を改善した。手動再評価で 3 場面とも ◎ となり、**[4-A-12 で 4-A を完了](../docs/accessibility/status-20261223-4a.md)**。Windows の拡大設定で確認した範囲で 005 を対応済みに変更し、020・024 は対応済みを維持した。
 
-- [エクスプローラーの全文表示](specs/explorer-full-name-hover/tasks.md)を改善した。開く前とクリック後の両方で、長い名前と対象行を迷わず確認できるか手動で再評価する。
-- [目次から本文に移ったときのフォーカス表示](specs/document-focus-visibility/tasks.md)を改善した。目次移動時と復元直後に本文をクリックせず F6 を押し、読み始めの箇所と PageDown で進む側を識別できるか手動で再評価する。
+- [4-B のキーボード・支援技術の調査](../docs/accessibility/status-20261223-4a.md#4-b-への引き継ぎ)では、キーだけで文書を開いて本文に戻れるか、日本語ナレーターで長い名前や同名タブの違い、目次移動・復元後の読み始め、横移動後の表の列名と値が分かるかを確認する。
+- Windows のコントラストテーマを実際に適用し、ツリーの行と本文の枠・目印を確認する。
 - [横長の表](../docs/accessibility/assessment-20261223-4a-follow-up.md#4-a-6-横長の表の照合)では列見出しの追従条件を維持し、横移動時に時刻の取り違えや列名の探し直しが生じたら再検討する。
-
-[キーボード・支援技術の調査](../docs/accessibility/status-20261222-3b.md#残る課題と確認順)では、目次移動中の発話と、読み上げで同名のタブを区別できるかを確認する。Windows のコントラストテーマを実際に適用したときの枠も確認する。
 
 [3-A](../docs/accessibility/status-20261220-3a.md)から[3-B 改善後](../docs/accessibility/status-20261222-3b.md)までの変化を記録した。[3-B の改善候補](../docs/accessibility/assessment-20261220-3b.md#残る課題と優先順位)は[9 件すべて実装済み](../docs/accessibility/status-20261222-3b.md#9件の改善と検証)で、[検索後の復帰を含む 3-B の完了を確認](../docs/accessibility/assessment-20261222-3b-completion.md)した。
 
