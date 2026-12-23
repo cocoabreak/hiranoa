@@ -4,7 +4,8 @@
 
 ## Find a place in the current document
 
-- **Jump to a heading.** Press `Ctrl+J` to show the table of contents on the right, then click a heading.
+- **Jump to a heading.** Press `Ctrl+J` to show the table of contents on the right. Click a heading or use `Tab` to reach it and press `Enter`.
+- **Hear the heading again.** Once focus moves from the table of contents to the heading, press `F6` before scrolling to have your screen reader repeat the name once. In split view, you also hear which pane you’re in. Pressing `F6` during the jump takes you straight to the heading.
 - **Find a phrase.** Press `Ctrl+F` and type the words. Press `Enter` for the next match, `Shift+Enter` for the previous one, or `Esc` to close the search.
 - **Follow a reference.** Click a local Markdown link or a Wiki link in the text. Press `Alt+Left` to go back and `Alt+Right` to go forward.
 

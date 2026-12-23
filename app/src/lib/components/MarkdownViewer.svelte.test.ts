@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tick } from "svelte";
 import { showViewerContextMenu } from "$lib/actions/context-menu";
@@ -323,7 +323,8 @@ describe("描画待ちの移動要求", () => {
     expect(searchPage).not.toHaveBeenCalled();
     gate.resolve();
     const position = readingMessages[i18n.locale].search.position(1, 1, false);
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(position));
+    const status = within(screen.getByRole("search")).getByRole("status");
+    await waitFor(() => expect(status).toHaveTextContent(position));
     expect(input).toHaveFocus();
   });
 
@@ -354,7 +355,7 @@ describe("描画待ちの移動要求", () => {
       gate.resolve();
       const alert = await screen.findByRole("alert");
       const m = readingMessages[i18n.locale].search;
-      const status = screen.getByRole("status");
+      const status = within(screen.getByRole("search")).getByRole("status");
       await waitFor(() => expect(status).toHaveTextContent(m.partialError(true, "failure")));
       expect(status).not.toHaveTextContent(m.none);
       expect(alert).toHaveTextContent("render-failed");

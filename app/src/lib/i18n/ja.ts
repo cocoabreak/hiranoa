@@ -319,6 +319,7 @@ export const ja = {
     openToc: "目次を開く",
   },
   toc: {
+    arrival: (pane: string, name: string) => `${pane}、${name}`,
     metadata: "メタデータ",
     emptyPrompt: "ファイルを開くと目次が表示されます",
     outlineLimited: "見出しが多いため、目次は先頭2,000件まで表示しています",

@@ -93,6 +93,7 @@ function setup(loading = false, digest?: string, imageTarget?: "pending" | "miss
       level: 2,
     }))
   );
+  const reminder = vi.fn();
   const stop = mountReadingView({
     digest,
     paneId,
@@ -104,6 +105,7 @@ function setup(loading = false, digest?: string, imageTarget?: "pending" | "miss
     images: loading && imageTarget !== "missing" ? new Promise<void>(() => {}) : undefined,
     current: () => valid,
     reset: true,
+    onHeadingReminder: reminder,
     onNavigate: vi.fn(),
   });
   cleanups.push(() => {
@@ -116,6 +118,7 @@ function setup(loading = false, digest?: string, imageTarget?: "pending" | "miss
     root,
     paneId,
     end,
+    reminder,
     jumpTo,
     goTo,
     replace: () => (valid = false),
@@ -598,7 +601,7 @@ describe("目次の明示選択とフォーカス", () => {
   it.each(["移動中", "到着後"])(
     "%sにパレットを開いても選んだ見出しを優先し、手動移動で解除する",
     async (when) => {
-      const { root, end, jumpTo, goTo } = setup();
+      const { root, end, jumpTo, goTo, reminder } = setup();
       end.getBoundingClientRect = () => new DOMRect(0, 145, 380, 35);
       jumpTo(95);
       if (when === "移動中")
@@ -610,6 +613,8 @@ describe("目次の明示選択とフォーカス", () => {
         end.blur();
       } else expect(end).not.toHaveFocus();
       focusDocument();
+      focusDocument();
+      expect(reminder).not.toHaveBeenCalled();
       expect(end).toHaveFocus();
       expect(root).toHaveAttribute("data-reading-focus");
       expect(root.scrollTop).toBe(95);
@@ -621,20 +626,23 @@ describe("目次の明示選択とフォーカス", () => {
   );
 
   it("到着後の F6 は見出しを選び直さず、ページ送り後も本文の目印を保つ", async () => {
-    const { root, end, jumpTo, goTo } = setup();
+    const { root, end, jumpTo, goTo, reminder } = setup();
     const focus = vi.spyOn(end, "focus");
     jumpTo(690);
     goTo(690);
     await tick();
     expect(end).toHaveFocus();
     expect(root).not.toHaveAttribute("data-reading-focus");
+    expect(reminder).not.toHaveBeenCalled();
     focusDocument();
     focusDocument();
+    expect(reminder).toHaveBeenCalledExactlyOnceWith("end");
     expect(root).toHaveAttribute("data-reading-focus");
     expect(root.scrollTop).toBe(690);
     expect(historyStore.entries).toHaveLength(2);
     end.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown", bubbles: true }));
     goTo(880);
+    expect(reminder.mock.calls).toEqual([["end"], [null]]);
     expect(root).toHaveAttribute("data-reading-focus");
     expect(end).toHaveFocus();
     expect(focus).toHaveBeenCalledTimes(1);
@@ -642,8 +650,45 @@ describe("目次の明示選択とフォーカス", () => {
     expect(root).not.toHaveAttribute("data-reading-focus");
   });
 
+  it.each(["scroll", "wheel", "pane", "leave", "search", "replace"])(
+    "到着後に %s があれば同じ見出しが見えていても補足しない",
+    async (action) => {
+      const { root, end, paneId, jumpTo, goTo, reminder, replace } = setup();
+      jumpTo(690);
+      goTo(690);
+      await tick();
+      expect(end).toHaveFocus();
+      if (action === "scroll") goTo(692);
+      if (action === "wheel") root.dispatchEvent(new WheelEvent("wheel"));
+      if (action === "pane") {
+        workspaceStore.activate(workspaceStore.addPane()!);
+        workspaceStore.activate(paneId);
+      }
+      if (action === "leave") store.active(paneId)!.leave();
+      if (action === "search") searchStore.openSearch();
+      if (action === "replace") replace();
+      focusDocument();
+      expect(reminder).not.toHaveBeenCalled();
+    }
+  );
+
+  it("フォーカスを離れると通知を消し、同じ見出しを再選択したら再び聞き直せる", async () => {
+    const { end, jumpTo, goTo, reminder } = setup();
+    jumpTo(690);
+    goTo(690);
+    await tick();
+    focusDocument();
+    end.blur();
+    expect(reminder.mock.calls).toEqual([["end"], [null]]);
+    jumpTo(690);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(end).toHaveFocus();
+    focusDocument();
+    expect(reminder.mock.calls).toEqual([["end"], [null], ["end"]]);
+  });
+
   it.each([90, 370, 688])("移動中の F6 は位置 %i から選択した見出しへ一度で移る", async (top) => {
-    const { root, end, paneId } = setup();
+    const { root, end, paneId, reminder } = setup();
     const heading = vi.spyOn(end, "focus");
     end.scrollIntoView = vi.fn((options) => {
       root.scrollTop = typeof options === "object" && options.behavior === "instant" ? 690 : top;
@@ -663,6 +708,7 @@ describe("目次の明示選択とフォーカス", () => {
     root.dispatchEvent(new Event("scrollend"));
     await vi.advanceTimersByTimeAsync(400);
     expect(heading).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+    expect(reminder).not.toHaveBeenCalled();
     expect(historyStore.entries).toHaveLength(2);
     await navigateHistory(-1);
     vi.advanceTimersByTime(100);
