@@ -17,7 +17,7 @@
 [第4段階 4-A の実機調査](../docs/accessibility/assessment-20261222-4a.md)で見つかった[目次移動中の F6](specs/toc-jump-document-focus/tasks.md)、[長い名前の識別](specs/long-file-name-accessibility/tasks.md)、[再起動後の読書位置](specs/session-reading-position/tasks.md)を改善した。[4-A-9 の手動評価と再確認](../docs/accessibility/assessment-20261223-4a-completion.md)を受け、**4-A の完了は保留、A11Y-005 は一部対応**とする。
 
 - [エクスプローラーの全文表示](specs/explorer-full-name-hover/tasks.md)を改善した。開く前とクリック後の両方で、長い名前と対象行を迷わず確認できるか手動で再評価する。
-- 目次移動時と復元直後に、本文をクリックせず F6 の枠と PageDown で進む側を識別できるか確認する。
+- [目次から本文に移ったときのフォーカス表示](specs/document-focus-visibility/tasks.md)を改善した。目次移動時と復元直後に本文をクリックせず F6 を押し、読み始めの箇所と PageDown で進む側を識別できるか手動で再評価する。
 - [横長の表](../docs/accessibility/assessment-20261223-4a-follow-up.md#4-a-6-横長の表の照合)では列見出しの追従条件を維持し、横移動時に時刻の取り違えや列名の探し直しが生じたら再検討する。
 
 [キーボード・支援技術の調査](../docs/accessibility/status-20261222-3b.md#残る課題と確認順)では、目次移動中の発話と、読み上げで同名のタブを区別できるかを確認する。Windows のコントラストテーマを実際に適用したときの枠も確認する。

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { copyFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { URL } from "node:url";
-import { press, pointer, setPanels } from "./focus-visibility.mjs";
+import { clickPaletteCommand, press, pointer, setPanels } from "./focus-visibility.mjs";
 
 const CTRL = 2,
   SHIFT = 8;
@@ -169,9 +169,15 @@ async function outlineFocus(driver, client, open) {
   await press(client, "F6", 117);
   assert.equal(await driver.evaluate("window.__beforeHeading"), true);
   await driver.evaluate("delete window.__beforeHeading");
+  const marked = `${body}.hasAttribute('data-reading-focus') && (
+    matchMedia('(forced-colors: active)').matches
+      ? getComputedStyle(${body}).outlineStyle === 'solid'
+      : getComputedStyle(${body}).backgroundImage.includes('linear-gradient'))`;
   const onHeading = `document.activeElement.matches('.markdown-body h2') &&
     document.activeElement.textContent === '${target}' &&
-    getComputedStyle(document.activeElement).outlineStyle === 'solid'`;
+    getComputedStyle(document.activeElement).outlineStyle === 'solid' &&
+    getComputedStyle(document.activeElement).outlineWidth === '3px' &&
+    getComputedStyle(document.activeElement).outlineOffset === '3px' && ${marked}`;
   assert.equal(await driver.evaluate(onHeading), true);
   // 拡大時に、次の描画で見出しだけが画面外に流れることがあった。
   await driver.evaluate(
@@ -197,6 +203,20 @@ async function outlineFocus(driver, client, open) {
     await driver.evaluate('document.querySelector(".outline-entry[aria-current]")?.title'),
     "午後の読み合わせ"
   );
+  // 到着後の F6 でも、見出しを選び直したり本文の大きさを変えたりしない。
+  const layout = () =>
+    driver.evaluate(`[${body}.scrollTop, ${body}.clientWidth,
+    ${body}.clientHeight, ${body}.scrollWidth, ${body}.scrollHeight]`);
+  const before = await layout();
+  await press(client, "F6", 117);
+  assert.ok(await driver.evaluate(onHeading));
+  assert.deepEqual(await layout(), before);
+  await press(client, "PageDown", 34);
+  await driver.waitFor(`document.activeElement.getBoundingClientRect().bottom <
+    ${body}.getBoundingClientRect().top`);
+  assert.ok(await driver.evaluate(onHeading));
+  await driver.evaluate(`document.querySelector('${outline(target)}').focus()`);
+  assert.ok(await driver.evaluate(`!${body}.hasAttribute('data-reading-focus')`));
   await viewport(client, 600, 680);
   await driver.waitFor("!document.querySelector('.outline-entry')");
   await press(client, "j", 74, CTRL, "KeyJ");
@@ -212,6 +232,11 @@ async function outlineFocus(driver, client, open) {
   const source =
     "🌿\n\n# 観察\n\n<details><summary>外側</summary><details><summary>内側</summary><h2>鳥の記録</h2></details></details>\n\n<h2 hidden>非表示</h2>\n\n## 付録\n";
   await open("folds.md", source);
+  // 文書全体が見えている場合も、パレットへ移る前に選んだ末尾の見出しを保つ。
+  await follow("付録");
+  await clickPaletteCommand(driver, client, "view.focusDocument");
+  await driver.waitFor(`document.activeElement.matches('.markdown-body h2') &&
+    document.activeElement.textContent === '付録' && ${marked}`);
   await follow("鳥の記録", "h2", true);
   assert.equal(
     await driver.evaluate("document.querySelectorAll('.markdown-body details[open]').length"),

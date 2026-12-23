@@ -44,10 +44,12 @@ export function headingFocus(
   onArrival: (id: string) => void
 ) {
   let pending: AbortController | undefined;
+  let arrived: HTMLElement | undefined;
   const lifetime = new AbortController();
   function cancel() {
     pending?.abort();
     pending = undefined;
+    arrived = undefined;
   }
   function request() {
     cancel();
@@ -64,12 +66,17 @@ export function headingFocus(
     const frame = root.getBoundingClientRect();
     if (box.bottom <= frame.top || box.top >= frame.bottom) return;
     // スクロールの途中に IntersectionObserver が通知した見出しから、選んだ見出しへ戻す。
+    arrived = element;
     onArrival(element.id);
     return element;
   }
   async function arrive(element: HTMLElement, drawer: boolean) {
     const job = pending;
-    if (!job) return;
+    if (!job) {
+      // 移動中にパレットを開いた場合も、入力欄からフォーカスを奪わず選択先を残す。
+      arrived = element;
+      return;
+    }
     // ドロワーが閉じ、そのフォーカストラップが解除されるのを待つ。
     await tick();
     if (job.signal.aborted) return;
@@ -82,6 +89,7 @@ export function headingFocus(
     if (confirm(element)) focusReadingTarget(element, lifetime.signal);
   }
   return {
+    arrived: () => arrived,
     request,
     confirm,
     arrive,

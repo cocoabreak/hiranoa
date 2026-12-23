@@ -101,6 +101,26 @@ describe("現在の閲覧箇所へのフォーカス", () => {
     expect(root).toHaveAttribute("tabindex", "-1");
   });
 
+  it("本文領域に既にフォーカスがあっても、設定から戻ったときに目印を復元する", () => {
+    const { focus, first, root } = setup();
+    focus.remember(() => undefined);
+    first.mockReturnValue(undefined);
+    root.focus();
+    const refocus = vi.spyOn(root, "focus");
+    focus.focus();
+    expect(refocus).not.toHaveBeenCalled();
+    expect(root).toHaveAttribute("data-reading-focus");
+    const dialog = document.createElement("div");
+    dialog.tabIndex = -1;
+    document.body.append(dialog);
+    const trap = focusTrap(dialog, { onEscape: vi.fn() });
+    dialog.focus();
+    expect(root).not.toHaveAttribute("data-reading-focus");
+    trap.destroy();
+    expect(root).toHaveFocus();
+    expect(root).toHaveAttribute("data-reading-focus");
+  });
+
   it("別ペインやダイアログの操作中とビューの破棄後にフォーカスを奪わない", () => {
     const { focus, current, lifetime } = setup();
     const opener = document.createElement("button");

@@ -12,7 +12,7 @@ export function isReadingTarget(element: HTMLElement) {
 }
 
 export function focusReadingTarget(element: HTMLElement, lifetime: AbortSignal) {
-  if (lifetime.aborted || document.activeElement === element) return;
+  if (lifetime.aborted || readingTargets.has(element)) return;
   const temporary = !element.hasAttribute("tabindex");
   if (temporary) element.tabIndex = -1;
   readingTargets.set(element, lifetime);
@@ -24,7 +24,7 @@ export function focusReadingTarget(element: HTMLElement, lifetime: AbortSignal) 
   };
   element.addEventListener("blur", release);
   lifetime.addEventListener("abort", release, { once: true });
-  element.focus({ preventScroll: true });
+  if (document.activeElement !== element) element.focus({ preventScroll: true });
   if (document.activeElement !== element) release();
 }
 
@@ -70,6 +70,7 @@ export function focusTrap(node: HTMLElement, initial: FocusTrapOptions) {
   const previousFocus =
     document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const previousLifetime = previousFocus && readingTargets.get(previousFocus);
+  const previousReadingRoot = previousLifetime && previousFocus?.closest("[data-reading-focus]");
 
   queueMicrotask(() => {
     if (!node.isConnected || !activeTraps.has(node)) return;
@@ -117,8 +118,15 @@ export function focusTrap(node: HTMLElement, initial: FocusTrapOptions) {
         previousFocus?.isConnected &&
         (node.contains(document.activeElement) || document.activeElement === document.body)
       ) {
-        if (previousLifetime) focusReadingTarget(previousFocus, previousLifetime);
-        else previousFocus.focus({ preventScroll: true });
+        if (previousLifetime) {
+          focusReadingTarget(previousFocus, previousLifetime);
+          if (
+            !previousLifetime.aborted &&
+            document.activeElement === previousFocus &&
+            previousReadingRoot?.contains(previousFocus)
+          )
+            previousReadingRoot.toggleAttribute("data-reading-focus", true);
+        } else previousFocus.focus({ preventScroll: true });
       }
     },
   };

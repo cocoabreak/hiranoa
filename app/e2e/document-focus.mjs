@@ -133,7 +133,7 @@ export async function verifyDocumentFocus(driver, workDir) {
     assert.ok(top > 0);
     await focus();
     await driver.waitFor(`${paragraph} && ${centered} &&
-      getComputedStyle(${active}).outlineWidth === '2px' &&
+      getComputedStyle(${active}).outlineWidth === '3px' &&
       document.querySelector('${input}').value === '${hit}'`);
     await press(client, "Tab", 9);
     await driver.waitFor(`${active}.matches('a') && ${active}.textContent === '次の案内'`);
@@ -185,7 +185,7 @@ export async function verifyDocumentFocus(driver, workDir) {
     await driver.waitFor(centered);
     await pointer(driver, client, ".find-controls button:last-child", "click");
     await driver.waitFor(`${paragraph} && !document.querySelector('.find-panel')`);
-    assert.equal(await driver.evaluate(`getComputedStyle(${active}).outlineWidth`), "2px");
+    assert.equal(await driver.evaluate(`getComputedStyle(${active}).outlineWidth`), "3px");
     await driver.evaluate(`(() => {
       window.__readingScrollEnded = false;
       ${root}.addEventListener("scrollend", () => { window.__readingScrollEnded = true; }, {once: true});
@@ -228,7 +228,7 @@ export async function verifyDocumentFocus(driver, workDir) {
     // コマンドパレットからポインターで選んでも起動元へ戻らず、同じ段落に枠を付ける。
     await clickPaletteCommand(driver, client, "view.focusDocument");
     await driver.waitFor(`${paragraph} && !document.querySelector('#picker-results')`);
-    assert.equal(await driver.evaluate(`getComputedStyle(${active}).outlineWidth`), "2px");
+    assert.equal(await driver.evaluate(`getComputedStyle(${active}).outlineWidth`), "3px");
     assert.equal(await driver.evaluate(`${root}.scrollTop`), quoted);
     await verifyReadingPreferences(driver, client, quoted);
 
@@ -260,9 +260,10 @@ export async function verifyDocumentFocus(driver, workDir) {
       getComputedStyle(${active}).outlineStyle === 'solid'`);
     const printed = await evaluatePrint(
       client,
-      `[${active}.matches('.pane-active h1'), getComputedStyle(${active}).outlineStyle]`
+      `[${active}.matches('.pane-active h1'), getComputedStyle(${active}).outlineStyle,
+        getComputedStyle(${active}.closest('.document-content')).backgroundImage]`
     );
-    assert.deepEqual(printed, [true, "none"]);
+    assert.deepEqual(printed, [true, "none", "none"]);
   } finally {
     try {
       await driver.evaluate("window.__e2e.resetSession()");

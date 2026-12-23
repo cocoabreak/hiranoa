@@ -1,7 +1,7 @@
 import { matchParts } from "$lib/markdown/search-highlight";
 import { tableView } from "$lib/markdown/table-scroll";
 import { coveredTop } from "$lib/markdown/table-sticky";
-import { focusReadingTarget, hasFocusTrap } from "./focus-trap";
+import { focusReadingTarget, hasFocusTrap, isReadingTarget } from "./focus-trap";
 
 type Destination = () => HTMLElement | Range | null | undefined;
 const blocks = "p,h1,h2,h3,h4,h5,h6,li,dt,dd,blockquote,pre,td,th";
@@ -51,10 +51,11 @@ export function readingFocus(
   visibleBlock: () => HTMLElement | undefined,
   lifetime: AbortSignal,
   stopPendingMove?: () => void,
-  completeJump?: () => HTMLElement | undefined
+  outline?: { arrived(): HTMLElement | undefined; complete(): HTMLElement | undefined }
 ) {
   let destination: Destination | undefined;
   const clearRing = () => root.removeAttribute("data-reading-focus");
+  root.addEventListener("focusout", clearRing, { signal: lifetime });
   lifetime.addEventListener("abort", clearRing, { once: true });
 
   function preferred() {
@@ -81,22 +82,25 @@ export function readingFocus(
     if (lifetime.aborted || !current() || hasFocusTrap() || !root.isConnected) return;
     stopPendingMove?.();
     // 検索の終了では目次の移動を早送りしない。明示した移動先は途中で見えた候補より優先。
-    const heading = afterSearch ? undefined : completeJump?.();
+    const arrived = afterSearch ? undefined : outline?.arrived();
+    const heading = afterSearch || arrived ? undefined : outline?.complete();
     const active = document.activeElement;
-    if (!heading && active instanceof HTMLElement && active !== root && visible(root, active))
+    if (!heading && active instanceof HTMLElement && active !== root && visible(root, active)) {
+      // 目次から既に到着した見出しではフォーカスを移し直さず、直接移動の表示だけを付ける。
+      if (!afterSearch && isReadingTarget(active)) root.toggleAttribute("data-reading-focus", true);
       return;
+    }
+    // パレットの入力欄へ移ると見出しはフォーカスを失う。到着済みなら再スクロールせずに戻す。
     const target =
       heading ??
+      (arrived && visible(root, arrived) ? arrived : undefined) ??
       (afterSearch?.block ? blockOf(root, afterSearch.block) : preferred()) ??
       atTop() ??
       root;
     focusReadingTarget(target, lifetime);
     if (document.activeElement !== target) root.focus({ preventScroll: true });
     // ポインターでパレットや検索の閉じるボタンを押したときも移動先を示す。
-    if (root.contains(document.activeElement)) {
-      root.toggleAttribute("data-reading-focus", true);
-      root.addEventListener("focusout", clearRing, { once: true, signal: lifetime });
-    }
+    if (root.contains(document.activeElement)) root.toggleAttribute("data-reading-focus", true);
   }
 
   return {

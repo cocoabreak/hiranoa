@@ -511,7 +511,15 @@
 
 @media screen {
   /* 明示的な移動ではポインター利用時も枠を描き、文字に重ならないようにする。 */
-  .document-content[data-reading-focus] {
+  .document-content[data-reading-focus]:focus-within {
+    /* 本文と一緒に流れない左の括弧。余白・スクロール範囲・Tab 順は変えない。 */
+    --reading-mark: linear-gradient(hsl(var(--ring)) 0 100%);
+    background:
+      var(--reading-mark) left 3px top 6px / 8px 3px no-repeat,
+      var(--reading-mark) left 3px bottom 6px / 8px 3px no-repeat,
+      var(--reading-mark) left 3px top 6px / 3px calc(100% - 12px) no-repeat;
+    scrollbar-color: hsl(var(--ring)) transparent;
+
     &:focus,
     & :focus {
       outline: 2px solid hsl(var(--ring));
@@ -519,7 +527,19 @@
     }
 
     & :is(p, h1, h2, h3, h4, h5, h6, li, dt, dd):focus {
-      outline-offset: 2px;
+      outline-width: 3px;
+      outline-offset: 3px;
+    }
+
+    @media (forced-colors: active) {
+      /* 強制配色では背景画像の代わりに本文領域の内側を囲む。 */
+      background: none;
+      scrollbar-color: auto;
+      outline: 3px solid Highlight;
+      outline-offset: -3px;
+      & :focus {
+        outline-color: Highlight;
+      }
     }
   }
 
