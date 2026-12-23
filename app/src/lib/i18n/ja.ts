@@ -151,6 +151,7 @@ export const ja = {
     atEnd: "すでに末尾です",
     pinnedGroup: "ピン留め",
     regularGroup: "通常タブ",
+    location: (hint: string, parent: string) => `${hint}。親フォルダーのパスは ${parent}`,
     switched: (name: string, position: number, count: number, pane?: string) =>
       `${pane ? pane + "、" : ""}${name}、${count}件のうち、${position}番目`,
     moved: (name: string, position: number, count: number, group?: string) =>

@@ -1,9 +1,41 @@
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createStoredZipEntries } from "./fixtures.mjs";
 import { pointer, press, setPanels } from "./focus-visibility.mjs";
+
+async function sameNameTabs(driver, client, workDir) {
+  await driver.evaluate("window.__e2e.resetSession()");
+  const folders = ["A/docs", "B/docs", "C"];
+  for (const folder of folders) {
+    const dir = path.join(workDir, "shared", folder);
+    mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, "README.md").replaceAll("\\", "/");
+    writeFileSync(file, "# Notes");
+    await driver.evaluate(`window.__e2e.openMarkdownFile(${JSON.stringify(file)})`);
+  }
+  const button = '[data-tab-drag-handle][aria-label="README.md"]';
+  await driver.waitFor(`document.querySelectorAll('${button}').length === 3`);
+  await driver.evaluate(`document.querySelector('${button} + button').focus()`);
+  await press(client, "Tab", 9, 8);
+  await driver.waitFor(`document.activeElement === document.querySelector('${button}') &&
+    document.querySelector('[data-full-name]')?.textContent.endsWith('/shared/A/docs/README.md')`);
+  const { nodes } = await client.send("Accessibility.getFullAXTree");
+  const tabs = nodes.filter(
+    (node) => !node.ignored && node.role.value === "button" && node.name?.value === "README.md"
+  );
+  assert.equal(tabs.length, folders.length);
+  for (const [i, folder] of folders.entries()) {
+    const location = tabs[i].description?.value;
+    assert.ok(location?.startsWith(folder) && location.endsWith(`/shared/${folder}/`), location);
+  }
+  await press(client, "Enter", 13);
+  await driver.waitFor(`document.activeElement === document.querySelector('${button}[aria-current=page]') &&
+    document.querySelector('[data-tab-status]').textContent === ''`);
+  await press(client, "F6", 117);
+  await driver.waitFor("document.activeElement.matches('.markdown-body h1')");
+}
 
 export async function verifyFileNames(driver, workDir) {
   const names = ["１", "２"].map(
@@ -200,6 +232,7 @@ export async function verifyFileNames(driver, workDir) {
     await full(names[0]);
     await pointer(driver, client, row(names[1]), "hover");
     await full(names[1]);
+    await sameNameTabs(driver, client, workDir);
   } finally {
     client.close();
     await driver.evaluate("window.__e2e.resetSession()");

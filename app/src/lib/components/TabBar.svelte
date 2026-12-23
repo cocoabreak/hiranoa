@@ -15,6 +15,7 @@
   import { workspaceStore } from "$lib/stores/workspace.svelte";
   import { onMount, tick, untrack } from "svelte";
   import FileName from "./FileName.svelte";
+  import { tabLocations } from "./tab-locations";
   let {
     paneId = workspaceStore.activePaneId,
     split = false,
@@ -23,6 +24,7 @@
   const barId = $props.id();
 
   const m = $derived(i18n.m);
+  const locations = $derived(tabLocations(tabStore.tabs, m.tabs.location));
   const DRAG_THRESHOLD_PX = 5;
   const ANNOUNCE_DELAY_MS = 150;
   let bar: HTMLDivElement;
@@ -314,7 +316,7 @@
 >
   {#each tabStore.tabs as tab, index (tab.id)}
     {@const path = tab.displayPath ?? tab.path}
-    {@const location = path.endsWith(tab.title) ? path.slice(0, -tab.title.length) : path}
+    {@const location = locations[index]}
     {@const description = barId + "-location-" + index}
     <div
       class="group flex min-w-0 max-w-[220px] shrink-0 items-center border-r px-1.5"

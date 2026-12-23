@@ -193,7 +193,77 @@ describe("TabBar", () => {
     const buttons = view.getAllByRole("button", { name: "README.md" });
     expect(buttons.map((button) => button.textContent?.trim())).toEqual(["README.md", "README.md"]);
     expect(buttons[0]).toHaveAccessibleDescription("one/");
-    expect(buttons[1]).toHaveAccessibleDescription("two.zip / docs/");
+    expect(buttons[1]).toHaveAccessibleDescription("docs. Parent folder is two.zip / docs/");
+  });
+
+  it("同名の組ごとに区別できる階層までさかのぼり、ピン留めと開閉に追随する", async () => {
+    i18n.setLocale("ja");
+    const title = "README.md";
+    tabStore.addOrActivate({ id: "a", path: "D:\\work\\A\\docs\\README.md", title });
+    const view = render(TabBar);
+    const [a] = view.getAllByRole("button", { name: title });
+    expect(a).toHaveAccessibleDescription("D:\\work\\A\\docs\\");
+    a.focus();
+    tabStore.addOrActivate({ id: "b", path: "D:/work/B/docs/README.md", title }, false);
+    tabStore.addOrActivate({ id: "c", path: "D:/work/C/README.md", title }, false);
+    await waitFor(() =>
+      expect(a).toHaveAccessibleDescription("A/docs。親フォルダーのパスは D:\\work\\A\\docs\\")
+    );
+    expect(a).toHaveFocus();
+    expect(a).toHaveAttribute("aria-current", "page");
+    const [, b, c] = view.getAllByRole("button", { name: title });
+    expect(b).toHaveAccessibleDescription("B/docs。親フォルダーのパスは D:/work/B/docs/");
+    expect(c).toHaveAccessibleDescription("C。親フォルダーのパスは D:/work/C/");
+    tabStore.togglePin("b");
+    i18n.setLocale("en");
+    await waitFor(() =>
+      expect(b).toHaveAccessibleDescription("B/docs. Parent folder is D:/work/B/docs/")
+    );
+    expect(view.getAllByRole("button", { name: title })[0]).toBe(b);
+    expect(a).toHaveAccessibleDescription("A/docs. Parent folder is D:\\work\\A\\docs\\");
+    tabStore.close("c");
+    tabStore.close("a");
+    await waitFor(() => expect(b).toHaveAccessibleDescription("D:/work/B/docs/"));
+    expect(view.getByRole("status").textContent).toBe("");
+  });
+
+  it("表示用のアーカイブ名で区別し、内部キーやHTMLを出さない", () => {
+    const title = "README.md";
+    for (const zip of ["one.zip", "two<img>.zip"]) {
+      tabStore.addOrActivate({
+        id: zip,
+        path: "internal:" + zip,
+        displayPath: `D:/work/${zip} / docs/${title}`,
+        title,
+      });
+    }
+    const view = render(TabBar);
+    const [a, b] = view.getAllByRole("button", { name: title });
+    expect(a).toHaveAccessibleDescription("one.zip/docs. Parent folder is D:/work/one.zip / docs/");
+    expect(b).toHaveAccessibleDescription(
+      "two<img>.zip/docs. Parent folder is D:/work/two<img>.zip / docs/"
+    );
+    expect(view.container.querySelector("img")).toBeNull();
+    expect(view.container.textContent).not.toContain("internal:");
+  });
+
+  it("左右のペインを分けて照合し、同じ文書が両側にあるだけなら説明を増やさない", () => {
+    const left = workspaceStore.activePaneId;
+    const right = workspaceStore.addPane()!;
+    try {
+      const title = "README.md";
+      for (const pane of [left, right])
+        tabStore.forPane(pane).addOrActivate({ id: pane, path: "D:/work/A/README.md", title });
+      tabStore.forPane(right).addOrActivate({ id: "b", path: "D:/work/B/README.md", title });
+      const l = render(TabBar, { paneId: left, split: true });
+      render(TabBar, { paneId: right, split: true });
+      const [a, b, c] = l.getAllByRole("button", { name: title });
+      expect(a).toHaveAccessibleDescription("D:/work/A/");
+      expect(b).toHaveAccessibleDescription("A. Parent folder is D:/work/A/");
+      expect(c).toHaveAccessibleDescription("B. Parent folder is D:/work/B/");
+    } finally {
+      workspaceStore.reset();
+    }
   });
 
   it("分割状態を切り替えても表示中のタブだけを選択状態に保つ", async () => {

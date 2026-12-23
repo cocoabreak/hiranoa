@@ -149,6 +149,7 @@ export const en: typeof ja = {
     atEnd: "Already at the end of the group.",
     pinnedGroup: "pinned tabs",
     regularGroup: "unpinned tabs",
+    location: (hint: string, parent: string) => `${hint}. Parent folder is ${parent}`,
     switched: (name: string, position: number, count: number, pane?: string) =>
       `${pane ? pane + ", " : ""}${name}, tab ${position} of ${count}.`,
     moved: (name: string, position: number, count: number, group?: string) =>
