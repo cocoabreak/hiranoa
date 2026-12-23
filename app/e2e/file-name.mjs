@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { createStoredZipEntries } from "./fixtures.mjs";
 import { pointer, press, setPanels } from "./focus-visibility.mjs";
 
@@ -55,6 +56,27 @@ export async function verifyFileNames(driver, workDir) {
         count
     );
     await pointer(driver, client, row(folder), "hover");
+    await full(folder);
+    await pointer(driver, client, row(folder), "click");
+    await driver.waitFor(`document.querySelector('${item(folder)}').ariaExpanded === 'true'`);
+    await full(folder);
+    // フォーカスが長い親に残っても、マウスで出した全文は短い子へ移ると閉じる。
+    await pointer(driver, client, row("sub"), "hover");
+    await key("ArrowRight", 39);
+    await driver.waitFor(`document.activeElement.matches('${item("sub")}')`);
+    await key("ArrowLeft", 37);
+    await full(folder);
+    await key("Escape", 27);
+    await driver.waitFor(`!${tip}`);
+    await pointer(driver, client, row(folder), "hover");
+    await full(folder);
+    await pointer(driver, client, row("sub"), "hover");
+    await driver.waitFor(
+      `!${tip} && !document.querySelector('[data-name-visible]') &&
+       document.activeElement.matches('${item(folder)}:focus-visible')`
+    );
+    await pointer(driver, client, row(folder), "click");
+    await driver.waitFor(`document.querySelector('${item(folder)}').ariaExpanded === 'false'`);
     await full(folder);
     await pointer(driver, client, "[data-full-name]", "hover");
     await full(folder);
@@ -145,6 +167,39 @@ export async function verifyFileNames(driver, workDir) {
     await driver.waitFor(
       `!${tip} && document.activeElement.matches('${item(names[0])}[data-tree-index="0"]')`
     );
+
+    // キーボードで全文を閉じてから同じ行にマウスを乗せ、開いた後も静止して確認する。
+    await key("ArrowDown", 40);
+    await full(names[1]);
+    await key("Escape", 27);
+    await driver.waitFor(`!${tip} && !document.querySelector('[data-name-visible]')`);
+    await pointer(driver, client, row(names[1]), "hover");
+    await full(names[1]);
+    await pointer(driver, client, row(names[1]), "click");
+    await driver.waitFor(
+      `document.querySelector('[data-tab-drag-handle][aria-label="${names[1]}"]')`
+    );
+    await full(names[1]);
+    assert.ok(
+      await driver.evaluate(`(() => {
+      const rows = document.querySelectorAll('[data-name-visible]');
+      if (rows.length !== 1 || !rows[0].matches('${row(names[1])}')) return false;
+      const mark = getComputedStyle(rows[0], '::before');
+      const tip = ${tip};
+      return parseFloat(mark.borderLeftWidth) > 0 &&
+        mark.borderLeftColor === getComputedStyle(tip).borderLeftColor &&
+        tip.getAttribute('aria-hidden') === 'true';
+    })()`)
+    );
+    await key("Escape", 27);
+    await driver.waitFor(`!${tip} && !document.querySelector('[data-name-visible]')`);
+    await pointer(driver, client, row(names[1]), "click");
+    await delay(450);
+    assert.ok(await driver.evaluate(`!${tip} && !document.querySelector('[data-name-visible]')`));
+    await pointer(driver, client, row(names[0]), "hover");
+    await full(names[0]);
+    await pointer(driver, client, row(names[1]), "hover");
+    await full(names[1]);
   } finally {
     client.close();
     await driver.evaluate("window.__e2e.resetSession()");

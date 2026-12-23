@@ -256,7 +256,21 @@
     outline: 2px solid hsl(var(--ring));
     outline-offset: -2px;
   }
+  [data-tree-row]:global([data-name-visible]) {
+    position: relative;
+  }
+  [data-tree-row]:global([data-name-visible])::before {
+    content: "";
+    position: absolute;
+    inset-block: 20%;
+    left: 3px;
+    border-left: 3px solid hsl(var(--ring));
+    pointer-events: none;
+  }
   @media (forced-colors: active) {
+    [data-tree-row]:global([data-name-visible])::before {
+      border-color: Highlight;
+    }
     [role="treeitem"]:focus-visible > [data-tree-row] {
       outline-color: Highlight;
     }

@@ -1,6 +1,8 @@
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const ellipsis = "…";
-const hoverDelay = 350;
+const treeHoverDelay = 250;
+const treeClickDelay = 350;
+const tabHoverDelay = 350;
 const minSideWidth = 240;
 
 /** ゼロ幅文字が連続する場合も計測回数を抑えるため、書記素の境界で二分探索する。 */
@@ -44,6 +46,11 @@ const changes = new WeakMap<Element, (width: number) => void>();
 let resize: ResizeObserver;
 let visible: IntersectionObserver;
 
+// 文書を開いた後の読書位置の補正ではツリーの行は動かない。
+function scrollMovesRow(event: Event, row: HTMLElement) {
+  return event.target instanceof Node && event.target.contains(row);
+}
+
 export function observeName(
   label: HTMLElement,
   name: string,
@@ -63,23 +70,74 @@ export function observeName(
   });
 
   const row = label.closest<HTMLElement>("[data-tree-row], [data-tab-drag-handle]")!;
-  const owner = path === undefined ? row.closest<HTMLElement>('[role="treeitem"]')! : row;
+  const tree = path === undefined;
+  const owner = tree ? row.closest<HTMLElement>('[role="treeitem"]')! : row;
   let truncated = false;
-  let hover: ReturnType<typeof setTimeout> | undefined;
+  let dismissed = false;
+  let shownByPointer = false;
+  let hover: AbortController | undefined;
   let frame = 0;
+  function cancelHover() {
+    hover?.abort();
+    hover = undefined;
+  }
   function close() {
-    clearTimeout(hover);
+    cancelHover();
     cancelAnimationFrame(frame);
     if (current?.row === row) current.close();
   }
-  function show() {
-    if (truncated || path !== undefined) showName(row, owner, path ?? name);
+  function dismiss() {
+    if (tree) dismissed = true;
+  }
+  function show(trigger: "pointer" | "focus") {
+    if (dismissed || (tree && !truncated)) return;
+    shownByPointer = tree && trigger === "pointer";
+    showName(row, owner, path ?? name, dismiss);
+  }
+  function schedule(delay: number) {
+    cancelHover();
+    if (dismissed) return;
+    const focused = document.activeElement;
+    const index = owner.dataset.treeIndex;
+    hover = new AbortController();
+    const options = { signal: hover.signal, capture: true };
+    const timer = setTimeout(() => {
+      cancelHover();
+      if (
+        document.activeElement === focused &&
+        owner.dataset.treeIndex === index &&
+        row.matches(":hover")
+      )
+        show("pointer");
+    }, delay);
+    hover.signal.addEventListener("abort", () => clearTimeout(timer));
+    if (!tree) return;
+    // 表示待ちの行だけで中断を監視する。まだ全文がないので Esc は消費しない。
+    window.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.isComposing || event.keyCode === 229) return;
+        if (event.key === "Escape") dismiss();
+        cancelHover();
+      },
+      options
+    );
+    window.addEventListener("blur", cancelHover, { signal: hover.signal });
+    window.addEventListener("resize", cancelHover, options);
+    window.addEventListener("wheel", cancelHover, { ...options, passive: true });
+    window.addEventListener(
+      "scroll",
+      (event) => {
+        if (scrollMovesRow(event, row)) cancelHover();
+      },
+      options
+    );
   }
   function focus() {
     // 行やタブを画面内へ戻す自動スクロールが終わってから位置を決める。
     close();
     frame = requestAnimationFrame(() => {
-      if (owner.matches(":focus-visible")) show();
+      if (owner.matches(":focus-visible")) show("focus");
     });
   }
   changes.set(label, (width) => {
@@ -95,32 +153,53 @@ export function observeName(
     }
     truncated = !!short || label.scrollWidth > label.clientWidth;
     render(short);
+    // 遅れて届いた初回の幅計測で、ツリーの表示待ちを取り消さない。
+    if (tree && hover) return;
     if (document.activeElement === owner) focus();
     else close();
   });
   visible.observe(label);
-  owner.addEventListener("focus", focus, { signal });
+  owner.addEventListener(
+    "focus",
+    () => {
+      if (owner.matches(":focus-visible")) dismissed = false;
+      focus();
+    },
+    { signal }
+  );
   owner.addEventListener("blur", close, { signal });
   row.addEventListener(
     "pointerenter",
     (event) => {
       if (event.buttons || event.pointerType === "touch" || current?.row === row) return;
-      const focused = document.activeElement;
-      hover = setTimeout(() => {
-        if (document.activeElement === focused && row.matches(":hover")) show();
-      }, hoverDelay);
+      // キーボードで閉じた行には、離脱を経ずに初めてマウスが入ることもある。
+      dismissed = false;
+      schedule(tree ? treeHoverDelay : tabHoverDelay);
     },
     { signal }
   );
   row.addEventListener(
     "pointerleave",
     (event) => {
-      if (event.relatedTarget !== current?.tip && !owner.matches(":focus-visible")) close();
-      else clearTimeout(hover);
+      // キーボードの枠が残っていても、マウスで出した全文は行の離脱で閉じる。
+      const pointerTip = current?.row === row && shownByPointer;
+      if (event.relatedTarget === current?.tip || (!pointerTip && owner.matches(":focus-visible")))
+        cancelHover();
+      else close();
     },
     { signal }
   );
   row.addEventListener("pointerdown", close, { signal });
+  if (tree) {
+    row.addEventListener(
+      "click",
+      (event) => {
+        if (event.button !== 0 || !event.detail || event.pointerType === "touch") return;
+        schedule(treeClickDelay);
+      },
+      { signal }
+    );
+  }
   signal.addEventListener("abort", () => {
     close();
     changes.delete(label);
@@ -131,7 +210,7 @@ export function observeName(
 
 let current: { row: HTMLElement; tip: HTMLElement; close: () => void } | undefined;
 
-function showName(row: HTMLElement, owner: HTMLElement, text: string) {
+function showName(row: HTMLElement, owner: HTMLElement, text: string, dismiss: () => void) {
   current?.close();
   const bounds = row.getBoundingClientRect();
   if (bounds.bottom <= 0 || bounds.top >= innerHeight || !bounds.width) return;
@@ -161,11 +240,19 @@ function showName(row: HTMLElement, owner: HTMLElement, text: string) {
   const options = { capture: true, signal: lifetime.signal };
   function close() {
     lifetime.abort();
+    if (row !== owner) delete row.dataset.nameVisible;
     tip.remove();
     current = undefined;
   }
+  function closeOutside(event: Event) {
+    if (event.target !== tip) close();
+  }
   current = { row, tip, close };
   if (row !== owner) {
+    row.dataset.nameVisible = "";
+    tip.classList.add("border-ring", "forced-colors:border-[Highlight]");
+    // 本文の自動スクロールと、読者が本文へ操作を移した場合を区別する。
+    window.addEventListener("wheel", closeOutside, { ...options, passive: true });
     // 監視中の一覧更新では、同じ行にフォーカスを保ったまま位置だけが変わる。
     const move = new MutationObserver(close);
     move.observe(owner, { attributeFilter: ["data-tree-index"] });
@@ -186,6 +273,7 @@ function showName(row: HTMLElement, owner: HTMLElement, text: string) {
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
+        dismiss();
         close();
       } else if (
         (event.key === "PageDown" || event.key === "PageUp") &&
@@ -201,6 +289,7 @@ function showName(row: HTMLElement, owner: HTMLElement, text: string) {
         // 改ページの境界で行が欠けないように、前の末尾を少し重ねる。
         tip.scrollTop += (event.key === "PageDown" ? 1 : -1) * tip.clientHeight * 0.8;
       } else if (
+        (row !== owner && event.target !== owner) ||
         event.ctrlKey ||
         event.metaKey ||
         event.altKey ||
@@ -214,18 +303,12 @@ function showName(row: HTMLElement, owner: HTMLElement, text: string) {
   window.addEventListener(
     "scroll",
     (event) => {
-      if (event.target !== tip) close();
+      if (event.target !== tip && (owner === row || scrollMovesRow(event, row))) close();
     },
     options
   );
   window.addEventListener("resize", close, options);
   window.addEventListener("focusin", close, options);
   window.addEventListener("blur", close, { signal: lifetime.signal });
-  window.addEventListener(
-    "pointerdown",
-    (event) => {
-      if (event.target !== tip) close();
-    },
-    options
-  );
+  window.addEventListener("pointerdown", closeOutside, options);
 }
