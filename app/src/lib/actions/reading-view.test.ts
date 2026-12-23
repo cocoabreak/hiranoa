@@ -595,6 +595,53 @@ describe("文書内検索からの復帰", () => {
 });
 
 describe("目次の明示選択とフォーカス", () => {
+  it.each(["移動中", "到着後"])(
+    "%sにパレットを開いても選んだ見出しを優先し、手動移動で解除する",
+    async (when) => {
+      const { root, end, jumpTo, goTo } = setup();
+      end.getBoundingClientRect = () => new DOMRect(0, 145, 380, 35);
+      jumpTo(95);
+      if (when === "移動中")
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Control" }));
+      goTo(95);
+      await tick();
+      if (when === "到着後") {
+        expect(end).toHaveFocus();
+        end.blur();
+      } else expect(end).not.toHaveFocus();
+      focusDocument();
+      expect(end).toHaveFocus();
+      expect(root).toHaveAttribute("data-reading-focus");
+      expect(root.scrollTop).toBe(95);
+      root.dispatchEvent(new WheelEvent("wheel"));
+      end.blur();
+      focusDocument();
+      expect(root.querySelector("#start")).toHaveFocus();
+    }
+  );
+
+  it("到着後の F6 は見出しを選び直さず、ページ送り後も本文の目印を保つ", async () => {
+    const { root, end, jumpTo, goTo } = setup();
+    const focus = vi.spyOn(end, "focus");
+    jumpTo(690);
+    goTo(690);
+    await tick();
+    expect(end).toHaveFocus();
+    expect(root).not.toHaveAttribute("data-reading-focus");
+    focusDocument();
+    focusDocument();
+    expect(root).toHaveAttribute("data-reading-focus");
+    expect(root.scrollTop).toBe(690);
+    expect(historyStore.entries).toHaveLength(2);
+    end.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown", bubbles: true }));
+    goTo(880);
+    expect(root).toHaveAttribute("data-reading-focus");
+    expect(end).toHaveFocus();
+    expect(focus).toHaveBeenCalledTimes(1);
+    workspaceStore.activate(workspaceStore.addPane()!);
+    expect(root).not.toHaveAttribute("data-reading-focus");
+  });
+
   it.each([90, 370, 688])("移動中の F6 は位置 %i から選択した見出しへ一度で移る", async (top) => {
     const { root, end, paneId } = setup();
     const heading = vi.spyOn(end, "focus");
@@ -688,6 +735,7 @@ describe("目次の明示選択とフォーカス", () => {
     const trap = focusTrap(dialog, { onEscape: vi.fn() });
     try {
       dialog.focus();
+      expect(root).not.toHaveAttribute("data-reading-focus");
       root.dispatchEvent(new Event("scrollend"));
       await vi.advanceTimersByTimeAsync(400);
       expect(dialog).toHaveFocus();
@@ -696,6 +744,7 @@ describe("目次の明示選択とフォーカス", () => {
       dialog.remove();
     }
     expect(next).toHaveFocus();
+    expect(root).toHaveAttribute("data-reading-focus");
     expect(historyStore.entries).toHaveLength(2);
     expect(historyCandidate(-1)?.location?.position.top).toBe(90);
   });

@@ -209,6 +209,8 @@ export function mountReadingView(options: ViewOptions) {
 
   const deactivate = workspaceStore.onDeactivate((id) => {
     if (id !== paneId) return;
+    // ペインの切り替えだけでは DOM のフォーカスが変わらない場合がある。
+    root.removeAttribute("data-reading-focus");
     cancelJumpFrame();
     finishJump();
     if (target && target === sessionTarget && presented) interrupt();
@@ -366,7 +368,7 @@ export function mountReadingView(options: ViewOptions) {
       positions.visibleBlock,
       handlers.signal,
       options.stopPendingSearch,
-      () => finishJump("command")
+      { arrived: focus.arrived, complete: () => finishJump("command") }
     ),
     tabId: tab.id,
     documentId: documentIdentity(tab),
