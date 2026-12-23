@@ -151,6 +151,8 @@ export const ja = {
     atEnd: "すでに末尾です",
     pinnedGroup: "ピン留め",
     regularGroup: "通常タブ",
+    switched: (name: string, position: number, count: number, pane?: string) =>
+      `${pane ? pane + "、" : ""}${name}、${count}件のうち、${position}番目`,
     moved: (name: string, position: number, count: number, group?: string) =>
       `${name}、${group ?? ""}${count}件中${position}番目に移動しました`,
     close: "タブを閉じる",

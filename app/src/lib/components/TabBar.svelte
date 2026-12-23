@@ -6,9 +6,10 @@
   import { LogicalPosition } from "@tauri-apps/api/dpi";
   import { Menu, type MenuItemOptions, type SubmenuOptions } from "@tauri-apps/api/menu";
   import { reopenRecentlyClosedTab } from "$lib/actions/tab-actions";
-  import { canReorderTab, onTabReorder, reorderTab, tabMoves } from "$lib/actions/tab-reorder";
+  import { onTabFeedback } from "$lib/actions/tab-feedback";
+  import { canReorderTab, reorderTab, tabMoves } from "$lib/actions/tab-reorder";
   import { tabStore as sharedtabStore } from "$lib/stores/tab.svelte";
-  import { i18n } from "$lib/i18n/index.svelte";
+  import { i18n, type Locale } from "$lib/i18n/index.svelte";
 
   import { copyTabToOther, moveTabToOther } from "$lib/actions/workspace-actions";
   import { workspaceStore } from "$lib/stores/workspace.svelte";
@@ -26,21 +27,56 @@
   const ANNOUNCE_DELAY_MS = 150;
   let bar: HTMLDivElement;
   let spoken = $state("");
+  let timer: ReturnType<typeof setTimeout>;
+  let selected: string | null = null;
+  let feedbackLocale: Locale;
+
+  function clearFeedback() {
+    clearTimeout(timer);
+    selected = null;
+    spoken = "";
+  }
+
+  // 直接選択やタブの閉鎖、言語変更後に以前の通知を残さない。
+  $effect(() => {
+    const locale = i18n.locale;
+    if (tabStore.activeTabId !== selected || locale !== feedbackLocale) clearFeedback();
+  });
 
   onMount(() => {
-    let timer: ReturnType<typeof setTimeout>;
-    const unsubscribe = onTabReorder(paneId, (id, message) => {
+    const deactivate = workspaceStore.onDeactivate((id) => {
+      if (id === paneId) clearFeedback();
+    });
+    const unsubscribe = onTabFeedback(paneId, (result) => {
+      clearFeedback();
+      selected = tabStore.activeTabId;
+      feedbackLocale = i18n.locale;
       const focused = document.activeElement;
-      void revealTab(id, focused);
-      clearTimeout(timer);
-      spoken = "";
+      if (result.kind === "reorder") {
+        void revealTab(result.id, focused);
+      } else {
+        // F6 で移った見出しなどが本文の差し替えで消える前に、本文領域へ戻す。
+        const root = workspaceStore.root(paneId);
+        if (root && root !== focused && root.contains(focused)) root.focus({ preventScroll: true });
+      }
       timer = setTimeout(() => {
-        if (workspaceStore.activePaneId === paneId && tabStore.tabs.some((tab) => tab.id === id))
-          spoken = message;
+        if (workspaceStore.activePaneId !== paneId || tabStore.activeTabId !== selected) return;
+        const tabs = tabStore.tabs;
+        const index = tabs.findIndex((tab) => tab.id === result.id);
+        if (index < 0) return;
+        if (result.kind === "reorder") {
+          spoken = result.message;
+        } else if (tabs.length > 1) {
+          const panes = workspaceStore.paneIds;
+          const pane =
+            panes.length === 1 ? undefined : panes[0] === paneId ? m.split.left : m.split.right;
+          spoken = m.tabs.switched(tabs[index].title, index + 1, tabs.length, pane);
+        }
       }, ANNOUNCE_DELAY_MS);
     });
     return () => {
       unsubscribe();
+      deactivate();
       clearTimeout(timer);
       releaseContextMenu();
     };
@@ -268,7 +304,7 @@
   }
 </script>
 
-<span class="sr-only" role="status" aria-atomic="true" lang={i18n.locale} data-tab-reorder-status
+<span class="sr-only" role="status" aria-atomic="true" lang={i18n.locale} data-tab-status
   >{spoken}</span
 >
 <div
