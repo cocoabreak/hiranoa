@@ -1,8 +1,10 @@
 import { fireEvent, render, waitFor } from "@testing-library/svelte";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Menu } from "@tauri-apps/api/menu";
 import TabBar from "$lib/components/TabBar.svelte";
 import { tabStore } from "$lib/stores/tab.svelte";
+import { workspaceStore } from "$lib/stores/workspace.svelte";
+import { switchTab } from "$lib/actions/tab-feedback";
 import { reorderTab } from "$lib/actions/tab-reorder";
 import { i18n } from "$lib/i18n/index.svelte";
 
@@ -22,6 +24,161 @@ describe("TabBar", () => {
     }
     tabStore.clearRecentlyClosed();
     vi.clearAllMocks();
+  });
+
+  describe("切り替え通知", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      workspaceStore.reset();
+    });
+
+    function add(id: string, title = id + ".md") {
+      tabStore.addOrActivate({ id, path: id + "/" + title, title });
+    }
+
+    it("直接操作、開閉、単独、現在位置、範囲外では通知を追加しない", async () => {
+      const view = render(TabBar);
+      const status = view.getByRole("status");
+      switchTab("next");
+      add("a");
+      switchTab("prev");
+      await vi.advanceTimersByTimeAsync(200);
+      expect(status.textContent).toBe("");
+      add("b");
+      switchTab(1);
+      switchTab(8);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(status.textContent).toBe("");
+      const button = view.getByRole("button", { name: "a.md" });
+      button.focus();
+      await fireEvent.click(button);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(button).toHaveAttribute("aria-current", "page");
+      expect(status.textContent).toBe("");
+      tabStore.close("a");
+      await vi.advanceTimersByTimeAsync(200);
+      expect(status.textContent).toBe("");
+    });
+
+    it("直接選択した後に以前の通知が残ったり、前のタブで再度読まれたりしない", async () => {
+      add("a");
+      add("b");
+      const view = render(TabBar);
+      const status = view.getByRole("status");
+      switchTab("next");
+      await vi.advanceTimersByTimeAsync(150);
+      expect(status.textContent).toBe("a.md, tab 1 of 2.");
+      for (const name of ["b.md", "a.md"]) {
+        await fireEvent.click(view.getByRole("button", { name }));
+        await vi.advanceTimersByTimeAsync(150);
+        expect(status.textContent).toBe("");
+      }
+    });
+
+    it("言語を変えたら確定済み・保留中の通知を消し、次の操作から新しい言語で伝える", async () => {
+      add("a");
+      add("b");
+      const status = render(TabBar).getByRole("status");
+      switchTab("next");
+      await vi.advanceTimersByTimeAsync(150);
+      expect(status.textContent).toBe("a.md, tab 1 of 2.");
+      i18n.setLocale("ja");
+      await vi.advanceTimersByTimeAsync(200);
+      expect(status).toHaveAttribute("lang", "ja");
+      expect(status.textContent).toBe("");
+      switchTab("prev");
+      await vi.advanceTimersByTimeAsync(150);
+      expect(status.textContent).toBe("b.md、2件のうち、2番目");
+      reorderTab("moveLeft");
+      i18n.setLocale("en");
+      await vi.advanceTimersByTimeAsync(200);
+      expect(status.textContent).toBe("");
+    });
+
+    it("同名でも省略せず、ピン留めを含む表示順を伝える", async () => {
+      i18n.setLocale("ja");
+      const name = "長い文書名".repeat(12) + ".md";
+      add("a");
+      tabStore.togglePin("a");
+      add("b", name);
+      add("c", name);
+      const status = render(TabBar).getByRole("status");
+      switchTab(1);
+      await vi.advanceTimersByTimeAsync(150);
+      expect(status.textContent).toBe(name + "、3件のうち、2番目");
+      switchTab("next");
+      await vi.advanceTimersByTimeAsync(150);
+      expect(status.textContent).toBe(name + "、3件のうち、3番目");
+    });
+
+    it("連続する切り替えと並べ替えを最後の結果にまとめる", async () => {
+      add("a");
+      add("b");
+      add("c");
+      const status = render(TabBar).getByRole("status");
+      switchTab("next");
+      await vi.advanceTimersByTimeAsync(100);
+      reorderTab("moveRight");
+      await vi.advanceTimersByTimeAsync(100);
+      expect(status.textContent).toBe("");
+      await vi.advanceTimersByTimeAsync(50);
+      expect(status.textContent).toBe("Moved a.md to position 2 of 3.");
+      reorderTab("moveLeft");
+      switchTab("next");
+      await vi.advanceTimersByTimeAsync(100);
+      switchTab("next");
+      await vi.advanceTimersByTimeAsync(100);
+      expect(status.textContent).toBe("");
+      await vi.advanceTimersByTimeAsync(50);
+      expect(status.textContent).toBe("c.md, tab 3 of 3.");
+    });
+
+    it("分割では操作した側だけに通知し、別ペインを経由すると保留を破棄する", async () => {
+      const left = workspaceStore.activePaneId;
+      const right = workspaceStore.addPane()!;
+      add("a");
+      add("b");
+      const leftStatus = render(TabBar, { paneId: left, split: true }).getByRole("status");
+      switchTab("next");
+      await vi.advanceTimersByTimeAsync(150);
+      expect(leftStatus.textContent).toBe("Left pane, a.md, tab 1 of 2.");
+      switchTab("prev");
+      workspaceStore.activate(right);
+      workspaceStore.activate(left);
+      await vi.advanceTimersByTimeAsync(150);
+      expect(leftStatus.textContent).toBe("");
+      workspaceStore.activate(right);
+      add("c");
+      add("d");
+      i18n.setLocale("ja");
+      const view = render(TabBar, { paneId: right, split: true });
+      switchTab("next");
+      await vi.advanceTimersByTimeAsync(150);
+      expect(view.container.querySelector('[role="status"]')?.textContent).toBe(
+        "右ペイン、c.md、2件のうち、1番目"
+      );
+      expect(leftStatus.textContent).toBe("");
+      expect(tabStore.forPane(left).activeTabId).toBe("b");
+    });
+
+    it("通知待ちにタブを閉じた場合やタブバーの破棄後には読み上げない", async () => {
+      add("a");
+      add("b");
+      add("c");
+      const view = render(TabBar);
+      const status = view.getByRole("status");
+      switchTab("next");
+      tabStore.close("a");
+      await vi.advanceTimersByTimeAsync(150);
+      expect(status.textContent).toBe("");
+      switchTab("next");
+      view.unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 
   it("同じ短い名前でも表示用の親パスで区別し、ファイル名を繰り返さない", () => {

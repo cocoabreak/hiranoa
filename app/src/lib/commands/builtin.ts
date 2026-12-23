@@ -10,6 +10,7 @@ import {
 import { registerCommand } from "./registry";
 import { canFocusDocument, focusDocument } from "$lib/actions/document-focus";
 import { canReorderTab, reorderTab, tabMoves } from "$lib/actions/tab-reorder";
+import { switchTab } from "$lib/actions/tab-feedback";
 import { openArchiveDialog, openFileDialog, openFolderDialog } from "$lib/actions/dialog-actions";
 import { openExternalEditor } from "$lib/actions/file-actions";
 import { historyCandidate, navigateHistory } from "$lib/actions/history-actions";
@@ -169,15 +170,15 @@ registerCommand({
 registerCommand({
   id: "tab.next",
   label: () => i18n.m.commands.nextTab,
-  run: () => tabStore.cycle(1),
+  run: () => switchTab("next"),
 });
 registerCommand({
   id: "tab.prev",
   label: () => i18n.m.commands.previousTab,
-  run: () => tabStore.cycle(-1),
+  run: () => switchTab("prev"),
 });
 for (let i = 0; i < 9; i++) {
-  registerCommand({ id: `tab.jumpTo:${i}`, run: () => tabStore.jumpTo(i) });
+  registerCommand({ id: `tab.jumpTo:${i}`, run: () => switchTab(i) });
 }
 
 registerCommand({

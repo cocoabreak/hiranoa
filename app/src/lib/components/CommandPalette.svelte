@@ -30,7 +30,7 @@
         (workspaceStore.activePaneId !== paneId || tabStore.activeTabId !== tabId)
       )
         return;
-      if (isTabReorderCommand(item.id)) {
+      if (isTabReorderCommand(item.id) || item.id === "tab.next" || item.id === "tab.prev") {
         if (!workspaceStore.hasPane(paneId) || tabStore.forPane(paneId).activeTabId !== tabId)
           return;
         // 直前に別ペインへ移したとき、閉じたパレットのフォーカス復帰で
