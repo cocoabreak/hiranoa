@@ -13,6 +13,14 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { preparePerformanceLaunch } from "./runner.mjs";
+import { acquirePerformanceWorkspaceLease } from "./windows-job.mjs";
+import {
+  assertPerformanceStoresLoaded,
+  createNormalStoreGuard,
+  emptySession,
+  markerSettings,
+  seedPerformanceStores,
+} from "./stores.mjs";
 import {
   cleanupPerformanceWorkspace,
   createPerformanceWorkspace,
@@ -197,6 +205,159 @@ test("refuses existing performance AppData before creating a run directory", () 
     const before = readdirSync(temp);
     assert.throws(() => createPerformanceWorkspace(plan, { tempRoot: temp }), /already exists/);
     assert.deepEqual(readdirSync(temp), before);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("leaves even an empty local-fonts from an earlier launch untouched", () => {
+  const { root, temp, plan } = fixture();
+  try {
+    const fonts = path.join(plan.performanceAppDataDir, "local-fonts");
+    mkdirSync(fonts, { recursive: true });
+    assert.throws(() => createPerformanceWorkspace(plan, { tempRoot: temp }), {
+      code: "PERFORMANCE_APPDATA_EXISTS",
+      performanceTrialContinuationSafe: false,
+    });
+    assert.deepEqual(readdirSync(fonts), []);
+    assert.deepEqual(readdirSync(temp), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("revalidates AppData if it is replaced while the WebView profile is removed", () => {
+  const { root, temp, plan } = fixture();
+  try {
+    const workspace = createPerformanceWorkspace(plan, { tempRoot: temp });
+    const appData = workspace.performanceAppDataDir;
+    const sentinel = path.join(appData, "other.txt");
+    assert.throws(
+      () =>
+        cleanupPerformanceWorkspace(workspace, {
+          remove: (directory, options) => {
+            if (directory === workspace.runDir) {
+              renameSync(appData, appData + "-previous");
+              mkdirSync(appData);
+              writeFileSync(sentinel, "preserve");
+            }
+            rmSync(directory, options);
+          },
+        }),
+      /ownership changed/
+    );
+    assert.equal(readFileSync(sentinel, "utf8"), "preserve");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("seeds four isolated stores from a real Windows directory lease and cleans up for a second run", async () => {
+  const { root, temp, plan } = fixture();
+  try {
+    plan.options.cwd = temp;
+    plan.options.env = { ...process.env, ...plan.options.env };
+    for (let i = 0; i < 2; i++) {
+      const workspace = createPerformanceWorkspace(plan, {
+        tempRoot: temp,
+        settings: markerSettings,
+      });
+      const dir = workspace.performanceAppDataDir;
+      const read = (name) => JSON.parse(readFileSync(path.join(dir, name), "utf8"));
+      const lease = await acquirePerformanceWorkspaceLease(workspace, {
+        includeStoreIdentity: true,
+      });
+      try {
+        const probe = seedPerformanceStores(workspace, lease.identity);
+        assert.equal(path.dirname(probe), dir);
+        assert.equal(existsSync(probe), true);
+        assert.deepEqual(read("settings.json").settings, {
+          language: "en",
+          theme: "dark",
+          checkForUpdatesOnStartup: false,
+        });
+        assert.equal(read("tabs.json").schemaVersion, 2);
+        assert.deepEqual(read("tabs.json").workspace.panes[0].tabs, []);
+        assert.equal(read("recent.json").folders[0].title, "performance-store-marker");
+        const record = read("trusted-root.json").root;
+        assert.equal(record.path, path.toNamespacedPath(dir));
+        assert.equal(record.identity.file_id.length, 16);
+        assert.throws(() => seedPerformanceStores(workspace, lease.identity), { code: "EEXIST" });
+        mkdirSync(path.join(dir, "local-fonts"));
+      } finally {
+        await lease.release();
+      }
+      cleanupPerformanceWorkspace(workspace);
+      assert.equal(existsSync(dir), false);
+      assert.deepEqual(readdirSync(temp), []);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("blocks further trials on unreadable or changed normal stores before and after launch", () => {
+  const { root, plan } = fixture();
+  const dir = plan.normalAppDataDir;
+  const expected = { code: "PROFILE_ISOLATION_FAILED", performanceTrialContinuationSafe: false };
+  try {
+    mkdirSync(dir);
+    const file = path.join(dir, "settings.json");
+    const checkMissing = createNormalStoreGuard(dir);
+    checkMissing();
+    writeFileSync(file, "first");
+    assert.throws(checkMissing, expected);
+    const check = createNormalStoreGuard(dir);
+    check();
+    writeFileSync(file, "other");
+    assert.throws(check, expected);
+    mkdirSync(path.join(dir, "tabs.json"));
+    assert.throws(check, expected);
+    assert.throws(() => createNormalStoreGuard(dir), expected);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("requires both cached and saved sessions and waits for delayed disk writes", async () => {
+  const { root, temp, plan } = fixture();
+  try {
+    const workspace = createPerformanceWorkspace(plan, { tempRoot: temp });
+    const file = path.join(workspace.performanceAppDataDir, "tabs.json");
+    const files = [{ fileName: "first.md" }, { fileName: "repeat.md" }];
+    const saved = emptySession();
+    saved.workspace.panes[0].tabs = files.map(({ fileName }) => ({
+      source: { kind: "native", nativePath: workspace.runDir },
+      documentPath: fileName,
+    }));
+    const markers = [
+      { settings: markerSettings },
+      { folders: [{ title: "performance-store-marker" }] },
+    ];
+    const check = (readCache, timeoutMs = 0) => {
+      const responses = [markers, { is_file: true }];
+      const driver = { evaluate: async () => responses.shift() ?? readCache() };
+      return assertPerformanceStoresLoaded(driver, workspace, "probe.md", files, timeoutMs);
+    };
+    writeFileSync(file, JSON.stringify(emptySession()));
+    await assert.rejects(
+      check(() => saved),
+      { code: "SESSION_TABS_MISMATCH" }
+    );
+    writeFileSync(file, "{");
+    await assert.rejects(
+      check(() => saved),
+      { code: "SESSION_SAVE_NOT_CONFIRMED" }
+    );
+    let polls = 0;
+    await check(() => {
+      if (++polls === 1) return emptySession();
+      if (polls === 3) writeFileSync(file, JSON.stringify(saved));
+      return saved;
+    }, 2000);
+    assert.equal(polls, 3);
+    await assert.rejects(check(emptySession), { code: "SESSION_TABS_MISMATCH" });
+    cleanupPerformanceWorkspace(workspace);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -116,6 +116,27 @@ test("records stable public-safe reasons for expected preflight failures", async
   assert.equal(suite.trials[0].reason, "PERFORMANCE_APPDATA_EXISTS");
 });
 
+test("exposes store failure codes without paths or private state", async () => {
+  for (const code of [
+    "TRUSTED_ROOT_IDENTITY_UNAVAILABLE",
+    "TRUSTED_ROOT_NOT_RESTORED",
+    "SESSION_SCHEMA_UNSUPPORTED",
+    "SESSION_TABS_MISMATCH",
+    "SESSION_SAVE_NOT_CONFIRMED",
+    "PROFILE_ISOLATION_FAILED",
+  ]) {
+    const result = await runFixtureTimingSuite({
+      fixtureId: "plain-v1",
+      trialCount: 1,
+      measureTrial: async () => {
+        throw Object.assign(new Error("D:/private/notes.md"), { code });
+      },
+    });
+    assert.equal(result.trials[0].reason, code);
+    assert.doesNotMatch(JSON.stringify(result), /private/);
+  }
+});
+
 test("waits for the current trial cleanup boundary before honoring interruption", async () => {
   const controller = new AbortController();
   let calls = 0;

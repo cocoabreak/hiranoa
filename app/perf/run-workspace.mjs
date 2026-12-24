@@ -1,12 +1,4 @@
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { assertPreparedPerformancePlan } from "./runner.mjs";
@@ -20,7 +12,7 @@ function normalize(directory) {
 
 function realDirectory(directory, label) {
   if (!path.win32.isAbsolute(directory)) throw new Error(`${label} must be absolute`);
-  const stat = lstatSync(directory);
+  const stat = lstatSync(directory, { bigint: true });
   if (!stat.isDirectory() || stat.isSymbolicLink()) {
     throw new Error(`${label} must be a real directory`);
   }
@@ -28,7 +20,7 @@ function realDirectory(directory, label) {
     path: path.win32.normalize(realpathSync.native(directory)),
     dev: stat.dev,
     ino: stat.ino,
-    birthtimeMs: stat.birthtimeMs,
+    birthtimeNs: stat.birthtimeNs,
   };
 }
 
@@ -38,7 +30,7 @@ function assertSameDirectory(directory, expected, label) {
     normalize(current.path) !== normalize(expected.path) ||
     current.dev !== expected.dev ||
     current.ino !== expected.ino ||
-    current.birthtimeMs !== expected.birthtimeMs
+    current.birthtimeNs !== expected.birthtimeNs
   ) {
     throw new Error(`${label} ownership changed`);
   }
@@ -74,13 +66,16 @@ export function resolvePerformanceAppDataLocation(plan, resolveDirectory = realD
 
 export function createPerformanceWorkspace(
   plan,
-  { tempRoot = os.tmpdir(), writeSettings = writeFileSync, remove = rmSync } = {}
+  { tempRoot = os.tmpdir(), writeSettings = writeFileSync, remove = rmSync, settings = {} } = {}
 ) {
   assertPreparedPerformancePlan(plan);
   const realTemp = realDirectory(tempRoot, "temporary root");
   const { roamingRoot, performanceAppDataDir } = resolvePerformanceAppDataLocation(plan);
-  if (existsSync(performanceAppDataDir)) {
-    throw new Error("performance AppData already exists; refusing to overwrite it");
+  if (lstatSync(performanceAppDataDir, { throwIfNoEntry: false })) {
+    throw Object.assign(new Error("performance AppData already exists; refusing to overwrite it"), {
+      code: "PERFORMANCE_APPDATA_EXISTS",
+      performanceTrialContinuationSafe: false,
+    });
   }
 
   let realRun;
@@ -106,7 +101,8 @@ export function createPerformanceWorkspace(
     );
     writeSettings(
       path.win32.join(realPerformanceAppData.path, "settings.json"),
-      JSON.stringify({ settings: { checkForUpdatesOnStartup: false } })
+      JSON.stringify({ settings: { ...settings, checkForUpdatesOnStartup: false } }),
+      { flag: "wx" }
     );
   } catch (error) {
     const cleanupErrors = [];
@@ -184,8 +180,13 @@ export function cleanupPerformanceWorkspace(workspace, { remove = rmSync } = {})
     "performance AppData"
   );
   const errors = [];
-  for (const directory of [workspace.runDir, workspace.performanceAppDataDir]) {
+  for (const [directory, identity, label] of [
+    [workspace.runDir, ownership.runDir, "performance run directory"],
+    [workspace.performanceAppDataDir, ownership.performanceAppDataDir, "performance AppData"],
+  ]) {
     try {
+      // Removing the profile can take several retries. Recheck each target immediately before use.
+      assertSameDirectory(directory, identity, label);
       remove(directory, { recursive: true, maxRetries: 10, retryDelay: 180 });
     } catch (error) {
       errors.push(error);
