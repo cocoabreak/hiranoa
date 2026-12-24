@@ -43,6 +43,8 @@ public sealed class PerformanceWorkspaceLease : IDisposable
         this.handles = handles;
     }
 
+    internal SafeFileHandle AppData { get { return handles[2]; } }
+
     public void Dispose()
     {
         if (handles == null) return;
@@ -193,6 +195,18 @@ public static class PerformanceJobHost
     private static extern bool GetFileInformationByHandle(
         SafeFileHandle file,
         out BY_HANDLE_FILE_INFORMATION information);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FILE_ID_INFO
+    {
+        public ulong VolumeSerialNumber;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 16)]
+        public byte[] FileId;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetFileInformationByHandleEx(
+        SafeFileHandle file, int kind, out FILE_ID_INFO info, int size);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern uint GetFinalPathNameByHandle(
@@ -405,6 +419,34 @@ public static class PerformanceJobHost
                 }
             }
         }
+    }
+
+    // Match ExplorerRoot::inspect on the already verified, held directory.
+    // String fields keep the two u64 values lossless across PowerShell and Node.
+    public static object DescribeAppData(PerformanceWorkspaceLease lease)
+    {
+        const int FileIdInfo = 18;
+        var handle = lease.AppData;
+        FILE_ID_INFO id;
+        BY_HANDLE_FILE_INFORMATION info;
+        if (!GetFileInformationByHandleEx(handle, FileIdInfo, out id, Marshal.SizeOf(typeof(FILE_ID_INFO))) ||
+            !GetFileInformationByHandle(handle, out info))
+        {
+            throw Error("performance AppData identity unavailable");
+        }
+        var finalPath = new StringBuilder(32768);
+        uint length = GetFinalPathNameByHandle(handle, finalPath, (uint)finalPath.Capacity, 0);
+        if (length == 0 || length >= finalPath.Capacity)
+        {
+            throw Error("GetFinalPathNameByHandle failed");
+        }
+        ulong created = ((ulong)info.CreationTime.HighDateTime << 32) | info.CreationTime.LowDateTime;
+        return new {
+            path = finalPath.ToString(),
+            volume = id.VolumeSerialNumber.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            fileId = id.FileId,
+            creationTime = created.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        };
     }
 
     public static bool IsMember(string jobName, int processId)

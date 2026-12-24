@@ -1,0 +1,52 @@
+{
+  "trustedRoot": {
+    "version": 1,
+    "path": "\\\\?\\D:\\qa\\profile",
+    "identity": {
+      "kind": "windows",
+      "volume": 3456789,
+      "file_id": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
+      "creation_time": 12345678
+    }
+  },
+  "initial": {
+    "schemaVersion": 2,
+    "workspace": {
+      "panes": [
+        {
+          "tabs": [],
+          "activeIndex": null
+        }
+      ],
+      "activePaneIndex": 0,
+      "splitRatio": 0.5
+    },
+    "explorer": null,
+    "expandedDirs": []
+  },
+  "saved": {
+    "schemaVersion": 2,
+    "workspace": {
+      "panes": [
+        {
+          "tabs": [
+            {
+              "source": {
+                "kind": "native",
+                "nativePath": "D:/qa/run"
+              },
+              "documentPath": "first.md"
+            },
+            {
+              "source": {
+                "kind": "native",
+                "nativePath": "D:/qa/run"
+              },
+              "documentPath": "repeat.md"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

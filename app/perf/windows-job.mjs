@@ -3,7 +3,10 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertMaterializedPerformanceFixture } from "./fixtures.mjs";
-import { assertOwnedPerformanceWorkspace } from "./run-workspace.mjs";
+import {
+  assertOwnedPerformanceWorkspace,
+  assertPerformanceWorkspaceIdentity,
+} from "./run-workspace.mjs";
 import { windowsPowerShell } from "./windows-powershell.mjs";
 
 const READY_TIMEOUT_MS = 30_000;
@@ -235,8 +238,11 @@ export async function openPerformanceFixture(workspace, jobName, fixture, spawnP
   };
 }
 
-export async function acquirePerformanceWorkspaceLease(workspace, spawnProcess = spawn) {
-  assertOwnedPerformanceWorkspace(workspace);
+export async function acquirePerformanceWorkspaceLease(
+  workspace,
+  { includeStoreIdentity = false, spawnProcess = spawn } = {}
+) {
+  assertPerformanceWorkspaceIdentity(workspace);
   const host = spawnProcess(
     windowsPowerShell,
     [
@@ -252,6 +258,7 @@ export async function acquirePerformanceWorkspaceLease(workspace, spawnProcess =
       workspace.profileDir,
       "-AppDataDirectory",
       workspace.performanceAppDataDir,
+      ...(includeStoreIdentity ? ["-IncludeStoreIdentity"] : []),
     ],
     {
       cwd: workspace.options.cwd,
@@ -265,8 +272,10 @@ export async function acquirePerformanceWorkspaceLease(workspace, spawnProcess =
   host.stderr.on("data", (chunk) => {
     stderr = `${stderr}${chunk}`.slice(-16_384);
   });
+  let identity;
   try {
-    await new Promise((resolve, reject) => {
+    host.stdout.setEncoding("utf8");
+    identity = await new Promise((resolve, reject) => {
       let stdout = "";
       const timer = globalThis.setTimeout(
         () => finish(reject, new Error("performance workspace lease startup timed out")),
@@ -286,7 +295,7 @@ export async function acquirePerformanceWorkspaceLease(workspace, spawnProcess =
         try {
           const response = JSON.parse(stdout.slice(0, newline).trim());
           if (response.leased !== true) throw new Error("not leased");
-          finish(resolve);
+          finish(resolve, response.identity);
         } catch (error) {
           finish(
             reject,
@@ -322,6 +331,7 @@ export async function acquirePerformanceWorkspaceLease(workspace, spawnProcess =
 
   let released = false;
   return {
+    identity,
     async release() {
       if (released) return;
       released = true;

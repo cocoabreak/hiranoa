@@ -243,6 +243,26 @@ pub(crate) fn restore_persisted_explorer_root(
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    #[test]
+    fn performance_fixture_matches_the_windows_approval_record() {
+        let contract: Value = serde_json::from_str(include_str!(
+            "../../../../perf/fixtures/store-contract.json"
+        ))
+        .unwrap();
+        let record: ExplorerRoot = serde_json::from_value(contract["trustedRoot"].clone()).unwrap();
+        assert_eq!(record.version, APPROVAL_VERSION);
+        assert!(record.path.is_absolute());
+        assert!(matches!(
+            record.identity,
+            Some(DirectoryIdentity::Windows { .. })
+        ));
+        assert_eq!(
+            serde_json::to_value(record).unwrap(),
+            contract["trustedRoot"]
+        );
+    }
+
     #[test]
     fn restores_the_same_directory_after_its_contents_change() {
         let dir = tempfile::tempdir().unwrap();

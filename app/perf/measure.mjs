@@ -1,15 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import {
-  closeSync,
-  existsSync,
-  openSync,
-  readFileSync,
-  readdirSync,
-  renameSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { closeSync, openSync, readdirSync, renameSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
@@ -24,7 +14,13 @@ import { materializePerformanceFixture, validatePerformanceFixtures } from "./fi
 import { collectStableProcessTreeMemory } from "./memory.mjs";
 import { preparePerformanceLaunch } from "./runner.mjs";
 import { cleanupPerformanceWorkspace, createPerformanceWorkspace } from "./run-workspace.mjs";
-import { launchPerformanceJob } from "./windows-job.mjs";
+import { acquirePerformanceWorkspaceLease, launchPerformanceJob } from "./windows-job.mjs";
+import {
+  assertPerformanceStoresLoaded,
+  createNormalStoreGuard,
+  markerSettings,
+  seedPerformanceStores,
+} from "./stores.mjs";
 import {
   assertOwnedCdpProcess,
   listProcessIdentities,
@@ -33,9 +29,6 @@ import {
   queryProcessIdentity,
 } from "./windows-process.mjs";
 
-const STORE_NAMES = ["settings.json", "tabs.json", "recent.json", "trusted-root.json"];
-const STORE_PROBE_NAME = "store-isolation-probe.md";
-const RECENT_MARKER_TITLE = "performance-store-marker";
 export function isProductionTauriUrl(value) {
   try {
     const url = new URL(value);
@@ -69,80 +62,6 @@ export function assertNoForeignHiranoaProcesses(appIdentity, identities) {
 
 export function createHiranoaBackgroundGuard(appIdentity, listProcesses = listProcessIdentities) {
   return () => assertNoForeignHiranoaProcesses(appIdentity, listProcesses("hiranoa.exe"));
-}
-
-export function seedPerformanceStores(workspace, write = writeFileSync) {
-  const stores = {
-    "settings.json": {
-      settings: { language: "en", theme: "dark", checkForUpdatesOnStartup: false },
-    },
-    "tabs.json": { tabs: [], activeIndex: null, explorer: null, expandedDirs: [] },
-    "recent.json": {
-      files: [],
-      folders: [{ path: workspace.performanceAppDataDir, title: RECENT_MARKER_TITLE }],
-      archives: [],
-    },
-    "trusted-root.json": { root: workspace.performanceAppDataDir.replaceAll("\\", "/") },
-  };
-  for (const [name, value] of Object.entries(stores)) {
-    write(path.win32.join(workspace.performanceAppDataDir, name), JSON.stringify(value));
-  }
-  const probePath = path.win32.join(workspace.performanceAppDataDir, STORE_PROBE_NAME);
-  write(probePath, "# performance store isolation probe\n");
-  return probePath;
-}
-
-async function assertTrustedRootLoaded(driver, probePath) {
-  const result = await driver.evaluate(
-    `window.__TAURI_INTERNALS__.invoke("stat_path", { path: ${JSON.stringify(probePath)} })`
-  );
-  assert.equal(result?.is_file, true, "performance trusted root store was not restored");
-}
-
-async function assertPerformanceStoresLoaded(driver, workspace) {
-  const deadline = Date.now() + 5_000;
-  let state;
-  do {
-    state = await driver.evaluate(`Promise.all([
-      window.__TAURI_INTERNALS__.invoke("load_app_state", { kind: "settings" }),
-      window.__TAURI_INTERNALS__.invoke("load_app_state", { kind: "tabs" }),
-      window.__TAURI_INTERNALS__.invoke("load_app_state", { kind: "recent" })
-    ])`);
-    if (state?.[1]?.tabs?.length === 2) break;
-    await new Promise((resolve) => globalThis.setTimeout(resolve, 50));
-  } while (Date.now() < deadline);
-  assert.equal(state?.[0]?.settings?.language, "en", "performance settings store was not loaded");
-  assert.equal(state?.[0]?.settings?.theme, "dark", "performance settings marker was not loaded");
-  assert.equal(state?.[1]?.tabs?.length, 2, "performance tabs store was not updated");
-  assert.ok(
-    state[1].tabs.every(
-      (tab) =>
-        path.win32.normalize(tab.source?.nativePath) === path.win32.normalize(workspace.runDir)
-    ),
-    "performance tabs escaped the owned run directory"
-  );
-  assert.ok(
-    state?.[2]?.folders?.some((entry) => entry.title === RECENT_MARKER_TITLE),
-    "performance recent store marker was not loaded"
-  );
-}
-
-function snapshotStores(directory) {
-  return Object.fromEntries(
-    STORE_NAMES.map((name) => {
-      const file = path.win32.join(directory, name);
-      if (!existsSync(file)) return [name, null];
-      const stat = statSync(file);
-      return [
-        name,
-        {
-          sha256: createHash("sha256").update(readFileSync(file)).digest("hex"),
-          size: stat.size,
-          mtimeMs: stat.mtimeMs,
-        },
-      ];
-    })
-  );
 }
 
 function isSharingViolation(error) {
@@ -227,7 +146,8 @@ export async function finishPerformanceLaunch(
   job,
   workspace,
   cleanupSafe,
-  cleanupWorkspace = cleanupPerformanceWorkspace
+  cleanupWorkspace = cleanupPerformanceWorkspace,
+  workspaceLease
 ) {
   const errors = [];
   for (const fixtureLease of [...fixtureLeases].reverse()) {
@@ -247,6 +167,14 @@ export async function finishPerformanceLaunch(
       errors.push(error);
     }
   }
+  if (workspaceLease) {
+    try {
+      await workspaceLease.release();
+    } catch (error) {
+      cleanupSafe = false;
+      errors.push(error);
+    }
+  }
   if (workspace && cleanupSafe) {
     try {
       cleanupWorkspace(workspace);
@@ -262,6 +190,11 @@ function throwPerformanceErrors(operationError, cleanupErrors, cleanupSafe) {
   if (errors.length === 0) return;
   const error =
     errors.length === 1 ? errors[0] : new AggregateError(errors, "performance launch failed");
+  if (errors.length > 1) {
+    error.code =
+      errors.find((cause) => cause?.code === "PROFILE_ISOLATION_FAILED")?.code ??
+      operationError?.code;
+  }
   const workspaceCleanupSafe =
     cleanupSafe &&
     !errors.some((candidate) => candidate?.performanceWorkspaceCleanupSafe === false);
@@ -464,7 +397,8 @@ export async function verifyPerformanceLaunch({ fixtureId = "plain-v1" } = {}) {
     port,
     runDir: path.win32.join(os.tmpdir(), "hiranoa-performance-planned"),
   });
-  const normalStoresBefore = snapshotStores(plan.normalAppDataDir);
+  const assertNormalStoresUnchanged = createNormalStoreGuard(plan.normalAppDataDir);
+  let workspaceLease;
   let workspace;
   let job;
   const fixtureLeases = [];
@@ -472,8 +406,11 @@ export async function verifyPerformanceLaunch({ fixtureId = "plain-v1" } = {}) {
   let result;
   let operationError;
   try {
-    workspace = createPerformanceWorkspace(plan);
-    const storeProbePath = seedPerformanceStores(workspace);
+    workspace = createPerformanceWorkspace(plan, { settings: markerSettings });
+    workspaceLease = await acquirePerformanceWorkspaceLease(workspace, {
+      includeStoreIdentity: true,
+    });
+    const storeProbePath = seedPerformanceStores(workspace, workspaceLease.identity);
     const firstFixture = materializePerformanceFixture(workspace, fixture);
     const repeatFixture = materializePerformanceFixture(workspace, fixture, { variant: "repeat" });
     const launch = await launchReadyPerformanceApp(workspace);
@@ -514,16 +451,13 @@ export async function verifyPerformanceLaunch({ fixtureId = "plain-v1" } = {}) {
     await waitForPerformanceFixture(productionDriver, repeatFixture);
     const repeatRenderedAt = performance.now();
     assertBackgroundCondition();
-    await assertTrustedRootLoaded(productionDriver, storeProbePath);
-    await assertPerformanceStoresLoaded(productionDriver, workspace);
+    await assertPerformanceStoresLoaded(productionDriver, workspace, storeProbePath, [
+      firstFixture,
+      repeatFixture,
+    ]);
     assertFixtureLeaseProtection(firstFixture.path, workspace.runDir);
     assertFixtureLeaseProtection(repeatFixture.path, workspace.runDir);
     assert.ok(readdirSync(workspace.profileDir).length > 0, "WebView profile stayed empty");
-    assert.deepEqual(
-      snapshotStores(plan.normalAppDataDir),
-      normalStoresBefore,
-      "normal Hiranoa stores changed during performance launch"
-    );
 
     result = {
       releaseStarted: true,
@@ -555,7 +489,19 @@ export async function verifyPerformanceLaunch({ fixtureId = "plain-v1" } = {}) {
     }
     operationError = error;
   }
-  const cleanupErrors = await finishPerformanceLaunch(fixtureLeases, job, workspace, cleanupSafe);
+  const cleanupErrors = await finishPerformanceLaunch(
+    fixtureLeases,
+    job,
+    workspace,
+    cleanupSafe,
+    cleanupPerformanceWorkspace,
+    workspaceLease
+  );
+  try {
+    assertNormalStoresUnchanged();
+  } catch (error) {
+    cleanupErrors.push(error);
+  }
   throwPerformanceErrors(operationError, cleanupErrors, cleanupSafe);
   return result;
 }

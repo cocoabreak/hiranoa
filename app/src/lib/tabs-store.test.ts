@@ -43,6 +43,8 @@ import { tabStore } from "$lib/stores/tab.svelte";
 import { explorerStore } from "$lib/stores/explorer.svelte";
 import { searchStore } from "$lib/stores/search.svelte";
 import { sessionUiStateStore } from "$lib/stores/session-ui-state.svelte";
+import { normalizeSession } from "$lib/session-schema";
+import performanceContract from "../../perf/fixtures/store-contract.json";
 
 const mockedInvoke = vi.mocked(invoke);
 const mockedAuthorizePath = vi.mocked(authorizePath);
@@ -59,6 +61,36 @@ beforeEach(() => {
   sessionUiStateStore.clear();
   searchStore.restoreSessionState(null);
   mockedInvoke.mockResolvedValue(undefined);
+});
+
+it("性能計測の空セッションを復元でき、実際の保存結果が計測側の検査対象と一致する", () => {
+  const initial = normalizeSession(performanceContract.initial);
+  expect(initial.schemaVersion).toBe(performanceContract.initial.schemaVersion);
+  expect(initial.workspace).toMatchObject(performanceContract.initial.workspace);
+  expect(initial.explorer).toBeUndefined();
+  const source = {
+    id: "qa",
+    kind: "native" as const,
+    nativePath: "D:/qa/run",
+    label: "run",
+    capabilities: {
+      watch: "entries" as const,
+      externalEditor: true,
+      respectGitignore: true,
+      fullTextSearch: true,
+      wikiLinks: true,
+    },
+  };
+  for (const name of ["first.md", "repeat.md"]) {
+    tabStore.addOrActivate({
+      id: name,
+      title: name,
+      path: `${source.nativePath}/${name}`,
+      source,
+      document: { sourceId: source.id, path: name },
+    });
+  }
+  expect(captureSessionSnapshot()).toMatchObject(performanceContract.saved);
 });
 
 describe("内蔵サンプル", () => {
