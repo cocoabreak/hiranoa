@@ -16,7 +16,8 @@ Click the gear in the lower left, press `Ctrl+,`, or choose **File → Settings*
 | --- | --- |
 | Properties shown above the document | Show selected YAML properties above the text. Choose **Add property**, enter the property and its display name, and optionally give its values readable labels. For example, enter `review_status` as the property, `Review status` as the display name, and `done=Reviewed` as a value label. Enter one mapping per line. Add, remove, or reorder up to 12 properties, then choose **Save**. |
 | Language and App theme | For the interface, choose English, Japanese, or **System**. For the app theme, choose **Light**, **Dark**, or **System**. |
-| Code theme and Show line numbers (code) | Choose the colors used in code blocks. Turn on line numbers when you need to point someone to a particular line. |
+| Reading preferences | Choose from three levels each for **Line spacing**, **Letter spacing**, and **Maximum text width**. If lines feel too long, choose a narrower width. **Reset reading preferences** restores only these three settings. |
+| Code theme and Show line numbers (code) | For more contrast in code blocks, choose **GitHub Dark High Contrast** or **GitHub Light High Contrast**. Turn on line numbers when you need to point someone to a particular line. |
 | Show sidebar and Show outline panel | Toggle the left sidebar and the right outline separately. While reading, use `Ctrl+B` for the sidebar or `Ctrl+J` for the outline. |
 | Use local fonts | Select separate font files for **Body** and **Code**. You can replace or remove either one. The fonts apply to Markdown content. |
 | Custom CSS | Choose **Browse...** to apply a CSS file to Markdown content and renderer output. Choose **Reload** after editing the file, turn the checkbox off to pause styling, or choose **Clear** to remove the file selection. |

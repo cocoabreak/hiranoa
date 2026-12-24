@@ -2,6 +2,33 @@
 
 All notable changes to Hiranoa (formerly FeatherMD) are documented in this file.
 
+## [0.5.2] - 2026-12-24
+
+### Added
+
+- Adjust line spacing, letter spacing, and maximum text width independently in **Settings → View → Reading preferences**. Code blocks now have light and dark high-contrast themes.
+- Press `F6` to focus the document at your reading position. After a jump from the table of contents, press it before scrolling to hear the heading again with a screen reader.
+- Move the current tab left or right with `Ctrl+Shift+PageUp` or `Ctrl+Shift+PageDown`. The command palette can move it to either end of its group.
+- Scroll a wide table without moving the rest of the document. Column headings stay visible in tall tables when space allows.
+- Zoom and pan enlarged diagrams and images with the keyboard or the on-screen controls.
+
+### Changed
+
+- Back and Forward now remember jumps from the table of contents and in-document searches in local files. If you close a search at a different position, one step back takes you to where you started, even after visiting several matches.
+- Use the arrow keys in Explorer as soon as you open a folder. At startup, the first Tab press takes you to the restore button when a session is offered.
+- Keyboard focus, the active pane, search results, and annotations are easier to spot. Screen readers can announce the selected tab and its position, distinguish identical file names by folder, and read the session restore prompt.
+
+### Fixed
+
+- Reopening a session or reloading a document more reliably restores the heading or paragraph you were reading.
+- Pressing `F6` during a jump from the table of contents now takes you to the selected heading so you can continue with `PageDown`.
+- Long file names retain their endings in tabs and Explorer. You can check the full name in Explorer even after clicking the file.
+- In-document search no longer counts the same table text twice.
+
+### Security
+
+- Updated Mermaid’s `es-toolkit` dependency from 1.52.0 to 1.53.1.
+
 ## [0.5.1] - 2026-12-16
 
 ### Fixed
