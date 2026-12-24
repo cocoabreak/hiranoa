@@ -3,6 +3,49 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { press } from "./focus-visibility.mjs";
 
+export async function verifyRestorePrompt(driver, fixturePath) {
+  const SHIFT = 8;
+  // 通常の保存先を参照している場合は、内容をログに出さず、キーを送る前に中断する。
+  assert.ok(path.isAbsolute(fixturePath));
+  const isolated = await driver.evaluate(`(async () => {
+    const saved = await window.__TAURI_INTERNALS__.invoke('load_app_state', { kind: 'tabs' });
+    const panes = saved?.workspace?.panes;
+    return panes?.length === 1 && panes[0]?.tabs?.length === 1 &&
+      panes[0].tabs[0]?.path === ${JSON.stringify(fixturePath)};
+  })()`);
+  assert.equal(isolated, true, "検証用のセッションを確認できません");
+  const labels = await driver.evaluate(`(async () => {
+    const { m } = (await import('/src/lib/i18n/index.svelte.ts')).i18n;
+    return { ...m.sessionRestore, menu: m.titlebar.menu };
+  })()`);
+  const group = `[role="group"][aria-label="${labels.group}"]`;
+  await driver.waitFor(`document.querySelector('${group}') !== null`);
+  assert.equal(await driver.evaluate("document.activeElement === document.body"), true);
+  const client = await driver.connect();
+  try {
+    await press(client, "Enter", 13);
+    for (const [name, reverse] of [
+      [labels.restore, false],
+      [labels.discard, false],
+      [labels.menu, false],
+      [labels.discard, true],
+    ]) {
+      await press(client, "Tab", 9, reverse ? SHIFT : 0);
+      const current = await driver.evaluate(`(() => {
+        const el = document.activeElement;
+        return [el.getAttribute('aria-label') || el.textContent.trim(), el.matches(':focus-visible')];
+      })()`);
+      assert.deepEqual(current, [name, true]);
+    }
+    await press(client, "Enter", 13);
+    await driver.waitFor(
+      `!document.querySelector('${group}') && !!document.querySelector('main.home')`
+    );
+  } finally {
+    client.close();
+  }
+}
+
 export async function verifyReadingHome(driver) {
   await driver.waitFor("document.querySelector('main.home .landscape') !== null");
   assert.equal(await driver.evaluate("document.querySelectorAll('aside').length"), 0);

@@ -708,6 +708,7 @@
   });
 </script>
 
+<SessionRestoreToast ready={startupComplete} />
 <div
   inert={lightboxStore.open}
   class="print-expand flex h-screen flex-col overflow-hidden bg-background text-foreground"
@@ -788,6 +789,5 @@
   <CommandPalette />
 {/if}
 
-<SessionRestoreToast />
 <UpdateNotification />
 <LinkPreviewPopover />

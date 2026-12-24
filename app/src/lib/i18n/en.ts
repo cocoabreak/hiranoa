@@ -408,6 +408,7 @@ export const en: typeof ja = {
     truncated: "Some content was omitted",
   },
   sessionRestore: {
+    group: "Previous session",
     prompt: "Restore your previous session?",
     restore: "Restore",
     discard: "Discard",
