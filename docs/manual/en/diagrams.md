@@ -20,6 +20,8 @@ flowchart LR
 
 Hover over the diagram and click the expand icon. Use the mouse wheel to zoom and drag to pan. Press `Esc` to return to the document. You can enlarge images in the same way.
 
+To use the keyboard, press `Tab` to reach the expand button and `Enter` to open it. Use `+` and `-` to zoom and the arrow keys to pan. Hold `Shift` while pressing an arrow key to move farther. Press `0` to fit the whole diagram or image in the window and `Esc` to close it.
+
 ## Change the layout from the status bar
 
 Look in the bottom-right corner of the window. Immediately to the right of **Rendered**, the **Auto ▾** selector beside **Mermaid** controls the layout for this tab.

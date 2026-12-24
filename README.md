@@ -32,6 +32,7 @@ Use the icons on the left to switch between Explorer, full-text search, links, a
 - **Desktop workflows** — Open files or folders from native dialogs, drag and drop, recent history, keyboard shortcuts, the command line, or the optional Windows Explorer context menu.
 - **Split view and workspaces** — Read two documents side by side, each with its own tabs, reading position, and in-page search. Restore pinned tabs, the active tab, view modes, and the Explorer state and root on restart. Save tabs, pane arrangements, and zoom levels as named layouts to switch between tasks.
 - **Git history and diffs** — Compare two revisions of a Markdown document in a local Git repository, or compare a revision with the working copy. Use synchronized scrolling to compare the rendered versions, or switch to a line-by-line source diff to inspect changes in Markdown syntax.
+- **Reading preferences** — Adjust line spacing, letter spacing, and text width independently. Choose a light or dark high-contrast code theme. Use the keyboard to scroll wide tables and inspect enlarged diagrams.
 - **Customization** — Light, dark, and system themes, content zoom, resizable panels, separate local fonts for body text and code, renderer toggles, code themes, optional line numbers, and scoped custom CSS.
 - **Utilities** — Rendered/source view switching, code-copy buttons, reading statistics, external-editor integration, printing/PDF, HTML export, and SVG/PNG export for diagrams.
 - **Localized UI** — Japanese and English UI, including the native application menu.
@@ -63,6 +64,8 @@ This model limits what a malicious document can access, but it does not make an 
 | Find in page / directory  | `Ctrl+F` / `Ctrl+Shift+F`     |
 | Back / Forward            | `Alt+Left` / `Alt+Right`      |
 | Next / previous tab       | `Ctrl+Tab` / `Ctrl+Shift+Tab` |
+| Move tab left / right     | `Ctrl+Shift+PageUp` / `Ctrl+Shift+PageDown` |
+| Focus the document        | `F6`                          |
 | Close active tab          | `Ctrl+W`                      |
 | Toggle sidebar / outline  | `Ctrl+B` / `Ctrl+J`           |
 | Open settings             | `Ctrl+,`                      |
