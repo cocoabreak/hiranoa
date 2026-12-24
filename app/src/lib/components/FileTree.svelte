@@ -8,6 +8,7 @@
   import { settingsStore } from "$lib/stores/settings.svelte";
   import { openExternalEditor, openSourceMarkdown } from "$lib/actions/file-actions";
   import { toggleDirectory } from "$lib/actions/explorer-actions";
+  import { registerExplorerTree } from "$lib/actions/explorer-focus";
   import { visibleTree, restoreRow, type TreeRow } from "./explorer-tree";
   import type { FileEntry } from "$lib/types";
   import { i18n } from "$lib/i18n/index.svelte";
@@ -230,7 +231,7 @@
   {/each}
 {/snippet}
 
-<div role="tree" aria-label={m.sidebar.explorer} bind:this={tree}>
+<div role="tree" aria-label={m.sidebar.explorer} bind:this={tree} use:registerExplorerTree>
   {#if model.roots.length}
     {@render level(model.roots, 0)}
   {:else}

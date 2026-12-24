@@ -23,7 +23,7 @@ Opening the whole manual folder puts the Japanese chapters and the annotation sc
 | What to open | How to open it |
 | --- | --- |
 | One Markdown file | Press `Ctrl+O` and select a `.md` or `.markdown` file. |
-| A folder of documents | Press `Ctrl+Shift+O`, choose the folder, and open a document from Explorer on the left. Press `Ctrl+B` to show or hide the sidebar. |
+| A folder of documents | Press `Ctrl+Shift+O` and choose a folder. Focus moves to Explorer on the left. Use the arrow keys to find a document, press `Enter` to open it, then press `F6` to move to the text. Press `Ctrl+B` to show or hide the sidebar. |
 | A ZIP archive | Choose **Open ZIP** on the home screen or open the menu in the top left and choose **File → Open Archive...**, then select a document inside the archive in Explorer. You can read it without extracting the ZIP. |
 
 You can also drop a file, folder, or ZIP onto the window. If Hiranoa asks you to trust a folder, check that it contains the documents you intend to read.

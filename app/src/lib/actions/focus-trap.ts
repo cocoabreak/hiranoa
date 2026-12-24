@@ -28,10 +28,29 @@ export function focusReadingTarget(element: HTMLElement, lifetime: AbortSignal) 
   if (document.activeElement !== element) release();
 }
 
-const activeTraps = new Map<HTMLElement, { dismissDrawer(): boolean }>();
+const activeTraps = new Map<
+  HTMLElement,
+  { readonly panelDrawer: boolean; dismissDrawer(): boolean }
+>();
 
 export function hasFocusTrap() {
   return activeTraps.size > 0;
+}
+
+/** 別のダイアログが開いている間は、一時パネルの初期フォーカスで割り込まない。 */
+export function canShowPanel() {
+  for (const trap of activeTraps.values()) {
+    if (!trap.panelDrawer) return false;
+  }
+  return true;
+}
+
+/** 一時パネル内への移動は許し、他のダイアログの外には出ない。 */
+export function allowsFocus(target: HTMLElement) {
+  for (const node of activeTraps.keys()) {
+    if (!node.contains(target)) return false;
+  }
+  return true;
 }
 
 /** 本文へ移るときだけ、一時パネルを起動元へ戻さずに閉じる。 */
@@ -56,10 +75,35 @@ function getFocusableElements(node: HTMLElement): HTMLElement[] {
   );
 }
 
+/** OS の選択画面でも、blur で tabindex を外した本文の読み始めに戻れるようにする。 */
+export function captureFocusReturn() {
+  const previous = document.activeElement;
+  if (!(previous instanceof HTMLElement) || previous === document.body) return;
+  const lifetime = readingTargets.get(previous);
+  const readingRoot = lifetime && previous.closest("[data-reading-focus]");
+  return (dialog?: HTMLElement) => {
+    if (!previous.isConnected || lifetime?.aborted || (!dialog && !allowsFocus(previous))) return;
+    if (document.activeElement !== document.body && !dialog?.contains(document.activeElement))
+      return;
+    if (lifetime) {
+      focusReadingTarget(previous, lifetime);
+      if (
+        !lifetime.aborted &&
+        document.activeElement === previous &&
+        readingRoot?.contains(previous)
+      )
+        readingRoot.toggleAttribute("data-reading-focus", true);
+    } else previous.focus({ preventScroll: true });
+  };
+}
+
 export function focusTrap(node: HTMLElement, initial: FocusTrapOptions) {
   let options = initial;
   let returningToDocument = false;
   activeTraps.set(node, {
+    get panelDrawer() {
+      return !!options.panelDrawer;
+    },
     dismissDrawer() {
       if (!options.panelDrawer) return false;
       returningToDocument = true;
@@ -67,10 +111,7 @@ export function focusTrap(node: HTMLElement, initial: FocusTrapOptions) {
       return true;
     },
   });
-  const previousFocus =
-    document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const previousLifetime = previousFocus && readingTargets.get(previousFocus);
-  const previousReadingRoot = previousLifetime && previousFocus?.closest("[data-reading-focus]");
+  const restore = captureFocusReturn();
 
   queueMicrotask(() => {
     if (!node.isConnected || !activeTraps.has(node)) return;
@@ -111,23 +152,7 @@ export function focusTrap(node: HTMLElement, initial: FocusTrapOptions) {
     destroy() {
       activeTraps.delete(node);
       node.removeEventListener("keydown", handleKeydown);
-      // A different trigger can take focus while replacing one drawer with another.
-      if (
-        !returningToDocument &&
-        options.restoreFocus?.() !== false &&
-        previousFocus?.isConnected &&
-        (node.contains(document.activeElement) || document.activeElement === document.body)
-      ) {
-        if (previousLifetime) {
-          focusReadingTarget(previousFocus, previousLifetime);
-          if (
-            !previousLifetime.aborted &&
-            document.activeElement === previousFocus &&
-            previousReadingRoot?.contains(previousFocus)
-          )
-            previousReadingRoot.toggleAttribute("data-reading-focus", true);
-        } else previousFocus.focus({ preventScroll: true });
-      }
+      if (!returningToDocument && options.restoreFocus?.() !== false) restore?.(node);
     },
   };
 }
