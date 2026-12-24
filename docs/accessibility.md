@@ -162,3 +162,5 @@ UI の変更時は[変更別の確認方法と全28項目のテスト](accessibi
 [同名のタブ](../.kiro/specs/same-name-tab-location/tasks.md)に Tab または Shift+Tab で移ると、タイトルボタンの説明で違いの分かる階層を先に伝える。日本語ナレーターで同名の README.md を A、B、A/docs、B/docs と聞き分け、その後に親パス全体も確認できた。本文からの Ctrl+Tab による切り替えでは従来どおり文書名と位置を伝える。
 
 [フォルダーを選択して開く](../.kiro/specs/folder-selection-tree-focus/tasks.md)とエクスプローラーに移り、すぐに矢印キーで項目をたどれる。日本語ナレーターでツリー名、行名、位置と階層を確認した。本文の見出しから選択を取り消すと元の見出しに戻る。起動時の復元ではツリーへ移さない。
+
+[起動時の復元案内](../.kiro/specs/session-restore-prompt-accessibility/tasks.md)があるときは、最初の Tab で「復元する」、次の Tab で「破棄する」に移る。自動ではどちらも選ばない。操作前に一度だけ質問を通知し、復元後は F6 で元のペインの続きに移れる。

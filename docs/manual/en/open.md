@@ -4,7 +4,9 @@
 
 ## Try the sample
 
-The home screen appears when no documents are open. If Hiranoa asks whether to restore your previous session, answer that prompt first. Choose **Read a sample** to [try Find in page](navigate.md#find-a-place-in-the-current-document) without opening one of your own files. The sample stays out of your recent items.
+The home screen appears when no documents are open. If Hiranoa asks whether to restore your previous session at startup, press `Tab` once to focus **Restore** or twice to focus **Discard**. Press `Enter` to confirm your choice. After restoring a document, press `F6` to continue reading where you left off.
+
+Choose **Read a sample** to [try Find in page](navigate.md#find-a-place-in-the-current-document) without opening one of your own files. The sample stays out of your recent items.
 
 ![The home screen with file, folder, and ZIP actions on the left and Read a sample on the right.](images/home.webp)
 

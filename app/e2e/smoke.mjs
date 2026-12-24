@@ -10,7 +10,12 @@ import {
   terminateProcessTree,
 } from "../scripts/webview2-driver.mjs";
 import { createFixtures } from "./fixtures.mjs";
-import { verifyReadingHome, verifyDecoratedSearch, verifyNarrowSearch } from "./reading-shell.mjs";
+import {
+  verifyRestorePrompt,
+  verifyReadingHome,
+  verifyDecoratedSearch,
+  verifyNarrowSearch,
+} from "./reading-shell.mjs";
 import { verifyAnnotationMigration } from "./annotation-migration.mjs";
 import { pointer, press, setPanels, verifyFocusVisibility } from "./focus-visibility.mjs";
 import { verifyAccessibleReading } from "./accessible-reading.mjs";
@@ -25,7 +30,7 @@ import { verifyTableHeaders } from "./table-headers.mjs";
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const artifactsDir = path.join(appDir, "e2e", "artifacts");
-const workDir = mkdtempSync(path.join(os.tmpdir(), "hiranoa-e2e-"));
+const workDir = mkdtempSync(path.resolve(os.tmpdir(), "hiranoa-e2e-"));
 const fixtures = createFixtures(path.join(workDir, "fixtures"));
 const port = await findFreePort();
 const driver = new WebView2Driver({ port });
@@ -58,6 +63,14 @@ try {
     path.join(stateDir, "settings.json"),
     JSON.stringify({ settings: { checkForUpdatesOnStartup: false } })
   );
+  // 検証用セッションだけを破棄して、以降の検査は空のホームから始める。
+  writeFileSync(
+    path.join(stateDir, "tabs.json"),
+    JSON.stringify({
+      schemaVersion: 2,
+      workspace: { panes: [{ tabs: [{ path: fixtures.basic, pinned: false }], activeIndex: 0 }] },
+    })
+  );
   child = launchTauriDev({
     appDir,
     port,
@@ -68,6 +81,9 @@ try {
   await driver.waitForCdp();
   diagnostics = await driver.observeDiagnostics();
   await driver.waitFor("window.__e2e?.getState().hydrated", { timeoutMs: 30_000 });
+
+  await test("起動時の復元と破棄を先にたどり、通常の操作にも移れる", () =>
+    verifyRestorePrompt(driver, fixtures.basic));
 
   await test("ホームから機能を切り替え、内蔵サンプルを履歴に残さずに閉じる", () =>
     verifyReadingHome(driver));

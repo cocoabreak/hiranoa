@@ -411,6 +411,7 @@ export const ja = {
     truncated: "一部を省略しています",
   },
   sessionRestore: {
+    group: "前回のセッション",
     prompt: "前回のセッションを復元しますか？",
     restore: "復元する",
     discard: "破棄する",
