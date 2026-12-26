@@ -149,10 +149,11 @@
 }
 
 .markdown-body code:not(pre code) {
+  --inline-code-inset: 0.4em;
   background-color: hsl(var(--muted));
   border-radius: 3px;
   font-size: 0.875em;
-  padding: 0.2em 0.4em;
+  padding: 0.2em var(--inline-code-inset);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
@@ -576,6 +577,48 @@
 }
 
 @media screen and (forced-colors: none) {
+  /* 注釈や隣の一致より手前に描く。両端は拡大時にも文字送りを変えない影にする。 */
+  .document-content [data-hiranoa-screen="match"].search-match-current {
+    --match-start: 0px;
+    --match-end: 0px;
+    --match-direction: 1;
+    --match-ink: #713a12;
+    position: relative;
+    border-radius: 0;
+    box-decoration-break: slice;
+    border-block: 2px solid var(--match-ink);
+    box-shadow:
+      calc(var(--match-start) * var(--match-direction)) 0 var(--match-ink),
+      calc(var(--match-end) * var(--match-direction)) 0 var(--match-ink),
+      0 -1px #fff3d6,
+      0 1px #fff3d6;
+
+    &:dir(rtl) {
+      --match-direction: -1;
+    }
+    &.search-match {
+      --match-start: -1px;
+    }
+    &.search-match-end {
+      --match-end: 1px;
+    }
+  }
+
+  /* インラインコードの内外に続く一致だけ、余白をまたいで上下線をつなぐ。 */
+  .document-content code:not(pre code) > [data-hiranoa-screen="match"].search-match-current {
+    &:not(mark.search-match-end) {
+      padding-block-start: 0.3em;
+    }
+    &.search-match-part:first-child {
+      padding-inline-start: var(--inline-code-inset);
+      margin-inline-start: calc(-1 * var(--inline-code-inset));
+    }
+    &:not(.search-match-end):last-child {
+      padding-inline-end: var(--inline-code-inset);
+      margin-inline-end: calc(-1 * var(--inline-code-inset));
+    }
+  }
+
   /* 白いコード背景でもコピーアイコンと完了メッセージを読めるようにする。 */
   .document-content pre.github-light-high-contrast + .code-copy-button {
     color: hsl(var(--foreground));

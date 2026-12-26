@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { evaluatePrint, pointer, setPanels } from "./focus-visibility.mjs";
+import { evaluatePrint, pointer, press, setPanels } from "./focus-visibility.mjs";
 
 const settings = (driver, code) =>
   driver.evaluate(`(async () => {
@@ -141,6 +141,58 @@ async function verifyLightboxBorder(driver) {
   }
 }
 
+async function findText(driver, query) {
+  await driver.key("Ctrl+F");
+  await driver.waitFor("document.activeElement.matches('.find-panel input')");
+  await driver.evaluate(`(() => {
+    const input = document.querySelector(".find-panel input");
+    input.value = ${JSON.stringify(query)};
+    input.dispatchEvent(new Event("input", {bubbles:true}));
+  })()`);
+  // 再度開いた直後は、前の検索語にも同じ件数の一致がある。
+  await driver.waitFor(
+    `document.querySelector('.find-panel .result-row[aria-current] mark')?.textContent === ${JSON.stringify(query)}`
+  );
+}
+
+async function verifyCurrentMatchInNote(driver, client, quote) {
+  await findText(driver, "舟を確認");
+  const marks = 'document.querySelectorAll("mark[data-hiranoa-screen=match]")';
+  const ready = `${marks}.length === 2 &&
+    [...(CSS.highlights.get("hiranoa-note-blue") ?? [])].some(r => r.toString() === ${JSON.stringify(quote)})`;
+  // 文字の範囲から同じ行だけを切り出す。入力カーソルや結果一覧は含めない。
+  const capture = async (index) => {
+    await driver.waitFor(
+      `${ready} && ${marks}[${index}].classList.contains("search-match-current")`
+    );
+    const { clip, blue } = await driver.evaluate(`(() => {
+      const [first, last] = ${marks};
+      const range = new Range();
+      range.setStart(first, 0);
+      range.setEnd(last, last.childNodes.length);
+      const r = range.getBoundingClientRect();
+      return {
+        blue: getComputedStyle(first, "::highlight(hiranoa-note-blue)").backgroundColor,
+        clip: { x: Math.floor(r.x) - 4, y: Math.floor(r.y) - 4,
+          width: Math.ceil(r.width) + 9, height: Math.ceil(r.height) + 9, scale: 1 }
+      };
+    })()`);
+    assert.equal(blue, "rgb(186, 230, 253)");
+    const { data } = await client.send("Page.captureScreenshot", { format: "png", clip });
+    return { clip, data };
+  };
+  const first = await capture(0);
+  await press(client, "Enter", 13);
+  const second = await capture(1);
+  assert.deepEqual(second.clip, first.clip);
+  assert.ok(first.data !== second.data, "The current match must remain visible under a note");
+  await press(client, "Enter", 13, 8);
+  const back = await capture(0);
+  assert.ok(back.data === first.data, "Shift+Enter must restore the first match");
+  await press(client, "Escape", 27);
+  await driver.waitFor('!document.querySelector(".find-panel, [data-hiranoa-screen=match]")');
+}
+
 async function verifyMarkers(driver, client) {
   for (const [i, color] of ["yellow", "blue", "pink"].entries()) {
     await driver.evaluate(`(() => {
@@ -157,13 +209,7 @@ async function verifyMarkers(driver, client) {
       `CSS.highlights.get("hiranoa-note-${color}")?.size === 1 && !document.querySelector("[data-annotation-toolbar]")`
     );
   }
-  await driver.key("Ctrl+F");
-  await driver.waitFor("!!document.querySelector('.find-panel input')");
-  await driver.evaluate(`(() => {
-    const input = document.querySelector(".find-panel input");
-    input.value = "朝の光が水面";
-    input.dispatchEvent(new Event("input", {bubbles:true}));
-  })()`);
+  await findText(driver, "朝の光が水面");
   await driver.waitFor(
     "document.querySelectorAll('.search-match-current[data-hiranoa-screen]').length === 2 && document.querySelectorAll('.annotations article').length === 3"
   );
@@ -176,6 +222,10 @@ async function verifyMarkers(driver, client) {
       indicators: rows.map(row => row.querySelector("[aria-hidden]").innerText),
       ends: pieces.map(e => {
         const s = getComputedStyle(e);
+        if (!matchMedia("(forced-colors: active)").matches) {
+          const side = x => s.boxShadow.includes("rgb(113, 58, 18) " + x + "px 0px") ? "1px" : "0px";
+          return [side(-1), side(1), s.borderTopWidth];
+        }
         return [s.borderInlineStartWidth, s.borderInlineEndWidth, s.borderTopWidth];
       }),
       link: getComputedStyle(document.querySelector(".document-content p a")).borderBottomWidth,
@@ -189,8 +239,13 @@ async function verifyMarkers(driver, client) {
       })
     };
   })()`);
-  const text = ["朝の光が水面。", "朝の光が水面に。", "記録。"];
+  const text = ["朝の光が水面。", "朝の光が水面に。舟を確認。舟を確認。", "記録。"];
   const normal = await styles();
+  assert.deepEqual(normal.ends, [
+    ["1px", "0px", "2px"],
+    ["0px", "1px", "2px"],
+    ["0px", "0px", "0px"],
+  ]);
   const media = (value) =>
     client.send("Emulation.setEmulatedMedia", {
       media: "screen",
@@ -223,9 +278,38 @@ async function verifyMarkers(driver, client) {
     ["2px", "2px", "2px"],
   ]);
   await media("none");
-  assert.deepEqual((await styles()).ends, normal.ends);
+  assert.deepEqual((await styles()).ends, [
+    ["0px", "0px", "0px"],
+    ["0px", "0px", "0px"],
+    ["1px", "1px", "2px"],
+  ]);
+  const printBorder = await evaluatePrint(
+    client,
+    'getComputedStyle(document.querySelector(".search-match-current")).borderTopWidth',
+    [{ name: "forced-colors", value: "none" }]
+  );
+  assert.equal(printBorder, "0px");
   await driver.click(".find-panel button:has(.lucide-x)");
   await driver.waitFor(`!document.querySelector('[data-hiranoa-screen="match"]')`);
+  for (const mode of ["light", "dark"]) {
+    await setTheme(driver, mode);
+    await verifyCurrentMatchInNote(driver, client, text[1]);
+  }
+  await findText(driver, "朝の雲が水面");
+  const pieces = await driver.evaluate(`[...document.querySelectorAll(
+    '[data-hiranoa-screen="match"].search-match-current'
+  )].map(e => {
+    const {left, right} = e.getBoundingClientRect();
+    return {left, right, text: e.textContent};
+  })`);
+  assert.deepEqual(
+    pieces.map((p) => p.text),
+    ["朝の", "雲", "が水面"]
+  );
+  assert.ok(Math.abs(pieces[0].right - pieces[1].left) < 0.1);
+  assert.ok(Math.abs(pieces[1].right - pieces[2].left) < 0.1);
+  await press(client, "Escape", 27);
+  await driver.waitFor('!document.querySelector(".find-panel, [data-hiranoa-screen=match]")');
   assert.deepEqual(
     (await styles()).lines.map((row) => row[2]),
     text
@@ -349,8 +433,9 @@ export async function verifyColorVisibility(driver, workDir) {
       [
         "# Color",
         "**朝の光**が水面。",
-        "[朝の光が水面に。](#color)",
+        "[朝の光が水面に。](#color)舟を確認。舟を確認。",
         "記録。",
+        "朝の`雲`が水面。",
         "~~~mermaid\nflowchart LR\nA --> B\nB --> C\nC ==> D\nD -.-> E\nlinkStyle 1 stroke:#ff0066,stroke-width:4px\n~~~",
       ].join("\n\n")
     );
