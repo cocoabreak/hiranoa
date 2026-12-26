@@ -243,21 +243,88 @@ async function verifyCurrentMatchInNote(driver, client, quote) {
   await driver.waitFor('!document.querySelector(".find-panel, [data-hiranoa-screen=match]")');
 }
 
+function selectParagraph(driver, i) {
+  return driver.evaluate(`(() => {
+    const range = document.createRange();
+    range.selectNodeContents(document.querySelectorAll(".document-content > p")[${i}]);
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  })()`);
+}
+
+async function highlightParagraph(driver, i, color) {
+  await selectParagraph(driver, i);
+  const selector = `[data-annotation-toolbar] [data-pick=${color}]`;
+  await driver.waitFor(`!!document.querySelector('${selector}')`);
+  await driver.click(selector);
+  await driver.waitFor(
+    `CSS.highlights.get("hiranoa-note-${color}")?.size === 1 && !document.querySelector("[data-annotation-toolbar]")`
+  );
+}
+
+async function verifyRepeatedQuotes(driver, client, open) {
+  const text = "## 朝\n\n舟を確認。\n\n## 昼\n\n舟を確認。";
+  const file = "repeated-quotes.md";
+  await open(file, text);
+  await driver.waitFor('document.querySelector(".document-content h2")?.innerText.trim() === "朝"');
+  await highlightParagraph(driver, 1, "blue");
+  const keys = `[...document.querySelectorAll(".annotations .annotation-key")]`;
+  await driver.waitFor(`${keys}.length === 1 && !${keys}[0].offsetHeight`);
+  await highlightParagraph(driver, 0, "yellow");
+  await driver.waitFor(`${keys}.length === 2 && ${keys}.every(e => e.offsetHeight)`);
+  const rows = await driver.evaluate(`${keys}.map(e => ({
+    location: e.querySelector("bdi").innerText,
+    color: e.innerText.trim().split(/\\s/)[0],
+    names: [...e.closest("article").querySelectorAll("button")].map(b => b.getAttribute("aria-label"))
+  }))`);
+  assert.deepEqual(
+    rows.map((r) => r.location),
+    ["朝", "昼"]
+  );
+  for (const row of rows) {
+    assert.equal(row.names.length, 3);
+    assert.ok(
+      row.names.every(
+        (name) =>
+          name.includes(row.location) && name.includes(row.color) && name.includes("舟を確認。")
+      )
+    );
+  }
+  assert.equal(new Set(rows.flatMap((row) => row.names)).size, 6);
+  const target = ".annotations article[data-color=blue]";
+  await driver.evaluate(`document.querySelector("${target} button:has(q)").focus()`);
+  await press(client, "Enter", 13);
+  await press(client, "F6", 117);
+  await driver.waitFor(
+    'document.activeElement === document.querySelector(".document-content > p:nth-of-type(2)")'
+  );
+
+  // 文書の変更で位置不明になった行には、古い見出しも移動操作も残さない。
+  await open(file, text.replace("昼", "夕方") + "\n\n時計を合わせた。");
+  await driver.waitFor(`!!document.querySelector("${target} strong")`);
+  assert.equal(await driver.evaluate(`!!document.querySelector("${target} button:has(q)")`), false);
+  const unresolved = await driver.evaluate(`document.querySelector("${target} bdi").innerText`);
+  assert.ok(unresolved.includes("2") && !unresolved.includes("昼"));
+
+  await selectParagraph(driver, 2);
+  await driver.waitFor(
+    `document.querySelector("${target} [data-reattach]")?.getAttribute("aria-label")?.includes(${JSON.stringify(unresolved)})`
+  );
+  await driver.click(`${target} [data-reattach]`);
+  await driver.waitFor(
+    `document.querySelector("${target} button q")?.textContent === "時計を合わせた。"`
+  );
+  assert.ok(
+    await driver.evaluate(
+      `${keys}.length === 2 && ${keys}.every(e => !e.offsetHeight) && !document.querySelector(".annotations article button[aria-label]")`
+    )
+  );
+}
+
 async function verifyMarkers(driver, client) {
   for (const [i, color] of ["yellow", "blue", "pink"].entries()) {
-    await driver.evaluate(`(() => {
-      const range = document.createRange();
-      range.selectNodeContents(document.querySelectorAll(".document-content > p")[${i}]);
-      const selection = getSelection();
-      selection.removeAllRanges();
-      selection.addRange(range);
-    })()`);
-    const selector = `[data-annotation-toolbar] [data-pick=${color}]`;
-    await driver.waitFor(`!!document.querySelector('${selector}')`);
-    await driver.click(selector);
-    await driver.waitFor(
-      `CSS.highlights.get("hiranoa-note-${color}")?.size === 1 && !document.querySelector("[data-annotation-toolbar]")`
-    );
+    await highlightParagraph(driver, i, color);
   }
   await findText(driver, "朝の光が水面");
   await driver.waitFor(
@@ -501,6 +568,7 @@ export async function verifyColorVisibility(driver, workDir) {
     await driver.click('[role="dialog"] > button');
     await driver.waitFor(`!document.querySelector('[role="dialog"]')`);
     await verifyMarkers(driver, client);
+    await verifyRepeatedQuotes(driver, client, open);
     await verifyDiagramSymbols(driver, client, open);
   } finally {
     try {

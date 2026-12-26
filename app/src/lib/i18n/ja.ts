@@ -14,6 +14,9 @@ export const ja = {
     unresolved: "位置を確認",
     reanchor: "選択範囲に付け直す",
     jump: "本文へ",
+    quotePosition: (position: number, total: number) => `同じ引用の${position}/${total}`,
+    quoteAction: (action: string, location: string, color: string, quote: string) =>
+      `${action}、${location}、${color}、「${quote}」`,
     edit: "編集",
     save: "保存",
     remove: "削除",
