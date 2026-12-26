@@ -80,6 +80,8 @@ describe("split workspace", () => {
       startSearch: vi.fn(),
       scrollToMatch: vi.fn(),
       stopSearchMove: vi.fn(),
+      trackAnchor: vi.fn(),
+      retainSearchBlock: vi.fn(),
       finishSearch: vi.fn(),
       navigate: () => true,
       leave: vi.fn(),

@@ -16,9 +16,11 @@ export interface ReadingView extends Identity {
   saveSession?(): void;
   restore(position: ReadingPosition): void;
   jump(target: HTMLElement, drawer: boolean): boolean;
+  trackAnchor(target: HTMLElement): void;
   startSearch(): void;
   scrollToMatch(target: HTMLElement, fromGlobal?: boolean): "waiting" | void;
-  stopSearchMove(): void;
+  stopSearchMove(only?: "pending"): void;
+  retainSearchBlock(block: HTMLElement): void;
   finishSearch(): void;
   interrupt(): void;
   leave(): void;

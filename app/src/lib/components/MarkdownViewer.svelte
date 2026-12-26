@@ -287,7 +287,7 @@
           onNavigate: cancelNavigation,
           onHeadingReminder,
           stopPendingSearch: () => {
-            if (searchStore.open) cancelSearchMove();
+            if (searchStore.open) cancelSearchMove("pending");
           },
         })
       );
@@ -618,15 +618,17 @@
     | undefined;
 
   // 語の確定を待つ間も、前の語の遅い完了で本文を動かさない。
-  function cancelSearchMove() {
+  function cancelSearchMove(only?: "pending") {
     navigationVersion++;
     pendingSearchMove = undefined;
     clearTimeout(searchScrollTimer);
-    readingPositionStore.active(paneId)?.stopSearchMove();
+    readingPositionStore.active(paneId)?.stopSearchMove(only);
   }
 
-  const deactivateSearch = workspaceStore.onDeactivate((id) => {
-    if (id === paneId && searchStore.open) cancelSearchMove();
+  const deactivateNavigation = workspaceStore.onDeactivate((id) => {
+    if (id !== paneId) return;
+    if (searchStore.open) cancelSearchMove();
+    else navigationVersion++;
   });
 
   // 検索語・正規表現モード・開閉・コンテンツ変更のたびに再走査
@@ -789,7 +791,7 @@
     } else if (href.startsWith("#")) {
       // アンカーリンク：同一ファイル内スクロール
       readingPositionStore.interrupt(paneId);
-      scrollToAnchor(contentEl, href.slice(1));
+      scrollToAnchor(contentEl, href.slice(1), readingPositionStore.active(paneId)?.trackAnchor);
     } else {
       // ローカルファイルリンク（#フラグメントを含む可能性あり）
       const hashIdx = href.indexOf("#");
@@ -800,6 +802,8 @@
       const openOther = forceOther || event.shiftKey;
       const openTarget = openOther ? captureOtherTarget(paneId) : captureOpenTarget(paneId);
       const currentPath = tab.path;
+      const navigation = navigationVersion;
+      const view = readingPositionStore.active(paneId);
       let resolvedDocument = resolveDocumentTarget(tab.source, tab.document, filePart);
       if (resolvedDocument) {
         try {
@@ -818,8 +822,17 @@
 
       // 同一ファイルへのリンクはアンカースクロールのみ
       if (!openOther && resolvedDocument && documentKey(resolvedDocument) === currentPath && hash) {
+        // リンク解決中に同じタブで別の場所へ移動した場合も、古い要求を破棄する。
+        if (
+          !openTarget.valid() ||
+          navigation !== navigationVersion ||
+          paneId !== workspaceStore.activePaneId ||
+          !view ||
+          view !== readingPositionStore.active(paneId)
+        )
+          return;
         readingPositionStore.interrupt(paneId);
-        scrollToAnchor(contentEl, hash);
+        scrollToAnchor(contentEl, hash, view.trackAnchor);
         return;
       }
 
@@ -919,7 +932,7 @@
   }
 
   onDestroy(() => {
-    deactivateSearch();
+    deactivateNavigation();
     stopImageApprovals();
     renderGeneration++;
     searchGeneration++;

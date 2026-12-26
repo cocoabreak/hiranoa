@@ -3,7 +3,7 @@ import type { Placement } from "./reading-position";
 export const POSITION_TOLERANCE = 2;
 export const SETTLE_LIMIT_MS = 2000;
 // plugins/mermaid/post.ts の IntersectionObserver の先読み範囲。
-const DIAGRAM_MARGIN = 300;
+export const DIAGRAM_MARGIN = 300;
 
 interface RestoreOptions {
   root: HTMLElement;

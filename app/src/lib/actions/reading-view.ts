@@ -1,5 +1,6 @@
 import { untrack } from "svelte";
-import { revealTableTarget } from "$lib/markdown/table-scroll";
+import { scrollToAnchorTarget } from "$lib/markdown/toc-dom";
+import { trackNavigationTarget } from "./navigation-target";
 import { documentIdentity, historyStore, type Location } from "$lib/stores/history.svelte";
 import { readingPositions, type ReadingPosition } from "$lib/markdown/reading-position";
 import { restorePosition } from "$lib/markdown/restore-position";
@@ -68,6 +69,7 @@ export function mountReadingView(options: ViewOptions) {
   const handlers = new AbortController();
   const foreground = () => visible() && workspaceStore.activePaneId === paneId;
   const focus = headingFocus(root, foreground, toc.setActiveId, options.onHeadingReminder);
+  const navigation = trackNavigationTarget(root, foreground, remember);
 
   // 本文では見出し以外の要素も同じ ID を持ち得る。原文のアンカーは抽出順の ID。
   function outlineHeading(logical: string) {
@@ -113,6 +115,7 @@ export function mountReadingView(options: ViewOptions) {
   }
 
   function cancel() {
+    navigation.cancel();
     cancelJumpFrame();
     cancelAnimationFrame(initialFrame);
     initialFrame = 0;
@@ -133,7 +136,8 @@ export function mountReadingView(options: ViewOptions) {
     history,
     positions,
     () => presented && visible(),
-    () => location(capture())
+    () => location(capture()),
+    navigation
   );
 
   function startSearch() {
@@ -162,9 +166,20 @@ export function mountReadingView(options: ViewOptions) {
     }
   }
 
-  function scrollToHeading(element: HTMLElement, behavior: "instant" | "smooth") {
-    if (!revealTableTarget(element, behavior === "instant" ? "instant-anchor" : "anchor"))
-      element.scrollIntoView({ behavior });
+  function trackAnchor(element: HTMLElement) {
+    navigation.begin("link", element, () => scrollToAnchorTarget(element, "instant"));
+    if (navigation.linkStart !== undefined) scheduleArrival(JUMP_START_MS);
+  }
+
+  function scheduleArrival(delay: number) {
+    clearTimeout(jumpStop);
+    jumpStop = setTimeout(arrive, delay);
+  }
+
+  function arrive() {
+    clearTimeout(jumpStop);
+    navigation.arrive("link");
+    finishJump("arrived");
   }
 
   function cancelJumpFrame() {
@@ -176,10 +191,13 @@ export function mountReadingView(options: ViewOptions) {
   // 次の描画で一度だけ位置を補正する。別の操作に移ったら取り消し、フォーカスは触らない。
   function keepArrival(element: HTMLElement) {
     const top = root.scrollTop;
+    const y = element.getBoundingClientRect().top;
     jumpFrame = requestAnimationFrame(() => {
       jumpFrame = 0;
       if (!foreground() || root.scrollTop === top || !isHeadingAvailable(root, element)) return;
-      root.scrollTop = top;
+      // 同じフレームで図の高さをブラウザーが補った分は打ち消さない。
+      const drift = element.getBoundingClientRect().top - y;
+      if (drift) root.scrollTop += drift;
       record();
     });
   }
@@ -193,7 +211,9 @@ export function mountReadingView(options: ViewOptions) {
     if (reason !== "arrived") root.scrollTo?.({ top: root.scrollTop, behavior: "instant" });
     // 本文への直接移動では、履歴を確定する前に最後の選択先まで進める。
     const complete = reason === "command" && isHeadingAvailable(root, element);
-    if (complete) scrollToHeading(element, "instant");
+    if (complete) scrollToAnchorTarget(element, "instant");
+    if (reason === "arrived" || complete) navigation.arrive("toc");
+    else navigation.cancel("toc");
     history.stage();
     if (visible() && root.scrollTop !== start) {
       last = positions.capture();
@@ -212,6 +232,7 @@ export function mountReadingView(options: ViewOptions) {
     if (id !== paneId) return;
     // ペインの切り替えだけでは DOM のフォーカスが変わらない場合がある。
     root.removeAttribute("data-reading-focus");
+    navigation.cancel();
     cancelJumpFrame();
     finishJump();
     if (target && target === sessionTarget && presented) interrupt();
@@ -306,18 +327,17 @@ export function mountReadingView(options: ViewOptions) {
         jump.moved = moved;
         if (!tab.sample) history.stage(moved ? jump.from : undefined);
       }
-      clearTimeout(jumpStop);
-      jumpStop = setTimeout(() => finishJump("arrived"), JUMP_IDLE_MS);
     }
+    if (jump || navigation.linkStart !== undefined) scheduleArrival(JUMP_IDLE_MS);
     record();
   }
 
   function settled() {
     // 連続選択では、新しいスクロールの開始前に前の scrollend が届くことがある。
-    if (jump && root.scrollTop === jump.selectedAt) return;
+    if (root.scrollTop === (jump?.selectedAt ?? navigation.linkStart)) return;
     onScroll();
     search.settled();
-    finishJump("arrived");
+    arrive();
     remember();
   }
 
@@ -331,9 +351,12 @@ export function mountReadingView(options: ViewOptions) {
     const selectedAt = root.scrollTop;
     jump = { from, start, selectedAt, moved: jump?.moved ?? false, element, drawer };
     focus.request();
-    clearTimeout(jumpStop);
-    jumpStop = setTimeout(() => finishJump("arrived"), JUMP_START_MS);
-    scrollToHeading(element, "smooth");
+    navigation.begin("toc", element, () => {
+      scrollToAnchorTarget(element, "instant");
+      focus.realigned(element);
+    });
+    scheduleArrival(JUMP_START_MS);
+    scrollToAnchorTarget(element, "smooth");
     if (root.scrollTop !== selectedAt) onScroll();
     return true;
   }
@@ -382,9 +405,11 @@ export function mountReadingView(options: ViewOptions) {
     startSearch,
     scrollToMatch,
     stopSearchMove: search.stop,
+    retainSearchBlock: navigation.retainSearchBlock,
     finishSearch: search.finish,
     interrupt,
     jump: jumpTo,
+    trackAnchor,
     leave,
     navigate,
   };
@@ -432,6 +457,7 @@ export function mountReadingView(options: ViewOptions) {
     const wasSplit = split;
     split = workspaceStore.paneIds.length === 2;
     if (next === width && split === wasSplit) return;
+    navigation.cancel();
     width = next;
     if (!width) {
       if (jump) finishJump();
@@ -448,10 +474,17 @@ export function mountReadingView(options: ViewOptions) {
   resize.observe(root, { box: "border-box" });
 
   function onKey(event: KeyboardEvent) {
-    // 次のリンクへ移ったときのブラウザーのスクロールも優先する。
-    if (jumpFrame && event.key === "Tab") cancelJumpFrame();
-    if (["ArrowDown", "ArrowUp", "PageUp", "PageDown", "Home", "End", " "].includes(event.key))
-      interrupt();
+    if (event.key === "Tab") {
+      // 次のリンクへ移ったときのブラウザーのスクロールも優先する。
+      cancelJumpFrame();
+      navigation.cancel();
+    } else if (
+      ["ArrowDown", "ArrowUp", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)
+    ) {
+      if (event.target instanceof Node && root.contains(event.target)) interrupt();
+      // 目次や検索欄にフォーカスが残っている時も、手動操作を優先する。
+      else navigation.cancel();
+    }
   }
   const listener = { capture: true, passive: true, signal: handlers.signal };
   // 復元直後は本文にフォーカスがない。F6 や Tab などで操作を始めた後は引き戻さない。
@@ -473,7 +506,7 @@ export function mountReadingView(options: ViewOptions) {
     );
   root.addEventListener("scroll", onScroll, { signal: handlers.signal });
   root.addEventListener("scrollend", settled, { signal: handlers.signal });
-  root.addEventListener("keydown", onKey, listener);
+  window.addEventListener("keydown", onKey, listener);
   for (const type of ["wheel", "pointerdown", "touchstart"])
     root.addEventListener(type, interrupt, listener);
 

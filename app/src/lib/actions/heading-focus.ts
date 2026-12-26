@@ -47,6 +47,7 @@ export function headingFocus(
   let pending: AbortController | undefined;
   let arrived: HTMLElement | undefined;
   let reminder: AbortController | undefined;
+  let arrivalY = 0;
   let announced = false;
   const lifetime = new AbortController();
   // パレットからの復帰先は残し、自動で移った見出しの聞き直しだけを解除する。
@@ -103,10 +104,21 @@ export function headingFocus(
     reminder = new AbortController();
     const { signal } = reminder;
     element.addEventListener("blur", clearReminder, { signal });
-    root.addEventListener("scroll", clearReminder, { signal });
+    // 即時補正にも遅れて scroll が届く。図の描画による 1 CSS px 未満の丸め差を許容する。
+    arrivalY = element.getBoundingClientRect().top;
+    root.addEventListener(
+      "scroll",
+      () => {
+        if (Math.abs(element.getBoundingClientRect().top - arrivalY) >= 1) clearReminder();
+      },
+      { signal }
+    );
   }
   return {
     arrived: () => arrived,
+    realigned(element: HTMLElement) {
+      if (reminder && arrived === element) arrivalY = element.getBoundingClientRect().top;
+    },
     remind() {
       if (!reminder || announced || !arrived || document.activeElement !== arrived) return;
       announced = true;
