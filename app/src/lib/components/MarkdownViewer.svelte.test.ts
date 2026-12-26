@@ -11,6 +11,7 @@ import { searchStore } from "$lib/stores/search.svelte";
 import { sessionUiStateStore } from "$lib/stores/session-ui-state.svelte";
 import { contentStore } from "$lib/stores/content.svelte";
 import { documentDigest } from "$lib/document-digest";
+import { documentKey } from "$lib/document-sources";
 import * as images from "$lib/markdown/local-images";
 import { readingPositionStore } from "$lib/stores/reading-position.svelte";
 import { settingsStore } from "$lib/stores/settings.svelte";
@@ -242,6 +243,74 @@ describe("描画待ちの移動要求", () => {
       load.mockRestore();
     }
   });
+
+  it.each(["same", "wheel", "anchor", "pane", "view", "replaced"])(
+    "同じ文書への相対リンクの解決中に入った操作を優先する（%s）",
+    async (action) => {
+      const gate = Promise.withResolvers<typeof first.document>();
+      const invoke = vi.fn((cmd: string) =>
+        cmd === "resolve_source_document_link" ? gate.promise : Promise.resolve(null)
+      );
+      vi.stubGlobal("__TAURI_INTERNALS__", { invoke });
+      vi.mocked(createMarkdownRenderSession).mockReturnValue({
+        render: vi.fn(async () => ({
+          html: '<a href="./a.md#old">相対</a><a href="#new">直接</a>',
+          frontmatter: null,
+        })),
+        cancel: vi.fn(),
+      });
+      const path = documentKey(first.document);
+      const pane = workspaceStore.activePaneId;
+      contentStore.set(path, { raw: "first", safeOutline: [], safeOutlineTruncated: false });
+      tabStore.addOrActivate({
+        ...first,
+        path,
+        source: {
+          id: "test",
+          kind: "native",
+          label: "notes",
+          nativePath: "D:/notes",
+          capabilities: {
+            watch: "entries",
+            externalEditor: true,
+            respectGitignore: true,
+            fullTextSearch: true,
+            wikiLinks: true,
+          },
+        },
+      });
+      try {
+        render(MarkdownViewer);
+        const link = await screen.findByText("相対");
+        await fireEvent.click(link);
+        expect(invoke).toHaveBeenCalledWith(
+          "resolve_source_document_link",
+          expect.anything(),
+          undefined
+        );
+        if (action === "wheel") await fireEvent.wheel(link);
+        if (action === "anchor") await fireEvent.click(screen.getByText("直接"));
+        if (action === "replaced") captureOpenTarget();
+        if (action === "view")
+          sessionUiStateStore.restoreScrollPositions(first.id, { rendered: 540 });
+        if (action === "pane") {
+          workspaceStore.activate(workspaceStore.addPane()!);
+          workspaceStore.activate(pane);
+        }
+        await tick();
+        gate.resolve(first.document);
+        await gate.promise;
+        await tick();
+        const destinations = vi.mocked(scrollToAnchor).mock.calls.map((call) => call[1]);
+        expect(destinations).toEqual(
+          action === "same" ? ["old"] : action === "anchor" ? ["new"] : []
+        );
+      } finally {
+        cleanup();
+        contentStore.delete(path);
+      }
+    }
+  );
 
   it.each(["same", "switch", "mode", "replaced"])(
     "リンク先の描画完了まで、元の移動指示だけを有効にする（%s）",

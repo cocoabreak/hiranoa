@@ -12,6 +12,7 @@ import { navigateHistory, historyCandidate } from "./history-actions";
 import { tocStore } from "$lib/stores/toc.svelte";
 import { searchStore } from "$lib/stores/search.svelte";
 import { setupTableScroll, tableView } from "$lib/markdown/table-scroll";
+import { scrollToAnchor } from "$lib/markdown/toc-dom";
 
 const cleanups: (() => void)[] = [];
 let resized: () => void;
@@ -106,6 +107,9 @@ function setup(loading = false, digest?: string, imageTarget?: "pending" | "miss
     current: () => valid,
     reset: true,
     onHeadingReminder: reminder,
+    stopPendingSearch: () => {
+      if (searchStore.open) store.active(paneId)?.stopSearchMove("pending");
+    },
     onNavigate: vi.fn(),
   });
   cleanups.push(() => {
@@ -594,6 +598,256 @@ describe("文書内検索からの復帰", () => {
     goTo(1600);
     searchStore.closeSearch();
     expect(historyStore.entries).toHaveLength(1);
+  });
+});
+
+describe("移動先の手前にある Mermaid 図の遅延描画", () => {
+  function documentWithDiagram() {
+    const ui = setup();
+    const { root, paneId, end } = ui;
+    const diagram = document.createElement("div");
+    diagram.className = "viewer-plugin--mermaid mermaid-pending";
+    end.before(diagram);
+    let offset = 0;
+    end.getBoundingClientRect = () => new DOMRect(0, 710 + offset - root.scrollTop, 100, 35);
+    const scroll = vi.fn((options?: Parameters<HTMLElement["scrollIntoView"]>[0]) => {
+      if (typeof options === "object" && options.behavior === "instant")
+        root.scrollTop = (options.block === "center" ? 630 : 690) + offset;
+    });
+    end.scrollIntoView = scroll;
+    const render = (height = 892) => {
+      offset = height;
+      diagram.className = "viewer-plugin--mermaid mermaid-rendered";
+    };
+    const view = store.active(paneId)!;
+    const link = () => {
+      store.interrupt(paneId);
+      scrollToAnchor(root, "end", view.trackAnchor);
+    };
+    return { ...ui, diagram, scroll, render, view, link };
+  }
+
+  it("目次は停止時に補正してから見出しと履歴を確定する", async () => {
+    const { root, end, view, goTo, render, scroll, reminder } = documentWithDiagram();
+    view.jump(end, false);
+    render();
+    goTo(690);
+    await tick();
+    expect(scroll).toHaveBeenLastCalledWith({ behavior: "instant" });
+    expect(root.scrollTop).toBe(1582);
+    expect(end).toHaveFocus();
+    // WebView2 は補正前の scrollend の次のフレームでもう一度通知する。
+    goTo(1582);
+    focusDocument();
+    expect(end).toHaveFocus();
+    expect(reminder).toHaveBeenCalledExactlyOnceWith("end");
+    expect(historyStore.entries).toHaveLength(2);
+    await navigateHistory(-1);
+    vi.advanceTimersByTime(100);
+    expect(root.scrollTop).toBe(90);
+    await navigateHistory(1);
+    vi.advanceTimersByTime(100);
+    expect(root.scrollTop).toBe(1582);
+  });
+
+  it("検索は一致を中央に戻し、入力中のフォーカスと一度の往復を守る", async () => {
+    const { root, end, view, goTo, render, scroll } = documentWithDiagram();
+    searchStore.openSearch();
+    root.focus();
+    view.scrollToMatch(end);
+    render();
+    goTo(630);
+    expect(scroll).toHaveBeenLastCalledWith({ behavior: "instant", block: "center" });
+    expect(root).toHaveFocus();
+    expect(root.scrollTop).toBe(1522);
+    searchStore.closeSearch();
+    expect(historyStore.entries).toHaveLength(2);
+    await navigateHistory(-1);
+    vi.advanceTimersByTime(100);
+    expect(root.scrollTop).toBe(90);
+    await navigateHistory(1);
+    vi.advanceTimersByTime(100);
+    expect(root.scrollTop).toBe(1522);
+  });
+
+  it("移動中の F6 の次のフレームでブラウザーが補った図の高さを維持する", async () => {
+    const { root, end, view, goTo, render, scroll } = documentWithDiagram();
+    view.jump(end, false);
+    focusDocument();
+    expect(root.scrollTop).toBe(690);
+    render();
+    goTo(1582);
+    await vi.advanceTimersByTimeAsync(40);
+    expect(scroll).toHaveBeenCalledTimes(2);
+    expect(root.scrollTop).toBe(1582);
+    expect(end).toHaveFocus();
+  });
+
+  it("図の直下で描画後の丸め差があっても最初の F6 だけ見出し名を補足する", async () => {
+    const { end, view, render, goTo, reminder } = documentWithDiagram();
+    view.jump(end, false);
+    goTo(690);
+    await tick();
+    // 実機での本文上端からの距離は 23.90625 → 23.890625 px。
+    render(891.984375);
+    goTo(1582);
+    await vi.advanceTimersByTimeAsync(40);
+    focusDocument();
+    focusDocument();
+    expect(reminder).toHaveBeenCalledExactlyOnceWith("end");
+  });
+
+  it("2 枚目の図で自動補正した見出しも F6 の補足を保つ", async () => {
+    const { end, view, diagram, render, goTo, reminder, root } = documentWithDiagram();
+    const next = diagram.cloneNode() as HTMLElement;
+    end.before(next);
+    view.jump(end, false);
+    render(100);
+    goTo(690);
+    await tick();
+    expect(end.getBoundingClientRect().top).toBe(120);
+    render(892);
+    next.classList.replace("mermaid-pending", "mermaid-rendered");
+    await vi.advanceTimersByTimeAsync(40);
+    expect(root.scrollTop).toBe(1582);
+    goTo(1582);
+    focusDocument();
+    expect(reminder).toHaveBeenCalledExactlyOnceWith("end");
+  });
+
+  it.each([
+    { key: "F6", long: false, growth: 892, expected: 1522 },
+    { key: "Esc", long: false, growth: 892, expected: 1522 },
+    { key: "Esc", long: true, growth: 892, expected: 1522 },
+    { key: "Esc", long: true, growth: 40, expected: 630 },
+  ])(
+    "検索の到着後に読み始めた行の表示位置を確認する %o",
+    async ({ key, long, growth, expected }) => {
+      const { root, end, view, goTo, render, scroll, paneId } = documentWithDiagram();
+      const mark = document.createElement("mark");
+      end.append(mark);
+      mark.scrollIntoView = scroll;
+      mark.getBoundingClientRect = end.getBoundingClientRect;
+      if (long)
+        end.getBoundingClientRect = () =>
+          new DOMRect(0, mark.getBoundingClientRect().top - 900, 100, 1300);
+      mark.getClientRects = () =>
+        Object.assign([mark.getBoundingClientRect()], { item: mark.getBoundingClientRect });
+      root.scrollTo = (options) => {
+        if (typeof options === "object") root.scrollTop = options.top ?? root.scrollTop;
+      };
+      searchStore.openSearch();
+      view.documentFocus.remember(() => mark);
+      view.scrollToMatch(mark);
+      goTo(630);
+      if (key === "Esc") {
+        closeSearchAndFocus(paneId);
+        mark.remove();
+      } else focusDocument();
+      expect(end).toHaveFocus();
+      render(growth);
+      await vi.advanceTimersByTimeAsync(40);
+      expect(root.scrollTop).toBe(expected);
+      expect(end).toHaveFocus();
+      if (key === "F6") searchStore.closeSearch();
+      expect(historyStore.entries).toHaveLength(2);
+    }
+  );
+
+  it("未描画の図が大量にあるときは停止時だけ補正する", async () => {
+    const { diagram, end, link, scroll, goTo, render, root } = documentWithDiagram();
+    for (let i = 0; i < 64; i++) end.before(diagram.cloneNode());
+    link();
+    render(400);
+    goTo(690);
+    expect(root.scrollTop).toBe(1090);
+    render(892);
+    diagram.nextElementSibling?.classList.replace("mermaid-pending", "mermaid-rendered");
+    await vi.advanceTimersByTimeAsync(40);
+    expect(scroll).toHaveBeenCalledTimes(2);
+  });
+
+  it("アンカーの停止通知が来ない場合にも補正し、履歴を増やさない", () => {
+    const { root, render, link, scroll } = documentWithDiagram();
+    link();
+    render();
+    root.scrollTop = 690;
+    root.dispatchEvent(new Event("scroll"));
+    vi.advanceTimersByTime(300);
+    expect(scroll).toHaveBeenCalledTimes(2);
+    expect(root.scrollTop).toBe(1582);
+    expect(historyStore.entries).toHaveLength(1);
+  });
+
+  it.each(["目次", "検索", "リンク"])(
+    "到着後に描画が終わっても再通知や履歴追加をしない（%s）",
+    async (route) => {
+      const { end, root, view, diagram, scroll, render, goTo, link } = documentWithDiagram();
+      const focus = vi.spyOn(end, "focus");
+      diagram.classList.replace("mermaid-pending", "mermaid-processing");
+      if (route === "目次") view.jump(end, false);
+      else if (route === "検索") {
+        searchStore.openSearch();
+        view.scrollToMatch(end);
+      } else link();
+      goTo(690);
+      await tick();
+      expect(scroll).toHaveBeenCalledTimes(1);
+      render();
+      await vi.advanceTimersByTimeAsync(40);
+      expect(root.scrollTop).toBe(route === "検索" ? 1522 : 1582);
+      expect(scroll).toHaveBeenCalledTimes(2);
+      expect(focus).toHaveBeenCalledTimes(route === "目次" ? 1 : 0);
+      if (route === "検索") searchStore.closeSearch();
+      expect(historyStore.entries).toHaveLength(route === "リンク" ? 1 : 2);
+    }
+  );
+
+  it.each(["小さな図", "ブラウザー補正", "後方の図", "描画済み"])(
+    "不要な再移動を避ける（%s）",
+    async (kind) => {
+      const { goTo, render, scroll, link, root, diagram } = documentWithDiagram();
+      if (kind === "後方の図") root.append(diagram);
+      if (kind === "描画済み") render();
+      link();
+      goTo(690);
+      render(kind === "小さな図" ? 100 : 892);
+      if (kind === "ブラウザー補正") goTo(1582);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(scroll).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it.each([
+    "PageDown",
+    "wheel",
+    "touchstart",
+    "pointerdown",
+    "Tab",
+    "新しい選択",
+    "履歴",
+    "差し替え",
+    "ペイン",
+    "期限",
+  ])("到着後の %s を優先して古い選択先へ戻さない", async (reason) => {
+    const { root, view, end, render, goTo, scroll, replace } = documentWithDiagram();
+    view.jump(end, false);
+    goTo(690);
+    await tick();
+    if (reason === "差し替え") replace();
+    else if (reason === "ペイン") workspaceStore.activate(workspaceStore.addPane()!);
+    else if (reason === "期限") await vi.advanceTimersByTimeAsync(2100);
+    else if (reason === "新しい選択") {
+      const first = root.querySelector("h2")!;
+      first.scrollIntoView = vi.fn();
+      view.jump(first, false);
+    } else if (reason === "履歴") await navigateHistory(-1);
+    else if (reason === "Tab" || reason === "PageDown")
+      end.dispatchEvent(new KeyboardEvent("keydown", { key: reason, bubbles: true }));
+    else root.dispatchEvent(new Event(reason));
+    render();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(scroll).toHaveBeenCalledTimes(1);
   });
 });
 

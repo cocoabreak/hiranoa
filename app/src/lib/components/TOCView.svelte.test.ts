@@ -43,6 +43,8 @@ describe("目次と戻る・進む", () => {
       startSearch: vi.fn(),
       scrollToMatch: vi.fn(),
       stopSearchMove: vi.fn(),
+      trackAnchor: vi.fn(),
+      retainSearchBlock: vi.fn(),
       finishSearch: vi.fn(),
       capture: () => ({ top: 0, heading: "" }),
       interrupt: vi.fn(),

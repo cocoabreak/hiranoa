@@ -9,6 +9,7 @@ import {
 import type { createHistoryStore, Location } from "$lib/stores/history.svelte";
 import type { Tab } from "$lib/types";
 import { revealHeading } from "./heading-focus";
+import type { trackNavigationTarget } from "./navigation-target";
 
 const MATCH_MARGIN = 2;
 
@@ -20,7 +21,8 @@ export function trackSearchMovement(
   history: ReturnType<typeof createHistoryStore>,
   positions: ReturnType<typeof readingPositions>,
   visible: () => boolean,
-  current: () => Location
+  current: () => Location,
+  navigation: ReturnType<typeof trackNavigationTarget>
 ) {
   let start: number | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -66,7 +68,10 @@ export function trackSearchMovement(
     history.previewSearch(moved, measure(pending.origin, refresh));
   }
 
-  function stop() {
+  function stop(only?: "pending") {
+    // F6 では移動中の候補だけを止め、到着した一致を図の描画後も保つ。
+    if (only === "pending" && start === undefined) return;
+    navigation.cancel("search");
     if (start === undefined) return;
     clearTimeout(timer);
     root.scrollTo?.({ top: root.scrollTop, behavior: "instant" });
@@ -75,6 +80,7 @@ export function trackSearchMovement(
   }
 
   function settled() {
+    navigation.arrive("search");
     clearTimeout(timer);
     preview(true);
     start = undefined;
@@ -92,31 +98,32 @@ export function trackSearchMovement(
       height = 0;
       start = root.scrollTop;
       timer = setTimeout(settled, 250);
-      if (table) {
-        const parts = matchParts(element);
-        const firstLine = revealInTable(table, parts, MATCH_MARGIN);
-        const rect = firstLine ?? element.getBoundingClientRect();
-        if (revealTableHeader(table, element, rect, 0, "smooth")) {
-          preview(true);
-          return;
-        }
-        const inset = tableInset(table, rect.top);
-        const center = (root.clientHeight - rect.height) / 2;
-        // 低い画面で中央が隠れる時だけ、バー下の読める範囲の中央へ寄せる。
-        // 長い一致も、先頭に合わせた列を scrollIntoView で再び動かさない。
-        if (center < inset || firstLine) {
-          const offset = center < inset ? Math.max(inset, center + inset / 2) : center;
-          root.scrollTo({
-            top:
-              root.scrollTop +
-              rect.top -
-              root.getBoundingClientRect().top -
-              root.clientTop -
-              offset,
-            behavior: "smooth",
-          });
-        } else element.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
-      } else element.scrollIntoView({ behavior: "smooth", block: "center" });
+      function align(behavior: "smooth" | "instant") {
+        if (table) {
+          const parts = matchParts(element);
+          const firstLine = revealInTable(table, parts, MATCH_MARGIN);
+          const rect = firstLine ?? element.getBoundingClientRect();
+          if (revealTableHeader(table, element, rect, 0, behavior)) return;
+          const inset = tableInset(table, rect.top);
+          const center = (root.clientHeight - rect.height) / 2;
+          // 低い画面で中央が隠れる時だけ、バー下の読める範囲の中央へ寄せる。
+          // 長い一致も、先頭に合わせた列を scrollIntoView で再び動かさない。
+          if (center < inset || firstLine) {
+            const offset = center < inset ? Math.max(inset, center + inset / 2) : center;
+            root.scrollTo({
+              top:
+                root.scrollTop +
+                rect.top -
+                root.getBoundingClientRect().top -
+                root.clientTop -
+                offset,
+              behavior,
+            });
+          } else element.scrollIntoView({ behavior, block: "center", inline: "nearest" });
+        } else element.scrollIntoView({ behavior, block: "center" });
+      }
+      navigation.begin("search", element, () => align("instant"));
+      align("smooth");
       preview(true);
     },
     scroll() {

@@ -49,7 +49,15 @@ export function buildToc(container: HTMLElement | DocumentFragment): TocHeading[
  * アンカーハッシュから対象要素を探してスクロールする。
  * ID生成アルゴリズムの違い（GitHub / VitePress など）を吸収するためフォールバックを持つ。
  */
-export function scrollToAnchor(contentEl: HTMLElement, hash: string): void {
+export function scrollToAnchor(
+  contentEl: HTMLElement,
+  hash: string,
+  onTarget?: (target: HTMLElement) => void
+): void {
+  function move(element: Element) {
+    if (element instanceof HTMLElement) onTarget?.(element);
+    scrollToAnchorTarget(element, "smooth");
+  }
   const decodedHash = decodeHeadingAnchor(hash);
   // 1. 完全一致
   try {
@@ -59,7 +67,7 @@ export function scrollToAnchor(contentEl: HTMLElement, hash: string): void {
         (el) => logicalElementId(el) === decodedHash
       );
     if (el) {
-      if (!revealTableTarget(el, "anchor")) el.scrollIntoView({ behavior: "smooth" });
+      move(el);
       return;
     }
   } catch {
@@ -71,7 +79,7 @@ export function scrollToAnchor(contentEl: HTMLElement, hash: string): void {
   try {
     const el = contentEl.querySelector(`#${CSS.escape(alt)}`);
     if (el) {
-      if (!revealTableTarget(el, "anchor")) el.scrollIntoView({ behavior: "smooth" });
+      move(el);
       return;
     }
   } catch {
@@ -82,8 +90,13 @@ export function scrollToAnchor(contentEl: HTMLElement, hash: string): void {
   const headings = contentEl.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6");
   for (const h of headings) {
     if (headingReferenceMatches(decodedHash, logicalElementId(h), headingAnchorText(h))) {
-      if (!revealTableTarget(h, "anchor")) h.scrollIntoView({ behavior: "smooth" });
+      move(h);
       return;
     }
   }
+}
+
+export function scrollToAnchorTarget(element: Element, behavior: "instant" | "smooth") {
+  if (!revealTableTarget(element, behavior === "instant" ? "instant-anchor" : "anchor"))
+    element.scrollIntoView({ behavior });
 }

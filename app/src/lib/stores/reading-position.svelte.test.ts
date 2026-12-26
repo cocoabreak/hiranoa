@@ -17,6 +17,8 @@ function createView(tabId: string, overrides: Partial<ReadingView> = {}): Readin
     startSearch: vi.fn(),
     scrollToMatch: vi.fn(),
     stopSearchMove: vi.fn(),
+    trackAnchor: vi.fn(),
+    retainSearchBlock: vi.fn(),
     finishSearch: vi.fn(),
     navigate: vi.fn(() => true),
     leave: vi.fn(),
