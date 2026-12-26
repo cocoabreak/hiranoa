@@ -341,16 +341,17 @@
       {#if searchStore.results.length > 0}
         <div bind:this={resultsEl} class="max-h-[min(24vh,10rem)] overflow-y-auto px-1.5 py-1">
           {#each searchStore.results as result, index (`${result.line}-${index}`)}
+            {@const selected = selectedRow === index}
             <button
               type="button"
-              class="result-row flex w-full items-center gap-3 rounded-md border-l-2 border-transparent px-2 py-1.5 text-left hover:bg-muted"
-              class:border-primary={selectedRow === index}
-              class:bg-accent={selectedRow === index}
-              aria-current={selectedRow === index ? "true" : undefined}
+              class="result-row flex w-full items-center gap-3 rounded-md border-l-2 border-transparent px-2 py-1.5 text-left {selected
+                ? 'bg-accent'
+                : 'hover:bg-muted'}"
+              aria-current={selected ? "true" : undefined}
               onclick={() => chooseRow(index, result.line)}
             >
-              <span class="current-indicator" aria-hidden="true"
-                >{selectedRow === index ? "▶" : ""}</span
+              <span class="current-indicator text-primary" aria-hidden="true"
+                >{selected ? "▶" : ""}</span
               >
               <span class="min-w-10 shrink-0 text-right text-[11px] text-muted-foreground"
                 >{m.search.line(result.line)}</span
@@ -396,14 +397,11 @@
     max-width: 55%;
   }
   .current-indicator {
-    display: none;
+    /* 未選択の行にも同じ幅を取り、記号と行番号の間だけ gap-3 を詰める。 */
+    flex: 0 0 1em;
+    margin-inline-end: -0.5rem;
   }
   @media screen and (forced-colors: active) {
-    .current-indicator {
-      display: block;
-      flex: 0 0 1em;
-      margin-inline-end: -0.5rem;
-    }
     .result-row,
     .result-row > span {
       color: ButtonText;

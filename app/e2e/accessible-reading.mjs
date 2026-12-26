@@ -311,12 +311,17 @@ async function searchSpeech(driver, client) {
   await click(driver, client, ".find-panel button:has(.lucide-arrow-up)");
   await expectMessage(first);
   await query("book.png", "本文に一致なし。原文に1件あります");
+  assert.equal(await driver.evaluate('document.querySelector(".result-row[aria-current]")'), null);
+  await click(driver, client, ".find-panel .result-row");
+  await expectMessage("原文の57ぎょうめ。本文に一致なし");
+  const sign = 'document.querySelector(".find-panel .result-row[aria-current] .current-indicator")';
+  assert.equal(await driver.evaluate(`${sign}?.innerText`), "▶");
   await press(client, "Escape", 27);
   await driver.click("footer button[aria-pressed]");
   await driver.waitFor("!!document.querySelector('[data-source-content]')");
   await press(client, "f", 70, CTRL, "KeyF");
   await driver.waitFor(
-    `document.activeElement.matches('${input}') && document.querySelector(".result-row")?.innerText.startsWith("57行")`
+    `document.activeElement.matches('${input}') && ${sign}?.nextElementSibling.innerText === "57行"`
   );
   assert.equal(await driver.evaluate(status), "");
   await press(client, "Escape", 27);
@@ -379,6 +384,15 @@ async function sourceSearchSpeech(driver, client, open) {
   );
   await click(driver, client, ".find-panel .result-row:nth-child(2)");
   await driver.waitFor(`${status}==="原文の69ぎょうめ。本文は2件のうち、2件目"`);
+  assert.deepEqual(
+    await driver.evaluate(`[...document.querySelectorAll(".find-panel .result-row")].map(row =>
+      [row.matches("[aria-current=true]"), row.querySelector(".current-indicator").innerText])`),
+    [
+      [false, ""],
+      [true, "▶"],
+      [false, ""],
+    ]
+  );
   await click(driver, client, ".find-controls button:last-child");
   await driver.waitFor("!document.querySelector('.find-panel')");
 }
