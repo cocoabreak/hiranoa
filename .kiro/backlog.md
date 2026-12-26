@@ -18,6 +18,7 @@
 
 - [4-B-1〜4-B-5 の実機調査](../docs/accessibility/assessment-20261223-4b.md)を実施。[タブ切り替え後の文書名と位置の通知](specs/tab-switch-announcement/tasks.md)、[目次到着後の見出し名の聞き直し](specs/toc-arrival-announcement/tasks.md)、[同名タブの親フォルダーの説明](specs/same-name-tab-location/tasks.md)、[フォルダー選択後のツリーへの移動](specs/folder-selection-tree-focus/tasks.md)、[起動時の復元案内](specs/session-restore-prompt-accessibility/tasks.md)を実装。
 - [4-B-6〜4-B-8 の追加調査と総合確認](../docs/accessibility/assessment-20261224-4b-follow-up.md)後、[手動評価](../docs/accessibility/evaluation-4b-completion.md)は 5 場面とも ◎。追加実装なしで **[4-B-9 で 4-B を完了](../docs/accessibility/status-20261224-4b.md)**。Windows の主要操作について 006 を対応済みに変更。007 は一部対応を維持し、ナレーターの読み飛ばしの条件と他の支援技術での確認を残す。
+- [4-C-1〜4-C-5 の実機調査](../docs/accessibility/assessment-20261226-4c.md)で、Windows のアニメーション効果オフでの動きの軽減を確認。オンで未描画の縦長の Mermaid 図をまたぐと、目次・検索・本文リンクの目的地が画面外に残った。3 経路の到着位置を優先して検討する。008 の再評価と完了判定は総合確認・手動評価後に行う。
 - Windows のコントラストテーマを実際に適用し、ツリーの行と本文の枠・目印を確認する。
 - [横長の表](../docs/accessibility/assessment-20261223-4a-follow-up.md#4-a-6-横長の表の照合)では列見出しの追従条件を維持し、横移動時に時刻の取り違えや列名の探し直しが生じたら再検討する。
 
