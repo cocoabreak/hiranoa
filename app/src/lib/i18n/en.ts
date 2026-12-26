@@ -11,6 +11,8 @@ export const en: typeof ja = {
     unresolved: "Review location",
     reanchor: "Attach to selection",
     jump: "Go to text",
+    quotePosition: (position, total) => `Same quote ${position} of ${total}`,
+    quoteAction: (action, location, color, quote) => `${action}, ${location}, ${color}, “${quote}”`,
     edit: "Edit",
     save: "Save",
     remove: "Delete",

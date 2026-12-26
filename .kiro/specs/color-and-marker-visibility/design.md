@@ -67,7 +67,7 @@
 | `hiranoa-note-pink` | 破線 `dashed` | `m.pink`（ピンク / Pink） |
 
 - 本文には `::highlight(...)` の `background-color: Highlight`、`color: HighlightText` と、同じ前景色の `text-decoration` を使う。下線は 2 CSS px を基準とする。試作で実線と区別しづらかった二重線は使わない。注釈用の記号や要素を本文中に挿入しない。
-- 常設パネルとドロワーが共有する `list` の各 `article[data-color]` に、約 2 em 幅の線の見本と既存の[日本語](../../../app/src/lib/i18n/ja.ts)・[英語](../../../app/src/lib/i18n/en.ts)の色名を表示する。見本は CSS の下辺で描き、見本だけを `aria-hidden` にする。色名は引用・メモの外に置く。通常配色では行ごと隠す。[色選択ボタン](../../../app/src/lib/components/AnnotationColors.svelte)の色名、選択印と `aria-pressed` を維持する。
+- 常設パネルとドロワーが共有する `list` の各 `article[data-color]` に、約 2 em 幅の線の見本と既存の[日本語](../../../app/src/lib/i18n/ja.ts)・[英語](../../../app/src/lib/i18n/en.ts)の色名を表示する。見本は CSS の下辺で描き、見本だけを `aria-hidden` にする。色名は引用・メモの外に置く。通常配色では見本を隠す。[4-D の案 B](../annotation-quote-disambiguation/design.md) で、同じ引用が複数ある場合に限り通常配色でも色名を表示し、両配色で場所を添える。[色選択ボタン](../../../app/src/lib/components/AnnotationColors.svelte)の色名、選択印と `aria-pressed` を維持する。
 - 位置が未解決でも一覧の分類と「位置を確認」を残す。WebView2 でハイライトが登録できない場合も、一覧の手掛かりと既存の照合・移動処理を保つ。対応する実機で下線が描けない場合は受け入れを保留し、表示方法を再検討する。
 - 検索は要素の外周、注釈は文字の下に描く。強制カラーでリンクの通常の下線が注釈に隠れたため、本文の文字リンクは下端に `0.22em` の間隔をとり、枠より下に `LinkText` の 1 px 線を引く。画像、SVG、数式内のリンクにはこの補正を適用しない。選択中は OS の文字選択を優先する。注釈同士が重なる場合は既存の描画順を保ち、各分類を一覧で確認できるようにする。
 - 検索でテキストノードが分割・復元された後は既存の `MutationObserver` と `paint` で範囲を再照合する。`clearPaint` ではそのビューが登録した `Range` だけを取り除く。共有のハイライト名は残りの範囲が空のときだけ削除する。保存・再読込・色変更・削除に別の同期処理を加えない。

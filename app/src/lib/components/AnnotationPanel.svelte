@@ -6,6 +6,7 @@
   import type { DocumentRef, DocumentSourceInfo } from "$lib/types";
   import type { FileContent } from "$lib/stores/content.svelte";
   import { documentDigest } from "$lib/document-digest";
+  import { annotationLocations } from "$lib/annotation-labels";
   import {
     documentLocation,
     indexText,
@@ -325,6 +326,9 @@
       return a.start - b.start;
     })
   );
+  const locations = $derived(
+    annotationLocations(orderedNotes, (id) => ranges.has(id), m.quotePosition)
+  );
   $effect(() => {
     annotationViews.set(paneId, {
       list,
@@ -376,12 +380,19 @@
       </p>{/if}
     {#if !notes.length && current && !readFailed}<p>{m.empty} {rendered ? m.select : ""}</p>{/if}
     {#each orderedNotes as n (n.id)}
+      {@const location = locations.get(n.id)}
+      {@const actionName = (action: string) =>
+        location ? m.quoteAction(action, location, m[n.color], n.quote) : undefined}
       <article class="mb-3 border-s-[3px] px-2 py-1" data-color={n.color}>
-        <span class="annotation-key"><span aria-hidden="true"></span>{m[n.color]}</span>
+        <span class="annotation-key" class:repeated={!!location}>
+          <span aria-hidden="true"></span>{m[n.color]}
+          {#if location}<bdi>{location}</bdi>{/if}
+        </span>
         {#if ranges.has(n.id)}
           <button
             class="block w-full text-start text-sm font-medium"
             title={m.jump}
+            aria-label={actionName(m.jump)}
             onclick={() => {
               jump(n.id);
               onNavigate();
@@ -405,19 +416,23 @@
           {#if !ranges.has(n.id)}<strong>{m.unresolved}</strong>{/if}
           {#if selected && rendered}<button
               data-reattach
+              aria-label={actionName(m.reanchor)}
               disabled={busy}
               onmousedown={(e) => e.preventDefault()}
               onclick={() => selected && update(n.id, selected.anchor)}>{m.reanchor}</button
             >{/if}
           <button
             data-edit
+            aria-label={actionName(m.edit)}
             onclick={() => {
               editing = n.id;
               memo = n.memo;
               color = n.color;
             }}>{m.edit}</button
           >
-          <button disabled={busy} onclick={() => remove(n.id)}>{m.remove}</button>
+          <button aria-label={actionName(m.remove)} disabled={busy} onclick={() => remove(n.id)}
+            >{m.remove}</button
+          >
         {/if}
       </article>
     {/each}
@@ -475,6 +490,21 @@
   }
   .annotation-key {
     display: none;
+    align-items: center;
+    gap: 0.4rem;
+    font-weight: 600;
+  }
+  .annotation-key.repeated {
+    display: flex;
+  }
+  .annotation-key span {
+    display: none;
+  }
+  .annotation-key bdi {
+    border-inline-start: 1px solid currentColor;
+    padding-inline-start: 0.4rem;
+    overflow-wrap: anywhere;
+    font-weight: 400;
   }
   :global(::highlight(hiranoa-note-yellow)) {
     background-color: #fde68a;
@@ -491,12 +521,10 @@
   @media screen and (forced-colors: active) {
     .annotation-key {
       display: flex;
-      align-items: center;
-      gap: 0.4rem;
-      font-weight: 600;
     }
     .annotation-key span {
-      width: 2em;
+      display: block;
+      flex: 0 0 2em;
       border-bottom: 2px solid CanvasText;
     }
     article[data-color="blue"] .annotation-key span {
