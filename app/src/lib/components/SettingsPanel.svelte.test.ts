@@ -43,6 +43,27 @@ describe("SettingsPanel", () => {
   });
 
   it.each([
+    [
+      "ja",
+      "コードのテーマ",
+      /コメントや記号.*暗い背景 GitHub Dark High Contrast 明るい背景 GitHub Light High Contrast/,
+    ],
+    [
+      "en",
+      "Code theme",
+      /comments or symbols.*Dark background GitHub Dark High Contrast Light background GitHub Light High Contrast/,
+    ],
+  ] as const)("テーマ選択欄の説明で背景と配色名を対応付ける (%s)", (locale, name, description) => {
+    i18n.setLocale(locale);
+    render(SettingsPanel, { onclose: vi.fn() });
+    const select = screen.getByRole("combobox", { name });
+    expect(select).toHaveAccessibleDescription(description);
+    const hint = document.getElementById(select.getAttribute("aria-describedby")!);
+    expect(hint).toBeVisible();
+    expect(hint?.closest("label")).toBeNull();
+  });
+
+  it.each([
     ["ja", "コードのテーマ", "github-dark-high-contrast", "GitHub Dark High Contrast"],
     ["en", "Code theme", "github-light-high-contrast", "GitHub Light High Contrast"],
   ] as const)(

@@ -427,7 +427,7 @@ async function splitHeadingReminder(driver, client, open) {
     document.querySelector('.pane-active [data-heading-reminder]')?.textContent === ''`);
 }
 
-function language(driver, locale) {
+export function language(driver, locale) {
   return driver.evaluate(`(async()=>{
     const {settingsStore:s}=await import('/src/lib/stores/settings.svelte.ts');
     const previous=s.settings.language;

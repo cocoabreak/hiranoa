@@ -39,6 +39,19 @@
   let localFontActionError = $state("");
 
   const m = $derived({ common: i18n.m.common, settings: settingsMessages[i18n.locale] });
+  const codeThemeHintId = $props.id();
+  const highContrastThemes = [
+    {
+      value: "github-dark-high-contrast",
+      name: "GitHub Dark High Contrast",
+      background: "darkBackground",
+    },
+    {
+      value: "github-light-high-contrast",
+      name: "GitHub Light High Contrast",
+      background: "lightBackground",
+    },
+  ] as const;
   const readingFields = ["lineHeight", "letterSpacing", "maxWidth"] as const;
   const spacingLabels = $derived([m.settings.standard, m.settings.slightlyWider, m.settings.wider]);
   const widthLabels = $derived([m.settings.narrower, m.settings.standard, m.settings.wider]);
@@ -337,10 +350,11 @@
                 >
                   <span class="text-sm">{m.settings.codeTheme}</span>
                   <select
+                    aria-describedby={codeThemeHintId}
                     value={settingsStore.settings.codeTheme}
                     onchange={(e) =>
                       toggle(() => settingsStore.setCodeTheme(e.currentTarget.value))}
-                    class="max-w-full rounded border bg-background px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-ring"
+                    class="max-w-full scroll-mb-[min(12rem,30vh)] rounded border bg-background px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-ring"
                   >
                     <option value="dark-plus">Dark Plus</option>
                     <option value="light-plus">Light Plus</option>
@@ -349,10 +363,26 @@
                     <option value="dracula">Dracula</option>
                     <option value="nord">Nord</option>
                     <option value="one-dark-pro">One Dark Pro</option>
-                    <option value="github-dark-high-contrast">GitHub Dark High Contrast</option>
-                    <option value="github-light-high-contrast">GitHub Light High Contrast</option>
+                    {#each highContrastThemes as theme (theme.value)}
+                      <option value={theme.value}>{theme.name}</option>
+                    {/each}
                   </select>
                 </label>
+
+                <div
+                  id={codeThemeHintId}
+                  class="mb-1 rounded-md bg-muted px-3 py-2 text-sm text-foreground"
+                >
+                  <p>{m.settings.codeThemeHint}</p>
+                  <dl class="mt-1 flex flex-wrap gap-x-6 gap-y-1">
+                    {#each highContrastThemes as theme (theme.value)}
+                      <div class="flex flex-wrap gap-x-2">
+                        <dt class="font-medium">{m.settings[theme.background]}</dt>
+                        <dd lang="en">{theme.name}</dd>
+                      </div>
+                    {/each}
+                  </dl>
+                </div>
 
                 <label class="flex cursor-pointer items-center justify-between gap-4 py-1.5">
                   <span class="text-sm">{m.settings.showLineNumbers}</span>
