@@ -263,6 +263,177 @@ async function highlightParagraph(driver, i, color) {
   );
 }
 
+async function verifyLinkUnderline(driver, client, open) {
+  await open(
+    "link-underline.md",
+    [
+      "[朝の記録表](#day)を開く。次は[岸辺の記録](#day)へ。[帰りの舟](#day)。",
+      '<a href="#day"><mark class="search-match">原文の印</mark></a>',
+      "## Day",
+    ].join("\n\n")
+  );
+  const links = 'document.querySelectorAll(".document-content p a")';
+  await driver.waitFor(`${links}.length === 4 && ${links}[1].textContent === "岸辺の記録"`);
+  const styles = `[...${links}].map(a => {
+    const s = getComputedStyle(a);
+    return {line:s.borderBottomWidth, offset:s.paddingBottom, decoration:s.textDecorationLine,
+      ink:s.borderBottomColor, text:s.color, width:a.getBoundingClientRect().width};
+  })`;
+  const second = `${links}[1]`;
+  const close = async () => {
+    await press(client, "Escape", 27);
+    await driver.waitFor('!document.querySelector(".find-panel, [data-hiranoa-screen=match]")');
+  };
+  for (const theme of ["light", "dark"]) {
+    await setTheme(driver, theme);
+    const original = await driver.evaluate(styles);
+    await findText(driver, "記録");
+    await driver.waitFor(`!!${links}[0].querySelector(".search-match-current.search-link-outer")`);
+    const rows = await driver.evaluate(styles);
+    assert.deepEqual(rows.slice(2), original.slice(2));
+    for (const [i, row] of rows.slice(0, 2).entries()) {
+      assert.equal(row.width, original[i].width);
+      assert.equal(row.line, "1px");
+      assert.equal(row.decoration, "none");
+      assert.equal(row.ink, row.text);
+      assert.equal(row.offset, "5px");
+    }
+    await press(client, "Enter", 13);
+    await driver.waitFor(`!!${second}.querySelector(".search-match-current")`);
+    assert.deepEqual(await driver.evaluate(styles), rows);
+    await close();
+    assert.deepEqual(await driver.evaluate(styles), original);
+  }
+
+  // 先頭の mark はリンクの外。続きの span だけがあるリンクにも下線を引く。
+  await findText(driver, "次は岸辺");
+  await driver.waitFor(`!!${second}.querySelector("span.search-match-current.search-link-outer")`);
+  assert.deepEqual(
+    (await driver.evaluate(styles)).map((r) => r.line),
+    ["0px", "1px", "0px", "0px"]
+  );
+  const print = await evaluatePrint(client, styles, [{ name: "forced-colors", value: "none" }]);
+  assert.equal(print[1].line, "0px");
+  // 印刷用の表示では検索欄が非表示になり、入力フォーカスを失う。
+  await driver.click(".find-panel button:has(.lucide-x)");
+  await driver.waitFor('!document.querySelector(".find-panel, [data-hiranoa-screen=match]")');
+
+  // 行間が狭い折り返しでは次の行の検索枠に隠れない位置に線を移す。
+  await findText(driver, "岸辺の記録");
+  const paragraph = `${second}.closest("p")`;
+  await driver.evaluate(`${paragraph}.style.width = "3em"`);
+  await driver.waitFor(
+    `${second}.getClientRects().length > 1 && getComputedStyle(${second}).paddingBottom === "3px"`
+  );
+  const tight = (await driver.evaluate(styles))[1];
+  assert.ok(contrast(tight.ink, "rgb(255, 243, 214)") >= 3);
+  assert.ok(contrast(tight.ink, "rgb(23, 34, 33)") >= 3);
+  await driver.evaluate(`${paragraph}.style.removeProperty("width")`);
+  await driver.waitFor(`getComputedStyle(${second}).paddingBottom === "5px"`);
+  await press(client, "F6", 117);
+  await driver.waitFor(`document.activeElement === ${paragraph}`);
+  await press(client, "Tab", 9);
+  await press(client, "Tab", 9);
+  await driver.waitFor(
+    `document.activeElement === ${second} && ${second}.matches(":focus-visible")`
+  );
+  const focus = await driver.evaluate(`(() => {
+    const s = getComputedStyle(${second});
+    return [s.outlineWidth, s.outlineOffset, s.borderBottomWidth];
+  })()`);
+  assert.deepEqual(focus, ["2px", "2px", "1px"]);
+  await close();
+
+  await open(
+    "link-media.md",
+    [
+      "[図版 $x$](#day)と[図版](#day)",
+      '<a href="#day" style="display:inline-block">図版</a>',
+      "## Day",
+    ].join("\n\n")
+  );
+  await driver.waitFor(`${links}.length === 3 && !!${links}[0].querySelector(".katex")`);
+  const height = `${links}[2].closest("p").getBoundingClientRect().height`;
+  const before = await driver.evaluate(height);
+  await findText(driver, "図版");
+  await driver.waitFor(`!!${second}.querySelector(".search-link-outer")`);
+  assert.deepEqual(
+    (await driver.evaluate(styles)).map((r) => r.line),
+    ["0px", "1px", "0px"]
+  );
+  assert.equal(await driver.evaluate(height), before);
+  await close();
+}
+
+async function verifyWrappedLinkUnderline(driver, client, open) {
+  const phrase = "岸辺の記録次の日の朝";
+  await open(
+    "link-wrap.md",
+    [
+      "[岸辺の記録](#day)次の日の朝",
+      `#### [${phrase}](#day)`,
+      `[${phrase}](#day)本文`,
+      "## Day",
+    ].join("\n\n")
+  );
+  const block = (selector) => `document.querySelector(".document-content ${selector}")`;
+  const first = block("p:first-child");
+  const heading = block("h4");
+  const last = block("h4 + p");
+  await driver.waitFor(`!!${last}`);
+  await driver.evaluate(
+    `${first}.style.width = ${heading}.style.width = "5em"; ${last}.style.width = "10em"`
+  );
+  const heights = `[${first},${heading},${last}].map(p => p.getBoundingClientRect().height)`;
+  const before = await driver.evaluate(heights);
+  const padding = (p) => `getComputedStyle(${p}.querySelector("a")).paddingBottom`;
+  const previous = await settings(driver, "return {...s.settings.readingLayout}");
+  try {
+    await findText(driver, phrase);
+    // リンクの外に続く検索枠も、次行から前の行の下線を覆う。
+    await driver.waitFor(`${padding(first)} === "3px" && ${padding(last)} === "5px"`);
+    assert.equal(await driver.evaluate(`${first}.querySelector("a").getClientRects().length`), 1);
+    await press(client, "Enter", 13);
+    await driver.waitFor(`!!${heading}.querySelector(".search-match-current")`);
+    const inner = await driver.evaluate(`(() => {
+      const a = ${heading}.querySelector("a");
+      const s = getComputedStyle(a.querySelector("mark"));
+      return [a.getClientRects().length, s.textDecorationLine, s.textDecorationThickness];
+    })()`);
+    assert.deepEqual(inner, [2, "underline", "1px"]);
+    assert.deepEqual(await driver.evaluate(heights), before);
+    await settings(
+      driver,
+      "s.setReadingLayout({...s.settings.readingLayout, letterSpacing: 0.12})"
+    );
+    await driver.waitFor(`${padding(last)} === "3px"`);
+    assert.equal((await driver.evaluate(heights))[2], before[2]);
+  } finally {
+    await settings(driver, `s.setReadingLayout(${JSON.stringify(previous)})`);
+  }
+  await driver.waitFor(`${padding(last)} === "5px"`);
+  await press(client, "Escape", 27);
+  await driver.waitFor('!document.querySelector(".find-panel, [data-hiranoa-screen=match]")');
+
+  // 後半だけが一致する場合も、1 行目のリンク下線を 2 行目の検索枠から守る。
+  await driver.evaluate(`${last}.style.width = "5em"`);
+  await findText(driver, "次の日の朝");
+  await driver.waitFor(`!!${first}.querySelector(".search-match-current")`);
+  await press(client, "Enter", 13);
+  await press(client, "Enter", 13);
+  await driver.waitFor(`!!${last}.querySelector(".search-match-current")`);
+  assert.equal(await driver.evaluate(`${last}.querySelector("a").getClientRects().length`), 2);
+  assert.equal(await driver.evaluate(`${last}.querySelector("mark").getClientRects().length`), 1);
+  assert.equal(await driver.evaluate(padding(last)), "3px");
+  // 枠がすでにある状態で再計測しても、枠の太さを行間に含めない。
+  await driver.evaluate(`${last}.style.width = "12em"`);
+  await driver.waitFor(`${padding(last)} === "5px"`);
+  await driver.evaluate(`${last}.style.width = "5em"`);
+  await driver.waitFor(`${padding(last)} === "3px"`);
+  await press(client, "Escape", 27);
+  await driver.waitFor('!document.querySelector(".find-panel, [data-hiranoa-screen=match]")');
+}
+
 async function verifyRepeatedQuotes(driver, client, open) {
   const text = "## 朝\n\n舟を確認。\n\n## 昼\n\n舟を確認。";
   const file = "repeated-quotes.md";
@@ -568,6 +739,8 @@ export async function verifyColorVisibility(driver, workDir) {
     await driver.click('[role="dialog"] > button');
     await driver.waitFor(`!document.querySelector('[role="dialog"]')`);
     await verifyMarkers(driver, client);
+    await verifyLinkUnderline(driver, client, open);
+    await verifyWrappedLinkUnderline(driver, client, open);
     await verifyRepeatedQuotes(driver, client, open);
     await verifyDiagramSymbols(driver, client, open);
   } finally {

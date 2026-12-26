@@ -577,6 +577,47 @@
 }
 
 @media screen and (forced-colors: none) {
+  /* リンク全体の下線を検索枠 2px、補助線 1px、間隔 2px の外に置く。 */
+  .document-content
+    a[href]:has([data-hiranoa-screen="match"]):not(
+      svg *,
+      math *,
+      .katex *,
+      :has(img, svg, math, .katex)
+    ) {
+    &:has([data-hiranoa-screen="match"].search-link-outer) {
+      text-decoration: none;
+      padding-block-end: 5px;
+      border-block-end: 1px solid hsl(var(--primary));
+
+      /* Tab で移ったときも、検索枠の上辺とリンク下線の外にフォーカス枠を出す。 */
+      &:focus-visible {
+        padding-block-start: 3px;
+        outline-offset: 2px;
+      }
+
+      /* 折り返した次の行の枠を避け、明るい補助線と暗い本文地の両方から区別する。 */
+      &:has([data-hiranoa-screen="match"].search-link-tight) {
+        padding-block-end: 3px;
+        border-block-end-color: #16886b;
+      }
+    }
+
+    /* 見出しなど行間が足りない場合と、余白で高さが変わるリンクは枠の内側に引く。 */
+    &:not(:has([data-hiranoa-screen="match"].search-link-outer)) {
+      &,
+      & [data-hiranoa-screen="match"] {
+        text-decoration: underline solid currentColor 1px;
+        text-decoration-skip-ink: none;
+        text-underline-offset: 0.12em;
+      }
+
+      &:focus-visible {
+        outline-offset: 4px;
+      }
+    }
+  }
+
   /* 注釈や隣の一致より手前に描く。両端は拡大時にも文字送りを変えない影にする。 */
   .document-content [data-hiranoa-screen="match"].search-match-current {
     --match-start: 0px;

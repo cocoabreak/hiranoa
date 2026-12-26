@@ -47,7 +47,11 @@
   import { hasFocusTrap } from "$lib/actions/focus-trap";
   import { closeSearchAndFocus } from "$lib/actions/document-focus";
   import { searchStore as sharedsearchStore } from "$lib/stores/search.svelte";
-  import { clearHighlights, setCurrentMatch } from "$lib/markdown/search-highlight";
+  import {
+    clearHighlights,
+    setCurrentMatch,
+    watchSearchLinks,
+  } from "$lib/markdown/search-highlight";
   import { searchPage } from "$lib/markdown/search-results";
   import { saveSettings } from "$lib/settings-store";
   import { referenceCopyFeedbackStore } from "$lib/stores/reference-copy.svelte";
@@ -222,6 +226,14 @@
   const spacedLetters = $derived(
     readingLayout.letterSpacing !== DEFAULT_READING_LAYOUT.letterSpacing
   );
+
+  // 同じ段落高のまま一致箇所だけが次行に続く場合は ResizeObserver では検知できない。
+  let measureSearchLinks: (() => void) | undefined;
+  $effect(() => {
+    void readingLayout;
+    void settingsStore.settings.contentZoom;
+    measureSearchLinks?.();
+  });
 
   // ペインの外寸が同じでも折り返しが変わる。旧 DOM で取得し、次のフレームで補正する。
   $effect.pre(() => {
@@ -713,6 +725,8 @@
       (result) => {
         if (generation !== searchGeneration || controller.signal.aborted) return;
         currentMarks = result.marks;
+        if (searchRoot && !sourceMode)
+          measureSearchLinks = watchSearchLinks(searchRoot, currentMarks, controller.signal);
         matchLines = result.lines;
         searchStore.setResult(
           currentMarks.length,
@@ -740,6 +754,7 @@
       clearTimeout(searchScrollTimer);
       readingPositionStore.active(paneId)?.stopSearchMove();
       controller.abort();
+      measureSearchLinks = undefined;
       // 片方の Worker だけ先に完了した場合も、古い断片を残さない。
       if (searchRoot) clearHighlights(searchRoot, true);
       currentMarks = [];

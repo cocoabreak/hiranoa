@@ -166,6 +166,76 @@ export function setCurrentMatch(mark: HTMLElement, current: boolean) {
   }
 }
 
+// 余白や現在の枠が付くとリンクの矩形も変わる。検索断片、リンクとも文字だけを測る。
+function lineGap(nodes: Iterable<Node>) {
+  const range = document.createRange();
+  let bottom = -Infinity;
+  let gap = Infinity;
+  for (const node of nodes) {
+    range.selectNodeContents(node);
+    for (const rect of range.getClientRects()) {
+      if (rect.top >= bottom) gap = Math.min(gap, rect.top - bottom);
+      bottom = Math.max(bottom, rect.bottom);
+    }
+  }
+  return gap;
+}
+
+function* linkText(link: HTMLElement) {
+  const walker = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
+  let text;
+  while ((text = walker.nextNode())) yield text;
+}
+
+// 後半だけに一致しても、前半の下線は次行の枠と重なる。折り返すリンクでは未一致の行も含める。
+function linkLineGap(link: HTMLElement) {
+  if (getComputedStyle(link).display !== "inline") return 0;
+  return link.getClientRects().length < 2 ? Infinity : lineGap(linkText(link));
+}
+
+/** 検索で生成した断片だけに印を付ける。インライン要素の寸法は親ブロックで監視する。 */
+export function watchSearchLinks(root: HTMLElement, marks: HTMLElement[], signal: AbortSignal) {
+  const blocks = new Map<Element, { parts: HTMLElement[]; links: Map<HTMLElement, HTMLElement> }>();
+  for (const mark of marks) {
+    for (const part of matchParts(mark)) {
+      const block = part.closest("p, li, td, th, h1, h2, h3, h4, h5, h6, blockquote, div") ?? root;
+      let group = blocks.get(block);
+      if (!group) {
+        group = { parts: [], links: new Map() };
+        blocks.set(block, group);
+      }
+      group.parts.push(part);
+      const link = part.closest<HTMLElement>("a[href]");
+      if (link && root.contains(link)) group.links.set(link, part);
+    }
+  }
+  for (const [block, group] of blocks) {
+    if (!group.links.size) blocks.delete(block);
+  }
+  if (!blocks.size || typeof ResizeObserver === "undefined") return;
+
+  const measure = () => {
+    // 原文の 1 リンクに複数の段落があっても、リンク全体を走査するのは計測ごとに 1 回。
+    const states = new Map<HTMLElement, { part: HTMLElement; gap: number }>();
+    for (const { parts, links } of blocks.values()) {
+      const matchGap = lineGap(parts);
+      for (const [link, part] of links) {
+        const gap = Math.min(matchGap, states.get(link)?.gap ?? linkLineGap(link));
+        states.set(link, { part, gap });
+      }
+    }
+    for (const { part, gap } of states.values()) {
+      // 上下の枠と補助線に計 6px、下線に 1px。さらに 2px 空けば通常の位置に引く。
+      part.classList.toggle("search-link-outer", gap >= 7);
+      part.classList.toggle("search-link-tight", gap >= 7 && gap < 9);
+    }
+  };
+  const observer = new ResizeObserver(measure);
+  for (const block of blocks.keys()) observer.observe(block);
+  signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+  return measure;
+}
+
 interface Piece {
   last: boolean;
   start: number;

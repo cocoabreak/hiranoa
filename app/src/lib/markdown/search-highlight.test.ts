@@ -5,6 +5,7 @@ import {
   clearHighlights,
   findTextMatches,
   setCurrentMatch,
+  watchSearchLinks,
 } from "./search-highlight";
 
 describe("applyHighlights", () => {
@@ -46,6 +47,70 @@ describe("applyHighlights", () => {
     expect([...container.querySelectorAll(".search-match-current")]).toEqual([pieces[3]]);
     clearHighlights(container, true);
     expect(container.innerHTML).toBe(original);
+  });
+
+  it("リンクをまたぐ検索の間だけ折り返しを監視し、原文を変更しない", async () => {
+    const original = '<p>次は<a href="#shore">岸辺の記録</a>へ。</p><p>次は岸辺へ。</p>';
+    container.innerHTML = original;
+    const { marks } = await applyHighlights(container, "次は岸辺", false);
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe = observe;
+        disconnect = disconnect;
+      }
+    );
+    try {
+      const controller = new AbortController();
+      watchSearchLinks(container, [marks[1]], controller.signal);
+      expect(observe).not.toHaveBeenCalled();
+      watchSearchLinks(container, marks, controller.signal);
+      expect(observe).toHaveBeenCalledExactlyOnceWith(container.firstChild);
+      controller.abort();
+      expect(disconnect).toHaveBeenCalledOnce();
+      clearHighlights(container, true);
+      expect(container.innerHTML).toBe(original);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("複数段落を含むリンク全体の走査は再計測ごとに 1 回だけ", async () => {
+    container.innerHTML =
+      '<a href="#day" style="display:inline">' + "<p>朝の記録</p>".repeat(20) + "</a>";
+    const { marks } = await applyHighlights(container, "朝", false);
+    expect(marks).toHaveLength(20);
+    const link = container.querySelector("a")!;
+    // jsdom には組版がないため、リンクは複数行、文字の行間は十分とする。
+    Object.assign(link, { getClientRects: () => [new DOMRect(), new DOMRect()] });
+    const range = Object.assign(document.createRange(), { getClientRects: () => [] });
+    const ranges = vi.spyOn(document, "createRange").mockReturnValue(range);
+    const scans = vi.spyOn(document, "createTreeWalker");
+    document.body.append(container);
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    );
+    const controller = new AbortController();
+    try {
+      const measure = watchSearchLinks(container, marks, controller.signal);
+      measure?.();
+      expect(scans).toHaveBeenCalledExactlyOnceWith(link, NodeFilter.SHOW_TEXT);
+      expect(link.querySelectorAll(".search-link-outer")).toHaveLength(1);
+      measure?.();
+      expect(scans).toHaveBeenCalledTimes(2);
+    } finally {
+      controller.abort();
+      container.remove();
+      scans.mockRestore();
+      ranges.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("大文字小文字を区別しない", async () => {
