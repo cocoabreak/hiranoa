@@ -155,6 +155,24 @@ async function findText(driver, query) {
   );
 }
 
+async function resultRows(driver) {
+  return driver.evaluate(`[...document.querySelectorAll(".find-panel .result-row")].map(row => {
+    const sign = row.querySelector(".current-indicator");
+    const line = sign.nextElementSibling;
+    const box = sign.getBoundingClientRect();
+    const number = line.getBoundingClientRect();
+    return {
+      current: row.getAttribute("aria-current") === "true",
+      marker: sign.checkVisibility({visibilityProperty:true, opacityProperty:true}) && sign.innerText,
+      color: getComputedStyle(sign).color,
+      background: getComputedStyle(row).backgroundColor,
+      lineColor: getComputedStyle(line).color,
+      room: box.width > 0 && box.right <= number.left,
+      layout: [number.x, line.nextElementSibling.getBoundingClientRect().x, row.offsetHeight]
+    };
+  })`);
+}
+
 async function verifyCurrentMatchInNote(driver, client, quote) {
   await findText(driver, "舟を確認");
   const marks = 'document.querySelectorAll("mark[data-hiranoa-screen=match]")';
@@ -182,13 +200,45 @@ async function verifyCurrentMatchInNote(driver, client, quote) {
     return { clip, data };
   };
   const first = await capture(0);
+  const rows = await resultRows(driver);
+  assert.deepEqual(
+    rows.map((r) => r.marker),
+    ["▶", ""]
+  );
+  assert.ok(rows.every((r) => r.room));
+  const selected = rows[0];
+  assert.ok(contrast(selected.color, selected.background) >= 3);
+  assert.ok(contrast(selected.lineColor, selected.background) >= 4.5);
+  // 同じ行番号の 2 件。ポインターを残したまま選択だけを動かす。
+  const top = ".find-panel .result-row:first-child";
+  await pointer(driver, client, top, "move");
+  await driver.waitFor(`document.querySelector("${top}").matches(":hover")`);
+  assert.deepEqual(await resultRows(driver), rows);
   await press(client, "Enter", 13);
   const second = await capture(1);
+  const next = await resultRows(driver);
+  assert.deepEqual(
+    next.map((r) => [r.current, r.marker]),
+    [
+      [false, ""],
+      [true, "▶"],
+    ]
+  );
+  assert.deepEqual(
+    next.map((r) => r.layout),
+    rows.map((r) => r.layout)
+  );
+  assert.equal(next[1].background, selected.background);
+  assert.notEqual(next[0].background, selected.background);
   assert.deepEqual(second.clip, first.clip);
   assert.ok(first.data !== second.data, "The current match must remain visible under a note");
   await press(client, "Enter", 13, 8);
   const back = await capture(0);
   assert.ok(back.data === first.data, "Shift+Enter must restore the first match");
+  await driver.evaluate(`document.querySelector("${top}").focus()`);
+  await press(client, "Tab", 9);
+  await driver.waitFor('document.activeElement.matches(".result-row:nth-child(2):focus-visible")');
+  assert.deepEqual(await resultRows(driver), rows);
   await press(client, "Escape", 27);
   await driver.waitFor('!document.querySelector(".find-panel, [data-hiranoa-screen=match]")');
 }
