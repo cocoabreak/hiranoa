@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
+import { language } from "./accessible-reading.mjs";
 import { contrast } from "./color-visibility.mjs";
 import {
   clickPaletteCommand,
@@ -19,8 +20,48 @@ const input = ".find-panel input";
 const hit = "船着き場";
 const paragraph = `${active}.matches('.document-content p') && ${active}.textContent.includes('${hit}')`;
 
+const dialog = '[role="dialog"][aria-labelledby="settings-dialog-title"]';
+
+async function openSettings(driver, client) {
+  await press(client, ",", 188, CTRL, "Comma");
+  await driver.waitFor(`!!${active}.closest('${dialog}')`);
+  return driver.evaluate(
+    `document.querySelectorAll('${dialog} :is(summary, button, input, select, textarea, [tabindex])').length`
+  );
+}
+
+async function verifyCodeTheme(driver, client, limit, lineLabel) {
+  const theme = `${active}.matches("select:has(option[value='github-dark-high-contrast'])")`;
+  for (let i = 0; i < limit && !(await driver.evaluate(theme)); i++) {
+    await press(client, "Tab", 9);
+  }
+  assert.ok(await driver.evaluate(theme), "コードのテーマにキーで移動できる");
+  const hint = await driver.evaluate(`(() => {
+    const el = document.activeElement;
+    const help = document.getElementById(el.getAttribute("aria-describedby"));
+    const box = help.getBoundingClientRect();
+    const view = el.closest("main").getBoundingClientRect();
+    const style = getComputedStyle(help);
+    return {
+      visible: box.height > 0 && box.top >= view.top && box.bottom <= view.bottom &&
+        box.left >= view.left && box.right <= view.right && help.scrollWidth <= help.clientWidth,
+      color: style.color, background: style.backgroundColor,
+      forced: matchMedia("(forced-colors: active)").matches,
+    };
+  })()`);
+  assert.ok(hint.visible, "選択欄にフォーカスしたとき案内まで見える");
+  if (!hint.forced) assert.ok(contrast(hint.color, hint.background) >= 4.5);
+  await press(client, "Tab", 9);
+  assert.ok(
+    await driver.evaluate(`${active}.matches('input[type=checkbox]') &&
+      ${active}.labels[0].textContent.includes(${JSON.stringify(lineLabel)})`),
+    "案内で停止せず行番号へ進める"
+  );
+  await press(client, "Tab", 9, SHIFT);
+  assert.ok(await driver.evaluate(theme));
+}
+
 async function verifyReadingPreferences(driver, client, top) {
-  const dialog = '[role="dialog"][aria-labelledby="settings-dialog-title"]';
   const summary = `${active}.matches('summary') && ${active}.textContent.trim() === '本文の読みやすさ'`;
   const checkRing = async () => {
     assert.ok(
@@ -47,12 +88,8 @@ async function verifyReadingPreferences(driver, client, top) {
     assert.ok(fits, "設定見出しの枠がスクロール領域に収まる");
   };
   for (const firstOpen of [true, false]) {
-    await press(client, ",", 188, CTRL, "Comma");
-    await driver.waitFor(`!!${active}.closest('${dialog}')`);
     // 初期位置から Tab で到達できることも検査する。ダイアログの外には出ない。
-    const limit = await driver.evaluate(
-      `document.querySelectorAll('${dialog} :is(summary, button, input, select, textarea, [tabindex])').length`
-    );
+    const limit = await openSettings(driver, client);
     for (let i = 0; i < limit && !(await driver.evaluate(summary)); i++) {
       await press(client, "Tab", 9);
       assert.ok(await driver.evaluate(`!!${active}.closest('${dialog}')`));
@@ -80,6 +117,8 @@ async function verifyReadingPreferences(driver, client, top) {
       await checkRing();
       await press(client, "F6", 117);
       assert.ok(await driver.evaluate(summary), "設定の背後へ移動しない");
+    } else {
+      await verifyCodeTheme(driver, client, limit, "行番号を表示");
     }
     await press(client, "Escape", 27);
     await driver.waitFor(`!document.querySelector('${dialog}') && ${paragraph}`);
@@ -91,10 +130,10 @@ export async function verifyDocumentFocus(driver, workDir) {
   await driver.evaluate("window.__e2e.resetSession()");
   const client = await driver.connect();
   const previous = await setPanels(driver, false, true, "notes");
-  const resize = (width) =>
+  const resize = (width, height = 800) =>
     client.send("Emulation.setDeviceMetricsOverride", {
       width,
-      height: 800,
+      height,
       deviceScaleFactor: 1,
       mobile: false,
     });
@@ -264,6 +303,21 @@ export async function verifyDocumentFocus(driver, workDir) {
         getComputedStyle(${active}.closest('.document-content')).backgroundImage]`
     );
     assert.deepEqual(printed, [true, "none", "none"]);
+
+    // 英語では案内と背景名が折り返し、選択欄だけが見えて説明が隠れやすい。
+    const previousLanguage = await language(driver, "en");
+    try {
+      await resize(320, 640);
+      await driver.waitFor(
+        "innerWidth === 320 && innerHeight === 640 && document.documentElement.lang === 'en'"
+      );
+      const limit = await openSettings(driver, client);
+      await verifyCodeTheme(driver, client, limit, "Show line numbers");
+      await press(client, "Escape", 27);
+      await driver.waitFor(`!document.querySelector('${dialog}')`);
+    } finally {
+      await language(driver, previousLanguage);
+    }
   } finally {
     try {
       await driver.evaluate("window.__e2e.resetSession()");
