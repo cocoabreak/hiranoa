@@ -7,10 +7,12 @@ import { restorePosition } from "$lib/markdown/restore-position";
 import { readingPositionStore, type ReadingView } from "$lib/stores/reading-position.svelte";
 import { sessionUiStateStore, type ScrollViewMode } from "$lib/stores/session-ui-state.svelte";
 import { tocStore } from "$lib/stores/toc.svelte";
+import { uiStore } from "$lib/stores/ui.svelte";
 import { workspaceStore } from "$lib/stores/workspace.svelte";
 import type { SafeOutlineHeading, Tab } from "$lib/types";
 import { headingFocus, isHeadingAvailable, revealHeading } from "./heading-focus";
 import { readingFocus } from "./reading-focus";
+import { resumeSettingsFocus, waitingForSettingsPosition } from "./settings-reading-focus";
 import { hasFocusTrap } from "./focus-trap";
 import { navigateHistory } from "./history-actions";
 import { trackSearchMovement } from "./search-movement";
@@ -89,7 +91,10 @@ export function mountReadingView(options: ViewOptions) {
 
   function record() {
     if (!visible()) return;
-    presented = true;
+    if (!presented) {
+      presented = true;
+      resumeSettingsFocus(root);
+    }
     if (target && target === sessionTarget) return;
     sessionUiStateStore.setScroll(tab.id, mode, root.scrollTop);
   }
@@ -386,6 +391,10 @@ export function mountReadingView(options: ViewOptions) {
   }
 
   const view: ReadingView = {
+    blocks: positions,
+    get presented() {
+      return presented;
+    },
     documentFocus: readingFocus(
       root,
       foreground,
@@ -493,6 +502,8 @@ export function mountReadingView(options: ViewOptions) {
       "keydown",
       (event) => {
         if (!target || target !== sessionTarget || !foreground()) return;
+        // 設定での選択や、閉じた直後のキー入力で仮位置を確定させない。
+        if (uiStore.settingsPanelOpen || waitingForSettingsPosition(root)) return;
         // 再読み込み・終了は表示途中の座標を確定せず、保存済みの位置を引き継ぐ。
         if (
           ["Shift", "Control", "Alt", "Meta", "F5"].includes(event.key) ||
