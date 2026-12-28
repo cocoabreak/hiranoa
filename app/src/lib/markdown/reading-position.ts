@@ -19,12 +19,15 @@ interface Character {
   after: string;
 }
 
-interface Anchor {
+export interface ReadingBlock {
   // ID はペイン共通。blockIndex は節の先頭（見出しを含む）からの順序。
   section: string;
   blockIndex: number;
   tag: string;
   line?: string;
+}
+
+interface Anchor extends ReadingBlock {
   blockY: number;
   y: number;
   character?: Character;
@@ -268,7 +271,7 @@ export function readingPositions(
     return entries;
   }
 
-  function find(anchor: Anchor) {
+  function find(anchor: ReadingBlock) {
     const list = index();
     const start = sections.get(anchor.section);
     if (start === undefined) return;
@@ -280,6 +283,15 @@ export function readingPositions(
       root.contains(block.node)
     )
       return block.node;
+  }
+
+  // 画面上端のブロックと、実際にフォーカスした読み始めは異なる。
+  function identify(node: HTMLElement): ReadingBlock | undefined {
+    const entry = index().find((entry) => entry.node === node);
+    if (!entry) return;
+    const { section, blockIndex } = entry;
+    const block = { section, blockIndex, tag: kind(node), line: node.dataset.sourceLine };
+    if (find(block) === node) return block;
   }
 
   function capture(): ReadingPosition {
@@ -473,5 +485,5 @@ export function readingPositions(
     return anchor && find(anchor);
   }
 
-  return { capture, locate, matches, visibleBlock, toSession, fromSession };
+  return { capture, locate, matches, visibleBlock, toSession, fromSession, identify, find };
 }

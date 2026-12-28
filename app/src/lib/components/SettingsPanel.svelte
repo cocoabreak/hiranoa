@@ -19,7 +19,7 @@
     removeLocalFont,
     type LocalFontSlot,
   } from "$lib/local-fonts/local-fonts.svelte";
-  import { focusTrap } from "$lib/actions/focus-trap";
+  import { settingsFocusTrap } from "$lib/actions/settings-reading-focus";
   import { onMount } from "svelte";
   import MetadataSettings from "./MetadataSettings.svelte";
 
@@ -31,6 +31,15 @@
   type SettingsCategory = "appearance" | "files" | "privacy" | "renderers";
 
   let { onclose }: { onclose: () => void } = $props();
+  // 最初のテーマに戻しても、元の本文要素は既に差し替えられている。
+  let codeThemeChanged = false;
+  function trapSettings(node: HTMLElement) {
+    return settingsFocusTrap(
+      node,
+      () => onclose(),
+      () => codeThemeChanged
+    );
+  }
   let activeCategory = $state<SettingsCategory>("appearance");
   let shellIntegrationStatus = $state<ShellIntegrationStatus | null>(null);
   let shellIntegrationBusy = $state(false);
@@ -224,7 +233,7 @@
     aria-modal="true"
     aria-labelledby="settings-dialog-title"
     tabindex="-1"
-    use:focusTrap={{ onEscape: onclose }}
+    use:trapSettings
     class="flex h-[min(44rem,calc(100vh-2rem))] w-[min(56rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border bg-background shadow-(--dialog-shadow)"
   >
     <div class="flex shrink-0 items-center justify-between border-b px-4 py-3">
@@ -352,8 +361,10 @@
                   <select
                     aria-describedby={codeThemeHintId}
                     value={settingsStore.settings.codeTheme}
-                    onchange={(e) =>
-                      toggle(() => settingsStore.setCodeTheme(e.currentTarget.value))}
+                    onchange={(e) => {
+                      codeThemeChanged = true;
+                      return toggle(() => settingsStore.setCodeTheme(e.currentTarget.value));
+                    }}
                     class="max-w-full scroll-mb-[min(12rem,30vh)] rounded border bg-background px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-ring"
                   >
                     <option value="dark-plus">Dark Plus</option>

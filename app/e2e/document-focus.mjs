@@ -19,6 +19,12 @@ const active = "document.activeElement";
 const input = ".find-panel input";
 const hit = "船着き場";
 const paragraph = `${active}.matches('.document-content p') && ${active}.textContent.includes('${hit}')`;
+const centeredMatch = (text) => `(() => {
+  const body = ${root}, match = body.querySelector('.search-match-current');
+  if (match?.textContent !== '${text}') return false;
+  const r = match.getBoundingClientRect(), b = body.getBoundingClientRect();
+  return Math.abs(r.top + r.bottom - b.top - b.bottom) < 4;
+})()`;
 
 const dialog = '[role="dialog"][aria-labelledby="settings-dialog-title"]';
 
@@ -59,6 +65,53 @@ async function verifyCodeTheme(driver, client, limit, lineLabel) {
   );
   await press(client, "Tab", 9, SHIFT);
   assert.ok(await driver.evaluate(theme));
+}
+
+async function verifyThemeReturn(driver, client, paragraphTop) {
+  const theme = "select:has(option[value='dark-plus'])";
+  const select = async () => {
+    await openSettings(driver, client);
+    await driver.evaluate(`document.querySelector("${theme}").focus()`);
+    return driver.evaluate(`${active}.selectedIndex`);
+  };
+  const original = await select();
+  const change = async (index) => {
+    await press(client, index === 0 ? "Home" : "End", index === 0 ? 36 : 35);
+    await driver.waitFor(`${root}.querySelector('pre.shiki') && ${active}.matches("${theme}") &&
+      ${active}.selectedIndex === ${index} && !${root}.hasAttribute('data-reading-focus')`);
+  };
+  const close = async (target, top) => {
+    await press(client, "Escape", 27);
+    await driver.waitFor(`!document.querySelector('${dialog}') && ${target} &&
+      ${root}.hasAttribute('data-reading-focus') && getComputedStyle(${active}).outlineStyle === 'solid'`);
+    assert.equal(await driver.evaluate(`${root}.scrollTop`), top);
+  };
+  const last = await driver.evaluate(`${active}.options.length - 1`);
+  await change(original === last ? 0 : last);
+  await close(paragraph, paragraphTop);
+  await pageDown(driver, client, paragraphTop);
+
+  await press(client, "f", 70, CTRL, "KeyF");
+  await driver.waitFor(`${active}.matches('${input}')`);
+  await client.send("Input.insertText", { text: "waterLevel" });
+  await driver.waitFor(centeredMatch("waterLevel"));
+  await press(client, "Escape", 27);
+  const code = `${active}.matches('.document-content pre.shiki') && ${active}.textContent.includes('waterLevel')`;
+  await driver.waitFor(code);
+  const top = await driver.evaluate(`${root}.scrollTop`);
+  await select();
+  await change(original === last ? last : 0);
+  if (original !== last) for (let i = 0; i < original; i++) await press(client, "ArrowDown", 40);
+  await close(code, top);
+}
+
+async function pageDown(driver, client, top) {
+  await driver.evaluate(`(() => {
+    window.__readingScrollEnded = false;
+    ${root}.addEventListener("scrollend", () => { window.__readingScrollEnded = true; }, {once: true});
+  })()`);
+  await press(client, "PageDown", 34);
+  await driver.waitFor(`window.__readingScrollEnded && ${root}.scrollTop > ${top}`);
 }
 
 async function verifyReadingPreferences(driver, client, top) {
@@ -119,6 +172,10 @@ async function verifyReadingPreferences(driver, client, top) {
       assert.ok(await driver.evaluate(summary), "設定の背後へ移動しない");
     } else {
       await verifyCodeTheme(driver, client, limit, "行番号を表示");
+      // 元の配色を選び直しても、開いたときの段落は既に差し替わっている。
+      const first = (await driver.evaluate(`${active}.selectedIndex`)) === 0;
+      await press(client, first ? "ArrowDown" : "ArrowUp", first ? 40 : 38);
+      await press(client, first ? "ArrowUp" : "ArrowDown", first ? 38 : 40);
     }
     await press(client, "Escape", 27);
     await driver.waitFor(`!document.querySelector('${dialog}') && ${paragraph}`);
@@ -142,12 +199,7 @@ export async function verifyDocumentFocus(driver, workDir) {
     await press(client, "f", 70, CTRL, "KeyF");
     await driver.waitFor(`${active}.matches('${input}')`);
   };
-  const centered = `(() => {
-    const body = ${root}, match = body.querySelector('.search-match-current');
-    if (match?.textContent !== '${hit}') return false;
-    const r = match.getBoundingClientRect(), b = body.getBoundingClientRect();
-    return Math.abs(r.top + r.bottom - b.top - b.bottom) < 4;
-  })()`;
+  const centered = centeredMatch(hit);
   try {
     await resize(1250);
     const file = path.join(workDir, "fixtures", "focus.md");
@@ -156,7 +208,9 @@ export async function verifyDocumentFocus(driver, workDir) {
       "# 港\n\n[案内](#港)\n\n" +
         "前の段落。\n\n".repeat(35) +
         `記録。**${hit}**を確認。\n\n[次の案内](#港)\n\n` +
-        "後の段落。\n\n".repeat(35) +
+        "後の段落。\n\n".repeat(20) +
+        "```js\nconst waterLevel = 1;\n```\n\n" +
+        "後の段落。\n\n".repeat(15) +
         "<input data-document-search>\n\n<textarea>本文の欄</textarea>"
     );
     await driver.evaluate(
@@ -225,12 +279,7 @@ export async function verifyDocumentFocus(driver, workDir) {
     await pointer(driver, client, ".find-controls button:last-child", "click");
     await driver.waitFor(`${paragraph} && !document.querySelector('.find-panel')`);
     assert.equal(await driver.evaluate(`getComputedStyle(${active}).outlineWidth`), "3px");
-    await driver.evaluate(`(() => {
-      window.__readingScrollEnded = false;
-      ${root}.addEventListener("scrollend", () => { window.__readingScrollEnded = true; }, {once: true});
-    })()`);
-    await press(client, "PageDown", 34);
-    await driver.waitFor(`window.__readingScrollEnded && ${root}.scrollTop > ${top}`);
+    await pageDown(driver, client, top);
 
     // 注釈一覧で続けて選べる状態を保ち、明示的に戻ったときだけ引用段落へ移す。
     await driver.evaluate(`(() => {
@@ -270,6 +319,7 @@ export async function verifyDocumentFocus(driver, workDir) {
     assert.equal(await driver.evaluate(`getComputedStyle(${active}).outlineWidth`), "3px");
     assert.equal(await driver.evaluate(`${root}.scrollTop`), quoted);
     await verifyReadingPreferences(driver, client, quoted);
+    await verifyThemeReturn(driver, client, quoted);
 
     // 一時パネルを閉じる。画面外の引用には戻らない。
     await resize(580);

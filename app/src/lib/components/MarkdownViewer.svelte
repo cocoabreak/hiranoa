@@ -25,6 +25,7 @@
   import { setupLinkPreviewTrigger } from "$lib/actions/link-preview";
   import { historyStore, documentIdentity } from "$lib/stores/history.svelte";
   import { mountReadingView } from "$lib/actions/reading-view";
+  import { cancelSettingsFocus } from "$lib/actions/settings-reading-focus";
   import { readingPositionStore } from "$lib/stores/reading-position.svelte";
   import { decodeHeadingAnchor } from "$lib/markdown/heading-anchor";
   import { namespaceViewDom } from "$lib/markdown/view-dom";
@@ -129,6 +130,7 @@
     };
     root.addEventListener(EXTERNAL_IMAGES_BLOCKED_EVENT, onImagesBlocked);
     return () => {
+      cancelSettingsFocus(root);
       root.removeEventListener(EXTERNAL_IMAGES_BLOCKED_EVENT, onImagesBlocked);
       workspaceStore.setRoot(paneId, undefined);
     };
@@ -357,6 +359,7 @@
   // コンテンツ・レンダラー設定変更時に再レンダリング
   $effect(() => {
     const generation = ++renderGeneration;
+    cancelSettingsFocus(contentEl);
     void renderRetry;
     // 言語切替でも再レンダリングし、後処理（プラグインの実行時文言）へ新しいlocaleを渡す
     void i18n.locale;
@@ -413,6 +416,7 @@
       })
       .catch((err) => {
         if (generation !== renderGeneration) return;
+        cancelSettingsFocus(contentEl);
         console.error("[render] error:", err);
         renderedHtml = "";
         externalImageCount = 0;

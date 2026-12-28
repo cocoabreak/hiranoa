@@ -82,6 +82,13 @@ export function readingFocus(
     return blockOf(root, first);
   }
 
+  function move(target: HTMLElement) {
+    focusReadingTarget(target, lifetime);
+    if (document.activeElement !== target) root.focus({ preventScroll: true });
+    // ポインターでパレットや検索の閉じるボタンを押したときも移動先を示す。
+    if (root.contains(document.activeElement)) root.toggleAttribute("data-reading-focus", true);
+  }
+
   function focus(afterSearch?: { block: HTMLElement | undefined }) {
     if (lifetime.aborted || !current() || hasFocusTrap() || !root.isConnected) return;
     stopPendingMove?.();
@@ -104,10 +111,7 @@ export function readingFocus(
       (afterSearch?.block ? blockOf(root, afterSearch.block) : preferred()) ??
       atTop() ??
       root;
-    focusReadingTarget(target, lifetime);
-    if (document.activeElement !== target) root.focus({ preventScroll: true });
-    // ポインターでパレットや検索の閉じるボタンを押したときも移動先を示す。
-    if (root.contains(document.activeElement)) root.toggleAttribute("data-reading-focus", true);
+    move(target);
   }
 
   return {
@@ -116,5 +120,9 @@ export function readingFocus(
     },
     preferred,
     focus,
+    resume(block?: HTMLElement) {
+      if (lifetime.aborted || !current() || hasFocusTrap() || !root.isConnected) return;
+      move(block && visible(root, block) ? block : root);
+    },
   };
 }

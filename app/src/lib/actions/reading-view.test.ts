@@ -2,6 +2,7 @@ import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
 import { tick } from "svelte";
 import { mountReadingView } from "./reading-view";
 import { focusTrap } from "./focus-trap";
+import { settingsFocusTrap } from "./settings-reading-focus";
 import { closeSearchAndFocus, focusDocument } from "./document-focus";
 import { workspaceStore } from "$lib/stores/workspace.svelte";
 import { readingPositionStore as store } from "$lib/stores/reading-position.svelte";
@@ -11,6 +12,7 @@ import { tabStore } from "$lib/stores/tab.svelte";
 import { navigateHistory, historyCandidate } from "./history-actions";
 import { tocStore } from "$lib/stores/toc.svelte";
 import { searchStore } from "$lib/stores/search.svelte";
+import { uiStore } from "$lib/stores/ui.svelte";
 import { setupTableScroll, tableView } from "$lib/markdown/table-scroll";
 import { scrollToAnchor } from "$lib/markdown/toc-dom";
 
@@ -130,6 +132,174 @@ function setup(loading = false, digest?: string, imageTarget?: "pending" | "miss
     resize: (value: number) => (width = value),
   };
 }
+
+describe("配色の変更後に設定から本文へ戻る", () => {
+  function open(tag = "p") {
+    const root = document.createElement("main");
+    root.tabIndex = -1;
+    Object.defineProperties(root, {
+      clientWidth: { value: 400 },
+      clientHeight: { value: 200 },
+      scrollHeight: { value: 1000 },
+    });
+    root.getBoundingClientRect = () => new DOMRect(0, 0, 400, 200);
+    const dialog = document.createElement("div");
+    dialog.tabIndex = -1;
+    document.body.append(root, dialog);
+    const paneId = workspaceStore.activePaneId;
+    workspaceStore.setRoot(paneId, root);
+    const tab = { id: "a", path: "a.md", title: "a" };
+    tabStore.addOrActivate(tab);
+    const render = (revision = 1, line = 33) => {
+      root.setAttribute("aria-busy", "false");
+      root.innerHTML = `<h2 id="morning">朝</h2><${tag} data-source-line="${line}">昼</${tag}>`;
+      const target = root.lastElementChild as HTMLElement;
+      root.firstElementChild!.getBoundingClientRect = () =>
+        new DOMRect(0, 400 - root.scrollTop, 400, 35);
+      target.getBoundingClientRect = () => new DOMRect(0, 480 - root.scrollTop, 400, 35);
+      const stop = mountReadingView({
+        root,
+        paneId,
+        tab,
+        mode: "rendered",
+        revision,
+        outline: [],
+        reset: true,
+        digest: savedHeading.digest,
+        current: () => true,
+        onNavigate: vi.fn(),
+      });
+      cleanups.push(stop);
+      return { target, stop };
+    };
+    sessionUiStateStore.setScroll(tab.id, "rendered", 400);
+    const first = render();
+    vi.advanceTimersByTime(60);
+    store.active(paneId)!.documentFocus.focus({ block: first.target });
+    expect(first.target).toHaveFocus();
+    const trap = settingsFocusTrap(dialog, vi.fn(), () => true);
+    uiStore.openSettings();
+    cleanups.push(() => uiStore.closeSettings());
+    dialog.focus();
+    first.stop();
+    root.replaceChildren();
+    root.scrollTop = 0;
+    root.setAttribute("aria-busy", "true");
+    cleanups.push(() => {
+      root.remove();
+      dialog.remove();
+    });
+    return {
+      root,
+      dialog,
+      render,
+      async close() {
+        uiStore.closeSettings();
+        trap.destroy();
+        dialog.remove();
+        await tick();
+      },
+    };
+  }
+
+  it.each(["p", "pre"])("設定中は背後に移らず、画面上端ではなく元の %s に戻る", async (tag) => {
+    const { root, dialog, render, close } = open(tag);
+    const { target } = render();
+    vi.advanceTimersByTime(60);
+    expect(dialog).toHaveFocus();
+    expect(root).not.toHaveAttribute("data-reading-focus");
+    const focus = vi.spyOn(target, "focus");
+    await close();
+    expect(target).toHaveFocus();
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(root).toHaveAttribute("data-reading-focus");
+    expect(root.scrollTop).toBe(400);
+    target.blur();
+    expect(target).not.toHaveAttribute("tabindex");
+    expect(root).not.toHaveAttribute("data-reading-focus");
+  });
+
+  it("描画直後に設定で Esc を押しても仮の縦位置 0 を保存しない", async () => {
+    const { root, dialog, render, close } = open();
+    expect(sessionUiStateStore.anchor("a")?.block).toBe(0);
+    const { target } = render();
+    dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await close();
+    vi.advanceTimersByTime(60);
+    expect(sessionUiStateStore.getScroll("a", "rendered")).toBe(400);
+    expect(root.scrollTop).toBe(400);
+    expect(target).toHaveFocus();
+  });
+
+  it("先に閉じた場合は位置の復元後に一度だけ戻る", async () => {
+    const { close, render } = open();
+    await close();
+    const { target } = render();
+    const focus = vi.spyOn(target, "focus");
+    expect(document.body).toHaveFocus();
+    vi.advanceTimersByTime(60);
+    expect(target).toHaveFocus();
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["描画後に閉じる", "Tab"],
+    ["描画後に閉じる", "Shift+Tab"],
+    ["閉じた後に描画", "Tab"],
+    ["閉じた後に描画", "Shift+Tab"],
+  ])("%s。位置確定前の %s で本文に戻さず、仮位置を保存しない", async (order, input) => {
+    const { root, close, render } = open();
+    if (order === "描画後に閉じる") render();
+    await close();
+    if (order === "閉じた後に描画") render();
+    const focus = vi.spyOn(root, "focus");
+    const shiftKey = input === "Shift+Tab";
+    if (shiftKey)
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Shift", shiftKey, bubbles: true })
+      );
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true })
+    );
+    vi.advanceTimersByTime(60);
+    expect(focus).not.toHaveBeenCalled();
+    expect(document.body).toHaveFocus();
+    expect(sessionUiStateStore.getScroll("a", "rendered")).toBe(400);
+    expect(root.scrollTop).toBe(400);
+  });
+
+  it.each(["画面外", "行違い"])("%s なら他の段落を選ばず本文で操作を続ける", async (reason) => {
+    const { root, render, close } = open();
+    const { target } = render(1, reason === "行違い" ? 34 : 33);
+    if (reason === "画面外") target.getBoundingClientRect = () => new DOMRect(0, -50, 400, 35);
+    vi.advanceTimersByTime(60);
+    await close();
+    expect(root).toHaveFocus();
+    expect(root.scrollTop).toBe(400);
+  });
+
+  it.each(["keydown", "pointerdown", "wheel", "別の版", "ペイン切替", "別の入力欄"])(
+    "%s の後は遅れて戻さない",
+    async (reason) => {
+      const { close, render } = open();
+      await close();
+      const field = document.createElement("input");
+      document.body.append(field);
+      cleanups.push(() => field.remove());
+      if (reason === "別の入力欄") field.focus();
+      else if (reason === "keydown")
+        document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+      else if (reason === "ペイン切替") {
+        const original = workspaceStore.activePaneId;
+        workspaceStore.activate(workspaceStore.addPane()!);
+        workspaceStore.activate(original);
+      } else if (reason !== "別の版") window.dispatchEvent(new Event(reason));
+      render(reason === "別の版" ? 2 : 1);
+      vi.advanceTimersByTime(60);
+      expect(reason === "別の入力欄" ? field : document.body).toHaveFocus();
+    }
+  );
+});
 
 describe("セッションの読書位置", () => {
   it.each([
