@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { flushSync } from "svelte";
   import { panels } from "$lib/actions/panels.svelte";
   import { ListTree, MessageSquareText, X } from "@lucide/svelte";
-  import { focusTrap } from "$lib/actions/focus-trap";
+  import { allowsFocus, focusTrap, leavePanelDrawer } from "$lib/actions/focus-trap";
   import { saveSettings } from "$lib/settings-store";
   import {
     DEFAULT_TOC_WIDTH,
@@ -45,6 +46,18 @@
     panels.closeTocDrawer();
   }
 
+  function followAnnotation() {
+    if (!compact) return;
+    // メモ編集中は起点へ戻す。本文での Esc は下書きの破棄になる。
+    if (view?.editing) return closeDrawer();
+    if (!leavePanelDrawer()) return;
+    // 元の段落に戻すと、まだ見えている場合に F6 がそこを現在地として保ってしまう。
+    const root = workspaceStore.root();
+    flushSync();
+    if (root && root === workspaceStore.root() && allowsFocus(root))
+      root.focus({ preventScroll: true });
+  }
+
   function hideToc() {
     settingsStore.toggleToc();
     void saveSettings();
@@ -80,7 +93,7 @@
       onclick={compact ? closeDrawer : hideToc}><X size={14} /></button
     >
   </div>
-  {#if showNotes && view}{@render view.list(closeDrawer)}{:else}<TOCView
+  {#if showNotes && view}{@render view.list(followAnnotation)}{:else}<TOCView
       drawer={compact}
       onselect={() => {
         followingHeading = compact;
