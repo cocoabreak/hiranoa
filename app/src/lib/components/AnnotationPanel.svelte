@@ -311,10 +311,13 @@
   function jump(id: string) {
     const range = ranges.get(id);
     const target = range?.startContainer.parentElement;
-    if (!target) return;
+    const view = readingPositionStore.active(paneId);
+    if (!activePane || !view || !range || range.collapsed || !target || !root.contains(target))
+      return false;
     readingPositionStore.interrupt(paneId);
     if (!revealTableTarget(target, "annotation", range)) target.scrollIntoView({ block: "center" });
-    readingPositionStore.active(paneId)?.documentFocus.remember(() => ranges.get(id));
+    view.documentFocus.remember(() => ranges.get(id));
+    return true;
   }
   const orderedNotes = $derived.by(() =>
     [...notes].sort((a, b) => {
@@ -394,8 +397,7 @@
             title={m.jump}
             aria-label={actionName(m.jump)}
             onclick={() => {
-              jump(n.id);
-              onNavigate();
+              if (jump(n.id)) onNavigate();
             }}><q class="whitespace-pre-wrap break-words">{n.quote}</q></button
           >
         {:else}<q class="whitespace-pre-wrap break-words">{n.quote}</q>{/if}

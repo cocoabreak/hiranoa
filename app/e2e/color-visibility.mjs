@@ -434,6 +434,15 @@ async function verifyWrappedLinkUnderline(driver, client, open) {
   await driver.waitFor('!document.querySelector(".find-panel, [data-hiranoa-screen=match]")');
 }
 
+function resize(client, width, height) {
+  return client.send("Emulation.setDeviceMetricsOverride", {
+    width,
+    height,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+}
+
 async function verifyRepeatedQuotes(driver, client, open) {
   const text = "## 朝\n\n舟を確認。\n\n## 昼\n\n舟を確認。";
   const file = "repeated-quotes.md";
@@ -471,6 +480,12 @@ async function verifyRepeatedQuotes(driver, client, open) {
     'document.activeElement === document.querySelector(".document-content > p:nth-of-type(2)")'
   );
 
+  await resize(client, 580, 700);
+  await driver.waitFor('!document.querySelector(".annotations")');
+  await verifyAnnotationDrawer(driver, client);
+  await resize(client, 1320, 900);
+  await driver.waitFor(`document.querySelector("${target} button:has(q)")`);
+
   // 文書の変更で位置不明になった行には、古い見出しも移動操作も残さない。
   await open(file, text.replace("昼", "夕方") + "\n\n時計を合わせた。");
   await driver.waitFor(`!!document.querySelector("${target} strong")`);
@@ -491,6 +506,47 @@ async function verifyRepeatedQuotes(driver, client, open) {
       `${keys}.length === 2 && ${keys}.every(e => !e.offsetHeight) && !document.querySelector(".annotations article button[aria-label]")`
     )
   );
+}
+
+async function verifyAnnotationDrawer(driver, client) {
+  const openNotes = async () => {
+    await press(client, "j", 74, 2, "KeyJ");
+    await driver.waitFor(
+      'document.activeElement.closest("#toc-drawer") && document.querySelector(".annotations")'
+    );
+  };
+  // 昼の段落が見えたまま一時パネルで朝を選び直す。
+  await openNotes();
+  await press(client, "Escape", 27);
+  await driver.waitFor(
+    'document.activeElement === document.querySelector(".document-content > p:nth-of-type(2)")'
+  );
+  await openNotes();
+  await pointer(driver, client, ".annotations article[data-color=yellow] button:has(q)", "click");
+  await driver.waitFor('!document.querySelector("#toc-drawer")');
+  assert.ok(await driver.evaluate('document.activeElement.matches(".document-content")'));
+  await press(client, "F6", 117);
+  await driver.waitFor(
+    'document.activeElement === document.querySelector(".document-content > p:first-of-type") && getComputedStyle(document.activeElement).outlineWidth === "3px"'
+  );
+
+  // 下書き中はタイトルバーの起点へ戻し、そこでの Esc でメモを失わない。
+  await selectParagraph(driver, 0);
+  await driver.waitFor('document.querySelector("[data-add-memo]")');
+  await driver.click("[data-add-memo]");
+  const memo = "[data-annotation-toolbar] textarea";
+  await driver.waitFor(`document.activeElement.matches("${memo}")`);
+  await client.send("Input.insertText", { text: "保存前のメモ" });
+  await pointer(driver, client, "[data-open-annotations]", "click");
+  const noon = "#toc-drawer article[data-color=blue] button:has(q)";
+  await driver.waitFor(`document.querySelector("${noon}")`);
+  await pointer(driver, client, noon, "click");
+  await driver.waitFor('document.activeElement.matches("[data-open-annotations]")');
+  await press(client, "Escape", 27);
+  assert.equal(await driver.evaluate(`document.querySelector("${memo}")?.value`), "保存前のメモ");
+  await driver.evaluate(`document.querySelector("${memo}").focus()`);
+  await press(client, "Escape", 27);
+  await driver.waitFor(`!document.querySelector("${memo}")`);
 }
 
 async function verifyMarkers(driver, client) {
@@ -696,12 +752,7 @@ export async function verifyColorVisibility(driver, workDir) {
     );
   };
   try {
-    await client.send("Emulation.setDeviceMetricsOverride", {
-      width: 1320,
-      height: 900,
-      deviceScaleFactor: 1,
-      mobile: false,
-    });
+    await resize(client, 1320, 900);
     await client.send("Emulation.setEmulatedMedia", {
       media: "screen",
       features: [{ name: "forced-colors", value: "none" }],
