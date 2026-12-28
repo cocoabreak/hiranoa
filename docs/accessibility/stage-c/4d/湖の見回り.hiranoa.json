@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "annotations": [
+    {
+      "quote": "点灯を確認。点灯を確認。",
+      "unique": true,
+      "heading": "灯台の当番",
+      "sectionKey": "[\"湖の見回り\",\"灯台の当番\"]",
+      "before": "",
+      "after": "先に届いたのは北からの知らせだった。",
+      "start": 103,
+      "revision": "b009b6a116214a64458fd227ad0b1ce079f2787fa4d87ef08f60c9c0fc2743d3",
+      "id": "810a5608-2fa4-428e-b4f6-2ed99517e7ce",
+      "color": "blue",
+      "memo": "",
+      "created": "2026-12-26T15:51:29.159Z"
+    },
+    {
+      "quote": "舟を確認。",
+      "unique": true,
+      "heading": "朝",
+      "sectionKey": "[\"湖の見回り\",\"朝\"]",
+      "before": "朝の見回り。",
+      "after": "白いロープが杭に二重に巻かれていた。",
+      "start": 338,
+      "revision": "b009b6a116214a64458fd227ad0b1ce079f2787fa4d87ef08f60c9c0fc2743d3",
+      "id": "6c619d10-0a9d-4ff7-9731-7a4ac6f8d0ac",
+      "color": "yellow",
+      "memo": "",
+      "created": "2026-12-26T15:51:29.781Z"
+    },
+    {
+      "quote": "舟を確認。",
+      "unique": true,
+      "heading": "昼",
+      "sectionKey": "[\"湖の見回り\",\"昼\"]",
+      "before": "昼の見回り。",
+      "after": "赤い浮きが船尾に寄っていた。",
+      "start": 440,
+      "revision": "b009b6a116214a64458fd227ad0b1ce079f2787fa4d87ef08f60c9c0fc2743d3",
+      "id": "72528ae8-9096-44b2-8100-bcc8898a2ff5",
+      "color": "blue",
+      "memo": "",
+      "created": "2026-12-26T15:51:30.432Z"
+    },
+    {
+      "quote": "舟を確認。",
+      "unique": true,
+      "heading": "夕方",
+      "sectionKey": "[\"湖の見回り\",\"夕方\"]",
+      "before": "夕方の見回り。",
+      "after": "青い布で座席を覆った。",
+      "start": 538,
+      "revision": "b009b6a116214a64458fd227ad0b1ce079f2787fa4d87ef08f60c9c0fc2743d3",
+      "id": "80a68edc-2362-4244-975c-4bcba0847508",
+      "color": "pink",
+      "memo": "",
+      "created": "2026-12-26T15:51:31.123Z"
+    },
+    {
+      "quote": "対岸の記録",
+      "unique": true,
+      "heading": "帰り道",
+      "sectionKey": "[\"湖の見回り\",\"帰り道\"]",
+      "before": "まず岸辺の記録を開き、次に",
+      "after": "と比べる。",
+      "start": 613,
+      "revision": "b009b6a116214a64458fd227ad0b1ce079f2787fa4d87ef08f60c9c0fc2743d3",
+      "id": "4442766f-f9a1-4d88-a4ed-59015de3ce91",
+      "color": "yellow",
+      "memo": "",
+      "created": "2026-12-26T15:51:31.782Z"
+    }
+  ]
+}
