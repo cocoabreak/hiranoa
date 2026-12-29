@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
+import * as settingsFocus from "$lib/actions/settings-reading-focus";
 import { i18n } from "$lib/i18n/index.svelte";
 import { HIGHLIGHT_THEME_LOADERS } from "$lib/markdown/highlighter";
 import { flushSettings } from "$lib/settings-store";
@@ -90,6 +91,27 @@ describe("SettingsPanel", () => {
       }
     }
   );
+
+  it("行番号を元に戻しても、設定を閉じるまで本文の復帰先を探し直す対象にする", async () => {
+    const trap = vi.spyOn(settingsFocus, "settingsFocusTrap");
+    const original = settingsStore.settings.showLineNumbers;
+    try {
+      render(SettingsPanel, { onclose: vi.fn() });
+      const changed = trap.mock.calls[0][2];
+      const lines = screen.getByRole("checkbox", { name: "行番号を表示 (コード)" });
+      expect(changed()).toBe(false);
+      await fireEvent.click(lines);
+      expect(settingsStore.settings.showLineNumbers).toBe(!original);
+      expect(changed()).toBe(true);
+      await fireEvent.click(lines);
+      expect(settingsStore.settings.showLineNumbers).toBe(original);
+      expect(changed()).toBe(true);
+    } finally {
+      trap.mockRestore();
+      if (settingsStore.settings.showLineNumbers !== original) settingsStore.toggleLineNumbers();
+      await flushSettings();
+    }
+  });
 
   it.each([
     ["ja", "本文の読みやすさ", "行間", "文字間隔", "本文幅の上限", "標準に戻す"],

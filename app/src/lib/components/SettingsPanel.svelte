@@ -31,13 +31,13 @@
   type SettingsCategory = "appearance" | "files" | "privacy" | "renderers";
 
   let { onclose }: { onclose: () => void } = $props();
-  // 最初のテーマに戻しても、元の本文要素は既に差し替えられている。
-  let codeThemeChanged = false;
+  // テーマや行番号を元に戻しても、再描画前の本文要素には戻れない。
+  let codeAppearanceChanged = false;
   function trapSettings(node: HTMLElement) {
     return settingsFocusTrap(
       node,
       () => onclose(),
-      () => codeThemeChanged
+      () => codeAppearanceChanged
     );
   }
   let activeCategory = $state<SettingsCategory>("appearance");
@@ -81,6 +81,11 @@
   async function toggle(action: () => void) {
     action();
     await saveSettings();
+  }
+
+  function changeCodeAppearance(action: () => void) {
+    codeAppearanceChanged = true;
+    return toggle(action);
   }
 
   function readingOption(field: keyof typeof READING_CHOICES, value: number, index: number) {
@@ -361,10 +366,8 @@
                   <select
                     aria-describedby={codeThemeHintId}
                     value={settingsStore.settings.codeTheme}
-                    onchange={(e) => {
-                      codeThemeChanged = true;
-                      return toggle(() => settingsStore.setCodeTheme(e.currentTarget.value));
-                    }}
+                    onchange={(e) =>
+                      changeCodeAppearance(() => settingsStore.setCodeTheme(e.currentTarget.value))}
                     class="max-w-full scroll-mb-[min(12rem,30vh)] rounded border bg-background px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-ring"
                   >
                     <option value="dark-plus">Dark Plus</option>
@@ -400,7 +403,7 @@
                   <input
                     type="checkbox"
                     checked={settingsStore.settings.showLineNumbers}
-                    onchange={() => toggle(() => settingsStore.toggleLineNumbers())}
+                    onchange={() => changeCodeAppearance(() => settingsStore.toggleLineNumbers())}
                     class="h-4 w-4 accent-primary"
                   />
                 </label>
