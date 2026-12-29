@@ -67,7 +67,7 @@ async function verifyCodeTheme(driver, client, limit, lineLabel) {
   assert.ok(await driver.evaluate(theme));
 }
 
-async function verifyThemeReturn(driver, client, paragraphTop) {
+async function verifyCodeAppearanceReturn(driver, client, paragraphTop) {
   const theme = "select:has(option[value='dark-plus'])";
   const select = async () => {
     await openSettings(driver, client);
@@ -86,23 +86,44 @@ async function verifyThemeReturn(driver, client, paragraphTop) {
       ${root}.hasAttribute('data-reading-focus') && getComputedStyle(${active}).outlineStyle === 'solid'`);
     assert.equal(await driver.evaluate(`${root}.scrollTop`), top);
   };
+  const toggleLines = async () => {
+    await select();
+    await press(client, "Tab", 9);
+    assert.ok(await driver.evaluate(`${active}.matches('input[type=checkbox]')`));
+    const enabled = !(await driver.evaluate(`${active}.checked`));
+    await press(client, " ", 32, 0, "Space");
+    await driver.waitFor(`${active}.closest('${dialog}') && ${active}.checked === ${enabled} &&
+      ${root}.querySelector('pre.shiki')?.classList.contains('line-numbers') === ${enabled} &&
+      !${root}.hasAttribute('data-reading-focus')`);
+  };
+  const searchAndClose = async (text, target) => {
+    await press(client, "f", 70, CTRL, "KeyF");
+    await driver.waitFor(`${active}.matches('${input}')`);
+    await client.send("Input.insertText", { text });
+    await driver.waitFor(centeredMatch(text));
+    await press(client, "Escape", 27);
+    await driver.waitFor(target);
+    return driver.evaluate(`${root}.scrollTop`);
+  };
   const last = await driver.evaluate(`${active}.options.length - 1`);
   await change(original === last ? 0 : last);
   await close(paragraph, paragraphTop);
   await pageDown(driver, client, paragraphTop);
 
-  await press(client, "f", 70, CTRL, "KeyF");
-  await driver.waitFor(`${active}.matches('${input}')`);
-  await client.send("Input.insertText", { text: "waterLevel" });
-  await driver.waitFor(centeredMatch("waterLevel"));
-  await press(client, "Escape", 27);
   const code = `${active}.matches('.document-content pre.shiki') && ${active}.textContent.includes('waterLevel')`;
-  await driver.waitFor(code);
-  const top = await driver.evaluate(`${root}.scrollTop`);
+  const top = await searchAndClose("waterLevel", code);
   await select();
   await change(original === last ? last : 0);
   if (original !== last) for (let i = 0; i < original; i++) await press(client, "ArrowDown", 40);
   await close(code, top);
+
+  // 配色と別に開き直す。行番号だけでもコードと通常の段落の両方が差し替わる。
+  await toggleLines();
+  await close(code, top);
+  const restored = await searchAndClose(hit, paragraph);
+  await toggleLines();
+  await close(paragraph, restored);
+  await pageDown(driver, client, restored);
 }
 
 async function pageDown(driver, client, top) {
@@ -319,7 +340,7 @@ export async function verifyDocumentFocus(driver, workDir) {
     assert.equal(await driver.evaluate(`getComputedStyle(${active}).outlineWidth`), "3px");
     assert.equal(await driver.evaluate(`${root}.scrollTop`), quoted);
     await verifyReadingPreferences(driver, client, quoted);
-    await verifyThemeReturn(driver, client, quoted);
+    await verifyCodeAppearanceReturn(driver, client, quoted);
 
     // 一時パネルを閉じる。画面外の引用には戻らない。
     await resize(580);
