@@ -191,4 +191,8 @@ UI の変更時は[変更別の確認方法と全28項目のテスト](accessibi
 
 [4-D-10 の実機確認](accessibility/assessment-20261229-4d-recheck.md)では、狭い画面で注釈を選び直すと F6 で直近の段落に移り、コード配色を変えた後も元の一節から読めた。[4-D-11 の手動再評価](accessibility/evaluation-4d-recheck.md)は 3 場面とも ◎。注釈一覧は横並びで、本文に重ねた場合の利用者の評価は未確認。
 
-**[4-D-12 でも完了を保留した](accessibility/status-20261229-4d.md)。** コードの行番号だけを切り替えると、設定を閉じた後に枠が消え、PageDown が効かない場合がある。次の改善はこの操作に絞る。[全28項目の対応状況](accessibility/status-20261229-4d.md#全28項目の対応状況)は、020・024 を含めて区分を維持した。
+[4-D-12 でも完了を保留した](accessibility/status-20261229-4d.md)。コードの行番号だけを切り替えると、設定を閉じた後に枠が消え、PageDown が効かない場合があった。[全28項目の対応状況](accessibility/status-20261229-4d.md#全28項目の対応状況)は、020・024 を含めて区分を維持した。
+
+[行番号の切り替え後の本文復帰](../.kiro/specs/code-line-number-reading-focus/requirements.md)を改善した。[4-D-14 の手動再評価](accessibility/evaluation-4d-final.md#回答欄)は 3 場面とも ◎。意識して待たずに昼の段落から最初の PageDown で進めた。注釈一覧が本文に重なって自動で閉じる場合も、F6 で直近の引用から読めた。
+
+**[4-D-15 でも 4-D の完了を保留した](accessibility/status-20261229-4d-final.md)。** [4-D-13 の実機確認](accessibility/assessment-20261229-4d-final.md#枠が戻る前に-pagedown-が届いた場合)では、長文などで行番号を変更し、本文へ復帰する前に PageDown が届くと、ページが進まず枠が戻らない場合があった。[全28項目の対応状況](accessibility/status-20261229-4d-final.md#全28項目の対応状況)では、フォーカスの視認性（020）と本文への直接移動（024）を一部対応に据え置いた。
