@@ -145,7 +145,13 @@ describe("native export commands", () => {
         codeTheme,
         showLineNumbers: true,
       });
-      await saveAsHtml({ title: "作例", path: "example.md" }, html);
+      const initial = settingsStore.settings.showLineNumbers;
+      if (!initial) settingsStore.toggleLineNumbers();
+      try {
+        await saveAsHtml({ title: "作例", path: "example.md" }, html);
+      } finally {
+        if (!initial) settingsStore.toggleLineNumbers();
+      }
       const { contents } = mockedInvoke.mock.calls[0][1] as { contents: string };
       const parser = new DOMParser();
       const original = parser.parseFromString(html, "text/html").querySelector("pre");
@@ -158,6 +164,25 @@ describe("native export commands", () => {
       expect(block?.outerHTML).toBe(original?.outerHTML);
     }
   );
+
+  it("同じ描画結果から保存するときも最新の行番号だけを反映する", async () => {
+    const html =
+      '<pre class="shiki dark-plus" data-source-line="2"><code>word</code></pre><pre>plain</pre>';
+    const initial = settingsStore.settings.showLineNumbers;
+    try {
+      for (const enabled of [true, false]) {
+        if (settingsStore.settings.showLineNumbers !== enabled) settingsStore.toggleLineNumbers();
+        await saveAsHtml({ title: "作例", path: "example.md" }, html);
+        const { contents } = mockedInvoke.mock.calls.at(-1)![1] as { contents: string };
+        const doc = new DOMParser().parseFromString(contents, "text/html");
+        expect(doc.querySelector("pre.shiki")?.classList.contains("line-numbers")).toBe(enabled);
+        expect(doc.querySelector("pre.shiki")?.textContent).toBe("word");
+        expect(doc.querySelector("pre:last-child")?.hasAttribute("class")).toBe(false);
+      }
+    } finally {
+      if (settingsStore.settings.showLineNumbers !== initial) settingsStore.toggleLineNumbers();
+    }
+  });
 
   it("一括描画の上限を超えた図はソースのまま保存する", async () => {
     const diagram = '<div class="mermaid-pending" data-code="graph%20LR%3B%20A--%3EB"></div>';

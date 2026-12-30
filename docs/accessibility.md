@@ -196,3 +196,7 @@ UI の変更時は[変更別の確認方法と全28項目のテスト](accessibi
 [行番号の切り替え後の本文復帰](../.kiro/specs/code-line-number-reading-focus/requirements.md)を改善した。[4-D-14 の手動再評価](accessibility/evaluation-4d-final.md#回答欄)は 3 場面とも ◎。意識して待たずに昼の段落から最初の PageDown で進めた。注釈一覧が本文に重なって自動で閉じる場合も、F6 で直近の引用から読めた。
 
 **[4-D-15 でも 4-D の完了を保留した](accessibility/status-20261229-4d-final.md)。** [4-D-13 の実機確認](accessibility/assessment-20261229-4d-final.md#枠が戻る前に-pagedown-が届いた場合)では、長文などで行番号を変更し、本文へ復帰する前に PageDown が届くと、ページが進まず枠が戻らない場合があった。[全28項目の対応状況](accessibility/status-20261229-4d-final.md#全28項目の対応状況)では、フォーカスの視認性（020）と本文への直接移動（024）を一部対応に据え置いた。
+
+[4-D-16〜4-D-18](accessibility/assessment-20261230-4d-resume.md) では、Windows リリースビルドで行番号・配色の変更直後に最初の PageDown が効かない場合を確認した。[行番号は本文を保ったまま切り替え、配色の再描画中は最初のページ送りを引き継ぐ](../.kiro/specs/code-line-number-display/design.md)ようにした。
+
+**[4-D-18 で 4-D を完了した](accessibility/status-20261230-4d.md)。** 元の一節に枠が戻り、長文でも待たずに最初の PageDown で進めた。[全28項目の対応状況](accessibility/status-20261230-4d.md#全28項目の対応状況)はフォーカスの視認性（020）と本文への直接移動（024）を対応済みに変更した。

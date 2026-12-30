@@ -198,6 +198,63 @@ describe("描画待ちの移動要求", () => {
     vi.unstubAllGlobals();
   });
 
+  it("行番号を切り替えても段落、コード、検索の目印と読書位置を保つ", async () => {
+    const html =
+      '<p>昼</p><pre class="shiki dark-plus" data-source-line="4"><code><span class="line">word</span></code></pre>';
+    const draw = vi.fn(async () => ({ html, frontmatter: null }));
+    vi.mocked(createMarkdownRenderSession).mockReturnValue({ render: draw, cancel: vi.fn() });
+    tabStore.addOrActivate(first);
+    const initial = settingsStore.settings.showLineNumbers;
+    try {
+      render(MarkdownViewer);
+      const paragraph = await screen.findByText("昼");
+      const root = screen.getByRole("main");
+      const code = root.querySelector("pre")!;
+      const mark = document.createElement("mark");
+      paragraph.append(mark);
+      root.scrollTop = 604;
+      const view = readingPositionStore.active(workspaceStore.activePaneId);
+      expect(view).toBeDefined();
+      for (const enabled of [!initial, initial]) {
+        settingsStore.toggleLineNumbers();
+        await tick();
+        expect(draw).toHaveBeenCalledOnce();
+        expect(root).toContainElement(mark);
+        expect(root.querySelector("pre")).toBe(code);
+        expect(code.classList.contains("line-numbers")).toBe(enabled);
+        expect(code.textContent).toBe("word");
+        expect(root.scrollTop).toBe(604);
+        expect(readingPositionStore.active(workspaceStore.activePaneId)).toBe(view);
+      }
+    } finally {
+      if (initial !== settingsStore.settings.showLineNumbers) settingsStore.toggleLineNumbers();
+    }
+  });
+
+  it("描画中に変えた行番号を、描画のやり直しなしで反映する", async () => {
+    const gate = Promise.withResolvers<void>();
+    const draw = vi.fn(async () => {
+      await gate.promise;
+      return {
+        html: '<pre class="shiki dark-plus" data-source-line="2"><code>word</code></pre>',
+        frontmatter: null,
+      };
+    });
+    vi.mocked(createMarkdownRenderSession).mockReturnValue({ render: draw, cancel: vi.fn() });
+    tabStore.addOrActivate(first);
+    render(MarkdownViewer);
+    expect(draw).toHaveBeenCalledOnce();
+    settingsStore.toggleLineNumbers();
+    try {
+      gate.resolve();
+      const code = (await screen.findByText("word")).closest("pre")!;
+      expect(draw).toHaveBeenCalledOnce();
+      expect(code.classList.contains("line-numbers")).toBe(settingsStore.settings.showLineNumbers);
+    } finally {
+      settingsStore.toggleLineNumbers();
+    }
+  });
+
   it("後から届くセッションの位置で同じ DOM のローカル画像取得を中止しない", async () => {
     const cancel = vi.fn();
     const load = vi

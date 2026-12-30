@@ -31,7 +31,7 @@
   type SettingsCategory = "appearance" | "files" | "privacy" | "renderers";
 
   let { onclose }: { onclose: () => void } = $props();
-  // テーマや行番号を元に戻しても、再描画前の本文要素には戻れない。
+  // 行番号だけなら元の要素、配色で再描画した場合は同じ一節へ戻す。
   let codeAppearanceChanged = false;
   function trapSettings(node: HTMLElement) {
     return settingsFocusTrap(
