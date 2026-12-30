@@ -4,6 +4,8 @@
 
 [要件](requirements.md) · [検証](tasks.md) · [既存の復帰処理](../code-theme-reading-focus/design.md)
 
+追記　[4-D-17 の設計](../code-line-number-display/design.md)で、行番号の変更時は本文を維持し、配色の再描画中に届いた PageDown は復帰時に 1 回分を反映するように変更した。以下は変更前の設計記録。
+
 ## 原因
 
 行番号の切り替えも [MarkdownViewer](../../../app/src/lib/components/MarkdownViewer.svelte) の描画条件を更新する。行番号が付くコードだけでなく、通常の段落も以前の要素が文書から外れる。設定を閉じると、通常のフォーカス復帰は無効になった要素への移動を中止する。従来は「コードのテーマ」を変更した場合だけ同じ一節を探し直していた。

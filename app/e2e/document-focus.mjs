@@ -86,12 +86,21 @@ async function verifyCodeAppearanceReturn(driver, client, paragraphTop) {
       ${root}.hasAttribute('data-reading-focus') && getComputedStyle(${active}).outlineStyle === 'solid'`);
     assert.equal(await driver.evaluate(`${root}.scrollTop`), top);
   };
-  const toggleLines = async () => {
+  const toggleLines = async (immediate = false) => {
+    await driver.evaluate(`window.__lineOrigin = ${active}; true`);
     await select();
     await press(client, "Tab", 9);
     assert.ok(await driver.evaluate(`${active}.matches('input[type=checkbox]')`));
     const enabled = !(await driver.evaluate(`${active}.checked`));
     await press(client, " ", 32, 0, "Space");
+    if (immediate) {
+      await press(client, "Escape", 27);
+      await press(client, "PageDown", 34);
+      await driver.waitFor(
+        `${root}.querySelector('pre.shiki')?.classList.contains('line-numbers') === ${enabled}`
+      );
+      return;
+    }
     await driver.waitFor(`${active}.closest('${dialog}') && ${active}.checked === ${enabled} &&
       ${root}.querySelector('pre.shiki')?.classList.contains('line-numbers') === ${enabled} &&
       !${root}.hasAttribute('data-reading-focus')`);
@@ -117,20 +126,30 @@ async function verifyCodeAppearanceReturn(driver, client, paragraphTop) {
   if (original !== last) for (let i = 0; i < original; i++) await press(client, "ArrowDown", 40);
   await close(code, top);
 
-  // 配色と別に開き直す。行番号だけでもコードと通常の段落の両方が差し替わる。
+  // 行番号だけならコード・段落の同じ要素に戻り、描画完了を待たずにページを送れる。
   await toggleLines();
   await close(code, top);
+  assert.ok(await driver.evaluate(`window.__lineOrigin === ${active}`));
   const restored = await searchAndClose(hit, paragraph);
-  await toggleLines();
-  await close(paragraph, restored);
-  await pageDown(driver, client, restored);
+  await watchPageDown(driver);
+  await toggleLines(true);
+  await driver.waitFor(`window.__readingScrollEnded && ${root}.scrollTop > ${restored}`);
+  assert.ok(
+    await driver.evaluate(`window.__lineOrigin === ${active} && ${paragraph} &&
+    ${root}.hasAttribute('data-reading-focus') && getComputedStyle(${active}).outlineStyle === 'solid'`)
+  );
+  await driver.evaluate("delete window.__lineOrigin");
 }
 
-async function pageDown(driver, client, top) {
+async function watchPageDown(driver) {
   await driver.evaluate(`(() => {
     window.__readingScrollEnded = false;
     ${root}.addEventListener("scrollend", () => { window.__readingScrollEnded = true; }, {once: true});
   })()`);
+}
+
+async function pageDown(driver, client, top) {
+  await watchPageDown(driver);
   await press(client, "PageDown", 34);
   await driver.waitFor(`window.__readingScrollEnded && ${root}.scrollTop > ${top}`);
 }

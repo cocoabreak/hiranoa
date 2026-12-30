@@ -1,4 +1,5 @@
 import { buildToc } from "$lib/markdown/toc-dom";
+import { setCodeLineNumbers } from "$lib/markdown/code-line-numbers";
 import { workspaceStore } from "$lib/stores/workspace.svelte";
 import { invoke } from "@tauri-apps/api/core";
 import { message } from "@tauri-apps/plugin-dialog";
@@ -122,6 +123,7 @@ export async function saveAsHtml(
     const canonical = document.createElement("template");
     canonical.innerHTML = renderedHtml;
     const content = canonical.content;
+    setCodeLineNumbers(content, settingsStore.settings.showLineNumbers);
     // Resource hints can use the union of CSP sources, so remove them even when HTTPS images are allowed.
     for (const element of content.querySelectorAll(
       "base, link, meta, audio source, video source, track"

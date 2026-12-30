@@ -278,11 +278,70 @@ describe("配色の変更後に設定から本文へ戻る", () => {
     expect(root.scrollTop).toBe(400);
   });
 
-  it.each(["keydown", "pointerdown", "wheel", "別の版", "ペイン切替", "別の入力欄"])(
-    "%s の後は遅れて戻さない",
-    async (reason) => {
-      const { close, render } = open();
+  function pageDown(options: globalThis.KeyboardEventInit = {}) {
+    const key = new KeyboardEvent("keydown", {
+      key: "PageDown",
+      bubbles: true,
+      cancelable: true,
+      ...options,
+    });
+    document.body.dispatchEvent(key);
+    return key.defaultPrevented;
+  }
+
+  it("配色の再描画中の PageDown は、元の縦位置に戻ってから 1 回だけ進める", async () => {
+    const { root, render, close } = open();
+    await close();
+    expect(pageDown()).toBe(true);
+    expect(pageDown({ repeat: true })).toBe(true);
+    expect(root.scrollTop).toBe(0);
+    const { target } = render();
+    vi.advanceTimersByTime(60);
+    expect(target).toHaveFocus();
+    expect(root.scrollTop).toBe(575);
+    expect(pageDown()).toBe(false);
+    vi.advanceTimersByTime(1000);
+    expect(root.scrollTop).toBe(575);
+  });
+
+  it("新しい本文ができて位置が戻るまでの PageDown も拾う", async () => {
+    const { root, render, close } = open();
+    render();
+    await close();
+    expect(pageDown()).toBe(true);
+    vi.advanceTimersByTime(60);
+    expect(root.scrollTop).toBe(575);
+  });
+
+  it.each([
+    { ctrlKey: true, shiftKey: true },
+    { altKey: true },
+    { metaKey: true },
+    { isComposing: true },
+  ])("修飾キー付き・変換中の入力をページ送りにしない %o", async (options) => {
+    const { root, render, close } = open();
+    await close();
+    expect(pageDown(options)).toBe(false);
+    render();
+    vi.advanceTimersByTime(60);
+    expect(root.scrollTop).toBe(400);
+    expect(document.body).toHaveFocus();
+  });
+
+  describe.each([false, true])("PageDown の予約 %s", (queued) => {
+    it.each([
+      "keydown",
+      "pointerdown",
+      "wheel",
+      "touchstart",
+      "blur",
+      "別の版",
+      "ペイン切替",
+      "別の入力欄",
+    ])("%s の後は遅れて戻さない", async (reason) => {
+      const { root, close, render } = open();
       await close();
+      if (queued) expect(pageDown()).toBe(true);
       const field = document.createElement("input");
       document.body.append(field);
       cleanups.push(() => field.remove());
@@ -296,9 +355,10 @@ describe("配色の変更後に設定から本文へ戻る", () => {
       } else if (reason !== "別の版") window.dispatchEvent(new Event(reason));
       render(reason === "別の版" ? 2 : 1);
       vi.advanceTimersByTime(60);
+      expect(root.scrollTop).toBe(400);
       expect(reason === "別の入力欄" ? field : document.body).toHaveFocus();
-    }
-  );
+    });
+  });
 });
 
 describe("セッションの読書位置", () => {

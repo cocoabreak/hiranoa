@@ -17,6 +17,7 @@
   import { computeReadingStats } from "$lib/markdown/reading-stats";
   import { viewerPlugins } from "$lib/plugins";
   import { setupCodeCopy } from "$lib/markdown/code-copy";
+  import { setCodeLineNumbers } from "$lib/markdown/code-line-numbers";
   import { setupTableScroll } from "$lib/markdown/table-scroll";
   import {
     localizeExpandButtons,
@@ -220,6 +221,11 @@
   const layout = $derived(layoutOverride ?? settingsStore.settings.mermaidLayout);
   const codeTheme = $derived(settingsStore.settings.codeTheme);
   const showLineNumbers = $derived(settingsStore.settings.showLineNumbers);
+  // 行番号だけでは本文を差し替えない。描画待ちの間に変更された場合も最新の値を使う。
+  $effect(() => {
+    if (!contentEl || isLoading || !renderedHtml || isSourceMode || isSafeMode) return;
+    setCodeLineNumbers(contentEl, showLineNumbers);
+  });
   const externalImagePolicy = $derived(settingsStore.settings.externalImagePolicy);
   const readingLayout = $derived(
     scrollViewMode === "rendered" ? settingsStore.settings.readingLayout : DEFAULT_READING_LAYOUT
@@ -373,7 +379,7 @@
       // レンダリング中の設定変更に影響されないようスナップショットを渡す
       renderers: { ...rendererSettings },
       codeTheme,
-      showLineNumbers,
+      showLineNumbers: false,
     };
     renderError = null;
 
