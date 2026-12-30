@@ -61,8 +61,7 @@ export function closeSearchAndFocus(pane: string) {
     pane === workspaceStore.activePaneId && canFocusDocument()
       ? readingPositionStore.active(pane)
       : undefined;
-  const block = view?.documentFocus.preferred();
-  if (block) view?.retainSearchBlock(block);
+  const block = view?.documentFocus.preferred(view.retainSearchBlock);
   search.closeSearch();
   view?.documentFocus.focus({ block });
 }

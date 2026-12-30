@@ -26,7 +26,10 @@
     return () => observer.disconnect();
   });
   function beforeResize() {
-    for (const id of workspaceStore.paneIds) readingPositionStore.preserve(id);
+    // 通常表示では各ペインの幅監視が調整前の文字を保持する。
+    // 境界のキー操作ごとに保存し直すと、折り返した行頭へずれていく。
+    for (const id of workspaceStore.paneIds)
+      if (readingPositionStore.active(id)?.mode !== "rendered") readingPositionStore.preserve(id);
   }
   function resize(event: PointerEvent) {
     if (event.button !== 0) return;

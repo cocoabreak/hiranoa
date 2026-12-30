@@ -97,6 +97,7 @@ describe("split workspace", () => {
         return true;
       },
       restore: vi.fn(),
+      reflow: vi.fn(),
       interrupt: vi.fn(),
     };
     const queued = positions.attach(pane, view);

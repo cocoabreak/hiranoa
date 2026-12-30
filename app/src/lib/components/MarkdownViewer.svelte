@@ -227,6 +227,7 @@
     setCodeLineNumbers(contentEl, showLineNumbers);
   });
   const externalImagePolicy = $derived(settingsStore.settings.externalImagePolicy);
+  const contentZoom = $derived(settingsStore.settings.contentZoom);
   const readingLayout = $derived(
     scrollViewMode === "rendered" ? settingsStore.settings.readingLayout : DEFAULT_READING_LAYOUT
   );
@@ -239,16 +240,17 @@
   let measureSearchLinks: (() => void) | undefined;
   $effect(() => {
     void readingLayout;
-    void settingsStore.settings.contentZoom;
+    void contentZoom;
     measureSearchLinks?.();
   });
 
   // ペインの外寸が同じでも折り返しが変わる。旧 DOM で取得し、次のフレームで補正する。
   $effect.pre(() => {
     void readingLayout;
+    void contentZoom;
     untrack(() => {
       const view = readingPositionStore.active(paneId);
-      if (view?.mode === "rendered") view.restore(view.capture());
+      if (view?.mode === "rendered") view.reflow();
     });
   });
 
@@ -1023,7 +1025,7 @@
     class:selectable-content={!isLoading && !!activeContent}
     class:spaced-lines={spacedLines}
     class:spaced-letters={spacedLetters}
-    style="scrollbar-gutter: stable; font-size: {settingsStore.settings.contentZoom}%"
+    style="scrollbar-gutter: stable; font-size: {contentZoom}%"
     style:--reading-width={readingLayout.maxWidth !== DEFAULT_READING_LAYOUT.maxWidth
       ? `${readingLayout.maxWidth}px`
       : null}

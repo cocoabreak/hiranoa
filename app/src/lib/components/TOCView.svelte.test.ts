@@ -60,6 +60,7 @@ describe("目次と戻る・進む", () => {
         return true;
       },
       restore: vi.fn(),
+      reflow: vi.fn(),
       navigate: vi.fn(() => {
         const arrival = historyStore.arrival(tab);
         return !!arrival && historyStore.confirm(arrival.travel);

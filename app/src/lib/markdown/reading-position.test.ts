@@ -40,6 +40,22 @@ afterEach(() => {
 
 describe("閲覧位置の基準", () => {
   const digest = "d".repeat(64);
+  it("検索を閉じてノードが結合されても、長い段落内で読み始めた文字を追う", () => {
+    const root = pane("<p>0123456789<em>abcdefghij</em>0123456789<mark>一致</mark>した行</p>");
+    const p = root.querySelector("p")!;
+    const mark = p.querySelector("mark")!;
+    position(p, -20, 200);
+    mockLetters(p, 10, 20);
+    root.scrollTop = 500;
+    const positions = readingPositions(root, "rendered");
+    const target = positions.captureTarget(p, mark)!;
+    expect(target.anchor?.character?.offset).toBe(30);
+    expect(target.anchor?.y).toBe(40);
+    mark.replaceWith(...mark.childNodes);
+    p.normalize();
+    mockLetters(p, 5, 30);
+    expect(positions.locate(target)).toEqual({ top: 620 });
+  });
   it.each(["p", "li", "pre"])("セッションの %s は本文を含めず、改行後も同じ文字を追う", (tag) => {
     const html = `<h2 id="secret">非公開</h2><${tag} data-source-line="8">本文の冒頭と<em>添付の写真</em>を照らし合わせる</${tag}>`;
     const root = pane(html);

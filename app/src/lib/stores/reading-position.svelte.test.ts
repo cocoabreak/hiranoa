@@ -27,6 +27,7 @@ function createView(tabId: string, overrides: Partial<ReadingView> = {}): Readin
     capture: () => current,
     jump: vi.fn(() => true),
     restore: vi.fn(),
+    reflow: vi.fn(),
     interrupt: vi.fn(),
     ...overrides,
   };

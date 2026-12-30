@@ -41,14 +41,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 const savedHeading = { digest: "a".repeat(64), block: 1, tag: "H2", blockY: 24, y: 24 };
-function setup(loading = false, digest?: string, imageTarget?: "pending" | "missing") {
+function setup(
+  loading = false,
+  digest?: string,
+  imageTarget?: "pending" | "missing" | "loaded",
+  initialWidth = 400
+) {
   const root = document.createElement("main");
   root.tabIndex = -1;
   root.innerHTML = '<h2 id="start">Start</h2><h2 id="end">End</h2>';
   document.body.append(root);
   const paneId = workspaceStore.activePaneId;
   let valid = true,
-    width = 400;
+    width = initialWidth;
   Object.defineProperties(root, {
     clientWidth: { get: () => width },
     clientHeight: { value: 200 },
@@ -97,6 +102,7 @@ function setup(loading = false, digest?: string, imageTarget?: "pending" | "miss
     }))
   );
   const reminder = vi.fn();
+  if (imageTarget === "loaded") root.append(document.createElement("img"));
   const stop = mountReadingView({
     digest,
     paneId,
@@ -105,7 +111,12 @@ function setup(loading = false, digest?: string, imageTarget?: "pending" | "miss
     revision: 1,
     mode: "rendered",
     outline: [],
-    images: loading && imageTarget !== "missing" ? new Promise<void>(() => {}) : undefined,
+    images:
+      imageTarget === "loaded"
+        ? Promise.resolve()
+        : loading && imageTarget !== "missing"
+          ? new Promise<void>(() => {})
+          : undefined,
     current: () => valid,
     reset: true,
     onHeadingReminder: reminder,
@@ -132,6 +143,227 @@ function setup(loading = false, digest?: string, imageTarget?: "pending" | "miss
     resize: (value: number) => (width = value),
   };
 }
+
+describe("本文の幅と倍率を変えても同じ箇所から読む", () => {
+  it.each([false, true])(
+    "非表示で開いた分割ペインが初めて表示された時に復元する（保存済み %s）",
+    (saved) => {
+      workspaceStore.addPane();
+      const { root, resize, paneId } = setup(saved, savedHeading.digest, undefined, 0);
+      const view = store.active(paneId)!;
+      expect(view.presented).toBe(false);
+      resize(320);
+      resized();
+      vi.advanceTimersByTime(2400);
+      expect(view.presented).toBe(true);
+      expect(root.scrollTop).toBe(saved ? 686 : 0);
+    }
+  );
+
+  it("文末で上に別の段落が見えていても、目次で選んだ見出しから再開する", async () => {
+    const { root, end, paneId, jumpTo, resize } = setup();
+    end.getBoundingClientRect = () => new DOMRect(0, 230 - root.scrollTop, 400, 35);
+    jumpTo(100);
+    root.dispatchEvent(new Event("scrollend"));
+    await tick();
+    expect(end).toHaveFocus();
+    root.focus();
+    resize(300);
+    end.getBoundingClientRect = () => new DOMRect(0, 660 - root.scrollTop, 300, 35);
+    resized();
+    expect(root.scrollTop).toBe(530);
+    store.active(paneId)!.documentFocus.focus();
+    expect(end).toHaveFocus();
+  });
+
+  it("目次の到着直後に倍率を変えても最初の F6 で見出し名を補足する", async () => {
+    const { root, end, paneId, jumpTo, reminder } = setup();
+    jumpTo(690);
+    root.dispatchEvent(new Event("scrollend"));
+    await tick();
+    const view = store.active(paneId)!;
+    view.reflow();
+    end.getBoundingClientRect = () => new DOMRect(0, 990 - root.scrollTop, 400, 35);
+    vi.advanceTimersByTime(80);
+    root.dispatchEvent(new Event("scroll"));
+    view.documentFocus.focus();
+    expect(reminder).toHaveBeenCalledWith("end");
+  });
+
+  it("スクロールが止まる前の幅変更で前の位置に引き戻さない", () => {
+    const { root, resize } = setup();
+    root.dispatchEvent(new WheelEvent("wheel"));
+    root.scrollTop = 690;
+    root.dispatchEvent(new Event("scroll"));
+    resize(300);
+    resized();
+    expect(root.scrollTop).toBe(690);
+  });
+
+  it.each(["wheel", "pointerdown", "touchstart"])(
+    "幅変更と通知の間に %s で移動したときは新しい場所を優先する",
+    (type) => {
+      const { root, resize, goTo } = setup();
+      resize(300);
+      root.dispatchEvent(type === "wheel" ? new WheelEvent(type) : new Event(type));
+      goTo(690);
+      resized();
+      vi.advanceTimersByTime(80);
+      expect(root.scrollTop).toBe(690);
+    }
+  );
+
+  it("幅通知を待たずに F6 が届いても同じ見出しを選ぶ", () => {
+    const { root, end, paneId, goTo, resize } = setup();
+    goTo(690);
+    resize(300);
+    end.getBoundingClientRect = () => new DOMRect(0, 1250 - root.scrollTop, 300, 35);
+    store.active(paneId)!.documentFocus.focus();
+    expect(end).toHaveFocus();
+    resized();
+    expect(root.scrollTop).toBe(1230);
+  });
+
+  it("幅補正中に Tab で次のリンクに進んだ後は画像の完了を待って戻らない", () => {
+    const { root, resize, goTo } = setup();
+    const img = document.createElement("img");
+    Object.defineProperty(img, "complete", { value: false });
+    root.append(img);
+    goTo(690);
+    resize(300);
+    resized();
+    root.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    goTo(1100);
+    img.dispatchEvent(new Event("load"));
+    vi.advanceTimersByTime(2400);
+    expect(root.scrollTop).toBe(1100);
+  });
+
+  it("画像の取得済みなら次のフレームまで幅補正を残さない", async () => {
+    const { root, resize, goTo } = setup(false, undefined, "loaded");
+    await Promise.resolve();
+    resize(300);
+    resized();
+    goTo(0);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(root.scrollTop).toBe(0);
+  });
+
+  it("狭幅への切り替え前後で先頭へ移動しても後からスクロールし直さない", () => {
+    const { root, resize, goTo } = setup();
+    resize(300);
+    root.scrollTop = 0;
+    resized();
+    vi.advanceTimersByTime(100);
+    expect(root.scrollTop).toBe(0);
+    resize(400);
+    root.scrollTop = 90;
+    resized();
+    vi.advanceTimersByTime(100);
+    expect(root.scrollTop).toBe(90);
+    resize(280);
+    resized();
+    goTo(0);
+    vi.advanceTimersByTime(100);
+    expect(root.scrollTop).toBe(0);
+  });
+
+  it("倍率変更直後の F6 と PageDown を、補正前の別の段落に渡さない", () => {
+    const { root, end, paneId, goTo } = setup();
+    goTo(690);
+    const view = store.active(paneId)!;
+    view.reflow();
+    end.getBoundingClientRect = () => new DOMRect(0, 1250 - root.scrollTop, 400, 35);
+    view.documentFocus.focus();
+    expect(end).toHaveFocus();
+    expect(root.scrollTop).toBe(1230);
+    view.reflow();
+    end.getBoundingClientRect = () => new DOMRect(0, 850 - root.scrollTop, 400, 35);
+    end.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown", bubbles: true }));
+    expect(root.scrollTop).toBe(830);
+    goTo(1000);
+    vi.advanceTimersByTime(100);
+    expect(root.scrollTop).toBe(1000);
+  });
+
+  it("単独表示で ResizeObserver より先に届く末尾の scrollend を採用しない", () => {
+    const { resize, goTo, root, end } = setup();
+    goTo(690);
+    resize(640);
+    end.getBoundingClientRect = () => new DOMRect(0, 440 - root.scrollTop, 640, 30);
+    goTo(500);
+    expect(sessionUiStateStore.getScroll("a", "rendered")).toBe(690);
+    resized();
+    vi.advanceTimersByTime(80);
+    expect(root.scrollTop).toBe(420);
+    expect(sessionUiStateStore.getScroll("a", "rendered")).toBe(420);
+    expect(historyStore.entries).toHaveLength(1);
+  });
+
+  it("連続する幅・倍率変更では、途中で末尾に収まっても最初の見出しを基準にする", () => {
+    const { resize, goTo, root, end, paneId } = setup();
+    const view = store.active(paneId)!;
+    goTo(690);
+    view.reflow();
+    let y = 1980;
+    end.getBoundingClientRect = () => new DOMRect(0, y - root.scrollTop, 400, 40);
+    vi.advanceTimersByTime(80);
+    expect(root.scrollTop).toBe(1800);
+    root.dispatchEvent(new Event("scrollend"));
+    resize(500);
+    resized();
+    root.dispatchEvent(new WheelEvent("wheel", { ctrlKey: true }));
+    view.reflow();
+    y = 910;
+    vi.advanceTimersByTime(80);
+    expect(root.scrollTop).toBe(890);
+    expect(historyStore.entries).toHaveLength(1);
+  });
+
+  it("検索を閉じたときの画面中央の見出しから F6 で再開し、手動移動後は追わない", () => {
+    const { root, end, paneId, resize, goTo } = setup();
+    const mark = document.createElement("mark");
+    end.append(mark);
+    goTo(600);
+    const view = store.active(paneId)!;
+    view.retainSearchBlock(end, mark);
+    mark.remove();
+    const control = document.createElement("button");
+    document.body.append(control);
+    cleanups.push(() => control.remove());
+    control.focus();
+    resize(300);
+    end.getBoundingClientRect = () => new DOMRect(0, 920 - root.scrollTop, 300, 35);
+    resized();
+    vi.advanceTimersByTime(80);
+    expect(root.scrollTop).toBe(810);
+    expect(control).toHaveFocus();
+    view.documentFocus.focus();
+    expect(end).toHaveFocus();
+    root.dispatchEvent(new WheelEvent("wheel"));
+    goTo(90);
+    resize(400);
+    resized();
+    vi.advanceTimersByTime(80);
+    expect(root.scrollTop).toBe(90);
+    view.documentFocus.focus();
+    expect(root.children[0]).toHaveFocus();
+  });
+
+  it("補正中に読み進めると、遅い描画や次の調整で元の位置に引き戻さない", () => {
+    const { root, end, paneId, goTo } = setup();
+    const view = store.active(paneId)!;
+    view.reflow();
+    root.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown", bubbles: true }));
+    goTo(690);
+    vi.advanceTimersByTime(100);
+    expect(root.scrollTop).toBe(690);
+    view.reflow();
+    end.getBoundingClientRect = () => new DOMRect(0, 900 - root.scrollTop, 400, 35);
+    vi.advanceTimersByTime(100);
+    expect(root.scrollTop).toBe(880);
+  });
+});
 
 describe("配色の変更後に設定から本文へ戻る", () => {
   function open(tag = "p") {

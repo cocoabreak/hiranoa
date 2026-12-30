@@ -295,6 +295,20 @@ describe("表の列見出しの追従", () => {
     expect(view.controls!.bar).toHaveClass("is-sticky");
   });
 
+  it("検索した行の座標に追従見出しを二重に足さず、拡大後の高さを使う", () => {
+    const { rows, scroll, state, head } = setup();
+    const positions = readingPositions(root, "rendered");
+    scroll(380);
+    const cell = rows[6].cells[0];
+    const point = positions.captureTarget(cell, cell)!;
+    expect(point.anchor).toMatchObject({ blockY: 180, y: 280, tag: "TR" });
+    expect(positions.locateReflow(point)?.top).toBe(380);
+    const header = head.rows[0].cells[0];
+    expect(positions.captureTarget(header, header)).toEqual(positions.capture());
+    state.head = 108;
+    expect(positions.locateReflow(point)?.top).toBe(380);
+  });
+
   it("文書順のまま見出しの下の行を記録し、追従解除・復帰後も同じ行を照合する", () => {
     const { scroll, state, view } = setup();
     const positions = readingPositions(root, "rendered");

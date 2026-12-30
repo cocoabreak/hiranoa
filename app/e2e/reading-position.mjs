@@ -110,6 +110,7 @@ export async function verifyReadingLayout(driver, workDir) {
     assert.notEqual(after.paragraph[1], before.paragraph[1]);
     assert.deepEqual(after.embedded, before.embedded);
     assert.deepEqual(await evaluatePrint(client, measurements), printed);
+    await verifyReflow(driver, client);
   } finally {
     try {
       await layout(previous);
@@ -117,6 +118,57 @@ export async function verifyReadingLayout(driver, workDir) {
     } finally {
       client.close();
     }
+  }
+}
+
+// 行頭が折り返しのたびに前の文字へずれないことを、独立に測った最初の文字で確認する。
+async function verifyReflow(driver, client) {
+  const previous = await zoom(driver, 100);
+  const settle = () =>
+    driver.evaluate(`(async () => {
+    for (let frame = 0; frame < 6; frame++) await new Promise(requestAnimationFrame);
+  })()`);
+  const resize = (width) =>
+    client.send("Emulation.setDeviceMetricsOverride", {
+      width,
+      height: 800,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+  const root = "document.querySelector('.document-content')";
+  try {
+    await settle();
+    const marker = await firstLine(driver, null, 1);
+    assert.ok(marker.i > 0);
+    const verify = async (step) => {
+      await settle();
+      const line = await firstLine(driver, marker.i, 1);
+      assert.ok(
+        Math.abs(line.y - marker.y) <= 2,
+        `${step}: ${marker.i} 文字目の高さ ${marker.y} → ${line.y}`
+      );
+    };
+    await resize(580);
+    await verify("幅を縮める");
+    await press(client, "+", 187, CTRL, "Equal");
+    await driver.waitFor(`${root}.style.fontSize === "110%"`);
+    await verify("倍率キー");
+    await zoom(driver, 200);
+    await verify("200%");
+    await resize(1200);
+    await verify("幅を戻す");
+    await pointer(driver, client, 'button[aria-label="表示倍率をリセット"]', "click");
+    await driver.waitFor(`${root}.style.fontSize === "100%"`);
+    await verify("倍率リセット");
+    await press(client, "F6", 117);
+    await driver.waitFor(
+      "document.activeElement.matches('.document-content p[data-source-line=\"1\"]')"
+    );
+    const top = await driver.evaluate(`${root}.scrollTop`);
+    await press(client, "PageDown", 34);
+    await driver.waitFor(`${root}.scrollTop > ${top} + 100`);
+  } finally {
+    await zoom(driver, previous);
   }
 }
 
