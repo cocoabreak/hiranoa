@@ -7,6 +7,7 @@ export const DIAGRAM_MARGIN = 300;
 
 interface RestoreOptions {
   root: HTMLElement;
+  reflow?: boolean;
   media(): Iterable<HTMLElement>;
   current(): boolean;
   locate(): Placement | undefined;
@@ -18,6 +19,7 @@ interface RestoreOptions {
 // 復元中に限り、座標を変え得る図と画像を監視する。通常のスクロールでは監視しない。
 export function restorePosition({
   root,
+  reflow,
   media: getMedia,
   current,
   locate,
@@ -111,7 +113,9 @@ export function restorePosition({
       if (!pending) end();
       return;
     }
-    if (++stable < 2) return schedule();
+    // 表示中の本文は DOM が確定済み。幅の補正後に新たなスクロールが
+    // 入り得るため、遅れて高さが変わる対象がなければ次のフレームを占有しない。
+    if (++stable < 2 && (!reflow || pending)) return schedule();
     if (!applied) {
       applied = true;
       confirmed();
@@ -120,5 +124,13 @@ export function restorePosition({
   }
 
   schedule();
-  return { cancel, refresh: changed };
+  return {
+    cancel,
+    refresh: changed,
+    flush() {
+      if (disposed || !frame) return;
+      cancelAnimationFrame(frame);
+      step();
+    },
+  };
 }

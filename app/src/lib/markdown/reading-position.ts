@@ -117,6 +117,10 @@ function textMap(block: HTMLElement) {
 
   return {
     matches,
+    inPart(part: HTMLElement) {
+      const first = nodes.find(({ node }) => part.contains(node));
+      return first && character(first.start);
+    },
     character: (offset: number) => (offset < length ? character(offset) : undefined),
     // 一行が非常に長くても、位置の計測は二分探索に限定する。
     firstVisible(top: number, bottom: number) {
@@ -357,6 +361,30 @@ export function readingPositions(
     return { top: scroll, heading: "" };
   }
 
+  // 目次・検索から読みに来た箇所は、必ずしも表示領域の上端ではない。
+  // タグを外してテキストノードを結合しても、ブロック内の文字位置は変わらない。
+  function captureTarget(block: HTMLElement, part?: HTMLElement): ReadingPosition | undefined {
+    const node = block.closest("tr") ?? block;
+    const id = identify(node);
+    if (!id) return;
+    const top = topOf(root);
+    const origin = id.tag === "TR" ? rowTop(node, top) : top;
+    // 追従中の列見出し自体は文書中の元の位置へ戻さず、直下の行を保つ。
+    if (origin === undefined) return capture();
+    const rect = normalBox(node);
+    if (rect.bottom <= origin || rect.top >= top + root.clientHeight) return;
+    const anchor: Anchor = { ...id, blockY: rect.top - origin, y: rect.top - top };
+    if (part && id.tag !== "TR" && !node.matches(headings)) {
+      const map = textMap(node);
+      const character = map.inPart(part);
+      const y = character && map.locate(character);
+      if (y === undefined || y < top || y >= top + root.clientHeight) return;
+      anchor.character = character;
+      anchor.y = y - top;
+    }
+    return { top: root.scrollTop, heading: id.section, anchor };
+  }
+
   function toSession({ anchor, top }: ReadingPosition, digest: string) {
     if (!anchor || mode !== "rendered" || !top || !find(anchor)) return;
     const start = sections.get(anchor.section)!;
@@ -485,5 +513,26 @@ export function readingPositions(
     return anchor && find(anchor);
   }
 
-  return { capture, locate, matches, visibleBlock, toSession, fromSession, identify, find };
+  function locateReflow(position: ReadingPosition) {
+    // 折りたたみは開かない。追従部分は次のフレームの一括計測より先に
+    // 高さが必要になるので、読み始めた表だけを再計測する。
+    if (position.anchor?.tag === "TR") {
+      const row = find(position.anchor);
+      if (row) tableView(row)?.measure();
+    }
+    return locate(position, false);
+  }
+
+  return {
+    capture,
+    captureTarget,
+    locateReflow,
+    locate,
+    matches,
+    visibleBlock,
+    toSession,
+    fromSession,
+    identify,
+    find,
+  };
 }

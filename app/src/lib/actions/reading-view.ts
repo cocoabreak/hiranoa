@@ -46,9 +46,20 @@ export function mountReadingView(options: ViewOptions) {
   let sessionTarget: ReadingPosition | undefined;
   let correction: ReturnType<typeof restorePosition> | undefined;
   let media: Iterable<HTMLElement> | undefined;
+  // 解決済みの Promise を調整のたびに渡すと、表示済みの画像も読み込み中と
+  // 判断され、次のフレームで読者のスクロールを元へ戻してしまう。
+  let pendingImages = images;
+  void images?.then(() => {
+    pendingImages = undefined;
+  });
   const history = historyStore.forPane(paneId);
   let width = root.clientWidth;
   let split = workspaceStore.paneIds.length === 2;
+  // 連続調整中の基準は、履歴・セッションに保存する現在の行頭と分ける。
+  // 折り返し後の行頭を次の基準にすると、変更のたびに前の文字へずれていく。
+  let layout: { position: ReadingPosition; top: number; block?: HTMLElement } | undefined;
+  let scrolling = false;
+  const widthChanging = () => (mode === "rendered" || split) && root.clientWidth !== width;
   let initialFrame = 0;
   let inactive = false;
   let presented = false;
@@ -108,7 +119,7 @@ export function mountReadingView(options: ViewOptions) {
       target ||
       initialFrame ||
       !visible() ||
-      (split && root.clientWidth !== width)
+      widthChanging()
     )
       return;
     record();
@@ -164,11 +175,18 @@ export function mountReadingView(options: ViewOptions) {
   function remember() {
     if (jumpFrame) return;
     // 幅の変更直後はブラウザーのスクロール範囲の補正が ResizeObserver に先行し得る。
-    if (!target && !initialFrame && !jump && visible() && (!split || root.clientWidth === width)) {
+    if (!target && !initialFrame && !jump && visible() && !widthChanging()) {
+      scrolling = false;
       last = positions.capture();
       history.update(tab, location(last));
       saveSession(last);
     }
+  }
+
+  function retainTarget(block: HTMLElement, part?: HTMLElement) {
+    if (mode !== "rendered" || !visible()) return;
+    const position = positions.captureTarget(block, part);
+    if (position) layout = { position, block, top: root.scrollTop };
   }
 
   function trackAnchor(element: HTMLElement) {
@@ -225,6 +243,7 @@ export function mountReadingView(options: ViewOptions) {
       history.jump(tab, from, location(last));
       saveSession(last);
     }
+    if (reason === "arrived" || complete) retainTarget(element);
     if (reason === "arrived") void focus.arrive(element, drawer);
     if (reason === "command") record();
     if (complete && focus.confirm(element)) {
@@ -245,6 +264,10 @@ export function mountReadingView(options: ViewOptions) {
 
   function interrupt(event?: Event | "search") {
     if (event instanceof MouseEvent && (event.button === 3 || event.button === 4)) return;
+    if (mode === "rendered" && event instanceof WheelEvent && event.ctrlKey) return;
+    // 幅通知より先に届いた通常入力を、その後の位置補正で打ち消さない。
+    if (event instanceof Event) flushLayout();
+    layout = undefined;
     search.stop();
     navigationVersion++;
     finishJump();
@@ -258,6 +281,7 @@ export function mountReadingView(options: ViewOptions) {
   function leave() {
     // 再描画中に失効した候補を飛ばす場合、初回復元前の DOM はまだ出発地点を表さない。
     if (!alive() || !presented) return;
+    layout = undefined;
     search.stop();
     finishJump();
     if (!history.request && visible() && !initialFrame) {
@@ -273,7 +297,9 @@ export function mountReadingView(options: ViewOptions) {
 
   function restore(position: ReadingPosition, travel?: NonNullable<typeof history.request>) {
     if (!alive()) return;
-    focus.cancel();
+    if (position !== layout?.position || travel) layout = undefined;
+    if (!layout?.block || focus.arrived() !== layout.block) focus.cancel();
+    scrolling = false;
     cancel();
     last = position;
     if (!visible()) {
@@ -285,7 +311,8 @@ export function mountReadingView(options: ViewOptions) {
     target = position;
     correction = restorePosition({
       root,
-      images,
+      reflow: !!layout,
+      images: pendingImages,
       media: () => (media ??= root.querySelectorAll<HTMLElement>("img, .viewer-plugin--mermaid")),
       current: () =>
         alive() &&
@@ -294,11 +321,14 @@ export function mountReadingView(options: ViewOptions) {
             (confirmed || (history.request === travel && travel.valid())))),
       // 文書先頭では幅に応じて変わる余白をスクロールで打ち消さない。
       locate: () =>
-        position.top === 0
+        position.top === 0 && !layout?.block
           ? { top: 0 }
-          : (positions.locate(position) ??
-            (position === sessionTarget ? { top: position.top } : undefined)),
+          : layout
+            ? positions.locateReflow(position)
+            : (positions.locate(position) ??
+              (position === sessionTarget ? { top: position.top } : undefined)),
       confirmed() {
+        if (layout?.block) focus.realigned(layout.block);
         record();
         if (!travel || !history.confirm(travel)) return;
         confirmed = true;
@@ -317,14 +347,32 @@ export function mountReadingView(options: ViewOptions) {
             0,
             Math.min(position.top, root.scrollHeight - root.clientHeight)
           );
+        if (layout) layout.top = root.scrollTop;
         record();
         remember();
       },
     });
   }
 
+  // 倍率は変更直前の DOM、幅は ResizeObserver が届く前の確定位置を使う。
+  function reflow(before?: ReadingPosition) {
+    if (!visible() || initialFrame || jump || navigation.linkStart !== undefined) return;
+    if (correction) {
+      correction.refresh();
+      return;
+    }
+    if (!presented || history.request) return;
+    if (!layout) {
+      const position = before ?? positions.capture();
+      layout = { position, top: position.top };
+    }
+    restore(layout.position);
+  }
+
   function onScroll() {
-    if (!visible() || target || initialFrame || (split && width !== root.clientWidth)) return;
+    if (!visible() || target || initialFrame || (widthChanging() && !jump)) return;
+    scrolling = root.scrollTop !== last?.top;
+    if (layout && root.scrollTop !== layout.top) layout = undefined;
     search.scroll();
     if (jump) {
       const moved = root.scrollTop !== jump.start;
@@ -398,9 +446,12 @@ export function mountReadingView(options: ViewOptions) {
     documentFocus: readingFocus(
       root,
       foreground,
-      positions.visibleBlock,
+      () => layout?.block ?? positions.visibleBlock(),
       handlers.signal,
-      options.stopPendingSearch,
+      () => {
+        options.stopPendingSearch?.();
+        flushLayout();
+      },
       { arrived: focus.arrived, complete: () => finishJump("command"), remind: focus.remind }
     ),
     tabId: tab.id,
@@ -411,10 +462,14 @@ export function mountReadingView(options: ViewOptions) {
     capture,
     saveSession,
     restore,
+    reflow,
     startSearch,
     scrollToMatch,
     stopSearchMove: search.stop,
-    retainSearchBlock: navigation.retainSearchBlock,
+    retainSearchBlock(block, part) {
+      navigation.retainSearchBlock(block);
+      retainTarget(block, part);
+    },
     finishSearch: search.finish,
     interrupt,
     jump: jumpTo,
@@ -460,25 +515,51 @@ export function mountReadingView(options: ViewOptions) {
     }
   }
 
-  const resize = new ResizeObserver(() => {
+  function updateWidth() {
     search.resize();
     const next = root.clientWidth;
     const wasSplit = split;
     split = workspaceStore.paneIds.length === 2;
     if (next === width && split === wasSplit) return;
-    navigation.cancel();
+    const wasVisible = width > 0;
     width = next;
     if (!width) {
       if (jump) finishJump();
       if (history.request && target) history.fail(history.request);
       last = target ?? last;
       cancel();
+    } else if (!wasVisible && !presented && last) {
+      // 幅 0 で開いた分割ペインには、初めて見えるときに保存位置を適用する。
+      restore(last);
+    } else if (mode === "rendered" && last) {
+      // まだ停止していない移動や、新たに先頭から／先頭へ移ったときは、
+      // その操作を優先する。再表示と、全文が収まって末尾に丸めた場合は除く。
+      if (
+        wasVisible &&
+        !target &&
+        (scrolling ||
+          (last.top !== root.scrollTop &&
+            (!last.top || !root.scrollTop) &&
+            root.scrollHeight > root.clientHeight))
+      ) {
+        layout = undefined;
+        remember();
+        return;
+      }
+      reflow(last);
+      // ResizeObserver では既に新しい幅で計測できる。描画前に適用する。
+      if (layout) correction?.flush();
     } else if (correction) {
       correction.refresh();
     } else if (last && (split || wasSplit)) {
       restore(last);
     }
-  });
+  }
+  function flushLayout() {
+    if (mode === "rendered" && widthChanging()) updateWidth();
+    if (layout) correction?.flush();
+  }
+  const resize = new ResizeObserver(updateWidth);
   // 本文の最大行幅に達した後は左右の余白だけが変わる。
   resize.observe(root, { box: "border-box" });
 
@@ -487,10 +568,15 @@ export function mountReadingView(options: ViewOptions) {
       // 次のリンクへ移ったときのブラウザーのスクロールも優先する。
       cancelJumpFrame();
       navigation.cancel();
+      if (layout && correction && event.target instanceof Node && root.contains(event.target))
+        interrupt();
     } else if (
       ["ArrowDown", "ArrowUp", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)
     ) {
-      if (event.target instanceof Node && root.contains(event.target)) interrupt();
+      if (event.target instanceof Node && root.contains(event.target)) {
+        flushLayout();
+        interrupt();
+      }
       // 目次や検索欄にフォーカスが残っている時も、手動操作を優先する。
       else navigation.cancel();
     }

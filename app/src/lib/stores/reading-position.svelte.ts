@@ -17,12 +17,13 @@ export interface ReadingView extends Identity {
   capture(): ReadingPosition;
   saveSession?(): void;
   restore(position: ReadingPosition): void;
+  reflow(): void;
   jump(target: HTMLElement, drawer: boolean): boolean;
   trackAnchor(target: HTMLElement): void;
   startSearch(): void;
   scrollToMatch(target: HTMLElement, fromGlobal?: boolean): "waiting" | void;
   stopSearchMove(only?: "pending"): void;
-  retainSearchBlock(block: HTMLElement): void;
+  retainSearchBlock(block: HTMLElement, part: HTMLElement): void;
   finishSearch(): void;
   interrupt(): void;
   leave(): void;

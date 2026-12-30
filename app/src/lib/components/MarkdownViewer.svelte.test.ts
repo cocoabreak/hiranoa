@@ -585,42 +585,42 @@ describe("描画待ちの移動要求", () => {
     return { root, scrolled };
   }
 
-  it("CSS 更新前の位置を使って復元し、DOM・履歴と他の設定変更を切り離す", async () => {
+  it("本文の組み方・倍率だけを CSS 更新前に補正し、DOM と履歴を保つ", async () => {
     const { root } = await searchView();
     const paragraph = root.querySelector("p");
     const view = readingPositionStore.active(workspaceStore.activePaneId)!;
-    const before = view.capture();
-    const capture = vi.spyOn(view, "capture").mockImplementation(() => {
-      expect(root).not.toHaveClass("spaced-lines");
-      expect(root.style.getPropertyValue("--reading-width")).toBe("");
-      return before;
+    const reflow = view.reflow;
+    const before: string[][] = [];
+    const spy = vi.spyOn(view, "reflow").mockImplementation(() => {
+      before.push([root.style.getPropertyValue("--reading-width"), root.style.fontSize]);
+      reflow();
     });
-    const restore = vi.spyOn(view, "restore");
     try {
       settingsStore.setReadingLayout({ lineHeight: 2.1, letterSpacing: 0.06, maxWidth: 640 });
       await tick();
-      expect(capture).toHaveBeenCalledOnce();
-      expect(restore).toHaveBeenCalledWith(before);
+      expect(before).toEqual([["", "100%"]]);
       expect(root).toHaveClass("spaced-lines", "spaced-letters");
       expect(root.style.getPropertyValue("--reading-line-height")).toBe("2.1");
       expect(root.style.getPropertyValue("--reading-letter-spacing")).toBe("0.06em");
       expect(root.style.getPropertyValue("--reading-width")).toBe("640px");
-      capture.mockRestore();
       settingsStore.setContentZoom(120);
       await vi.advanceTimersByTimeAsync(90);
-      expect(restore).toHaveBeenCalledOnce();
+      expect(before[1]).toEqual(["640px", "100%"]);
+      expect(root.style.fontSize).toBe("120%");
+      settingsStore.setContentZoom(120);
+      await tick();
+      expect(spy).toHaveBeenCalledTimes(2);
       expect(root.style.getPropertyValue("--reading-width")).toBe("640px");
       expect(root.querySelector("p")).toBe(paragraph);
       expect(historyStore.entries).toHaveLength(1);
       settingsStore.setReadingLayout(DEFAULT_READING_LAYOUT);
       await tick();
-      expect(restore).toHaveBeenCalledTimes(2);
+      expect(before[2]).toEqual(["640px", "120%"]);
       expect(root).not.toHaveClass("spaced-lines");
       expect(root).not.toHaveClass("spaced-letters");
       expect(root.style.getPropertyValue("--reading-width")).toBe("");
     } finally {
-      capture.mockRestore();
-      restore.mockRestore();
+      spy.mockRestore();
       settingsStore.setReadingLayout(DEFAULT_READING_LAYOUT);
       settingsStore.resetZoom();
     }

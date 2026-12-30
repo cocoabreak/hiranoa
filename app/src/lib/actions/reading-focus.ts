@@ -62,11 +62,15 @@ export function readingFocus(
   root.addEventListener("focusout", clearRing, { signal: lifetime });
   lifetime.addEventListener("abort", clearRing, { once: true });
 
-  function preferred() {
+  function preferred(onMatch?: (block: HTMLElement, part: HTMLElement) => void) {
     const target = destination?.();
     if (target instanceof HTMLElement) {
-      for (const part of matchParts(target))
-        if (visible(root, part, part.getClientRects())) return blockOf(root, part);
+      for (const part of matchParts(target)) {
+        if (!visible(root, part, part.getClientRects())) continue;
+        const block = blockOf(root, part);
+        if (block) onMatch?.(block, part);
+        return block;
+      }
     } else if (target && !target.collapsed) {
       const start = target.startContainer.parentElement;
       if (start && visible(root, start, target.getClientRects())) return blockOf(root, start);
