@@ -21,6 +21,7 @@ import { pointer, press, setPanels, verifyFocusVisibility } from "./focus-visibi
 import { verifyAccessibleReading } from "./accessible-reading.mjs";
 import { verifyExplorerTree } from "./explorer-tree.mjs";
 import { verifyFileNames } from "./file-name.mjs";
+import { verifyTabActionTargets } from "./tab-action-targets.mjs";
 import { verifyTabReorder } from "./tab-reorder.mjs";
 import { verifyDocumentFocus } from "./document-focus.mjs";
 import { verifyColorVisibility } from "./color-visibility.mjs";
@@ -715,6 +716,9 @@ try {
 
   await test("長い名前の末尾と全文をツリーとタブで識別できる", () =>
     verifyFileNames(driver, workDir));
+
+  await test("タブ名とピン・閉じるの余白で誤操作せず、タッチとキーで操作できる", () =>
+    verifyTabActionTargets(driver, workDir));
 
   await test("分割中のタブをキーとパレットで並べ替え、本文の位置と履歴を保つ", () =>
     verifyTabReorder(driver, workDir));

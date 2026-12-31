@@ -98,10 +98,17 @@
       (element) => element.dataset.tabId === id
     );
     if (!tab) return;
-    const rect = tab.getBoundingClientRect();
+    // タブ名を先に見せ、列に入りきらないときだけ操作中のボタンまで補正する。
+    revealInBar(tab);
+    const active = document.activeElement;
+    if (active && tab.contains(active)) revealInBar(active);
+  }
+
+  function revealInBar(element: Element) {
+    const rect = element.getBoundingClientRect();
     const bounds = bar.getBoundingClientRect();
-    if (rect.left < bounds.left) bar.scrollLeft += rect.left - bounds.left;
-    else if (rect.right > bounds.right) bar.scrollLeft += rect.right - bounds.right;
+    if (rect.left < bounds.left) bar.scrollLeft -= Math.ceil(bounds.left - rect.left);
+    else if (rect.right > bounds.right) bar.scrollLeft += Math.ceil(rect.right - bounds.right);
   }
 
   type PointerSession = {
@@ -113,6 +120,7 @@
   };
 
   let pointerSession: PointerSession | null = null;
+  let pressed: { pointerId: number; button: HTMLButtonElement } | null = null;
   let draggedId = $state<string | null>(null);
   let dropTargetId = $state<string | null>(null);
   let dropPosition = $state<"before" | "after">("before");
@@ -124,13 +132,35 @@
     dropTargetId = null;
   }
 
+  function inside(button: HTMLButtonElement, event: PointerEvent) {
+    const { left, top, right, bottom } = button.getBoundingClientRect();
+    return (
+      event.clientX >= left &&
+      event.clientX < right &&
+      event.clientY >= top &&
+      event.clientY < bottom
+    );
+  }
+
+  // WebView2 は余白へのタッチを近くのボタンに送り、click の座標も補正する。
+  // キーや支援技術による実行では押下位置を要求しない。
+  function acceptsClick(event: MouseEvent) {
+    if (!(event instanceof PointerEvent) || !event.pointerType || event.detail === 0) return true;
+    const start = pressed;
+    pressed = null;
+    return start?.pointerId === event.pointerId && start.button === event.currentTarget;
+  }
+
   function handlePointerDown(event: PointerEvent, id: string) {
-    if (
-      event.button !== 0 ||
-      !event.isPrimary ||
-      !(event.target as Element).closest("[data-tab-drag-handle]")
-    )
+    if (event.button !== 0 || !event.isPrimary) return;
+    pressed = null;
+    const button = (event.target as Element).closest("button");
+    if (!button || !inside(button, event)) {
+      event.preventDefault();
       return;
+    }
+    pressed = { pointerId: event.pointerId, button };
+    if (!button.hasAttribute("data-tab-drag-handle")) return;
     const element = event.currentTarget as HTMLElement;
     pointerSession = {
       id,
@@ -199,6 +229,7 @@
   }
 
   function handlePointerUp(event: PointerEvent) {
+    if (pressed?.pointerId === event.pointerId && !inside(pressed.button, event)) pressed = null;
     const session = pointerSession;
     if (!session || session.pointerId !== event.pointerId) return;
     if (draggedId) {
@@ -319,7 +350,7 @@
     {@const location = locations[index]}
     {@const description = barId + "-location-" + index}
     <div
-      class="group flex min-w-0 max-w-[220px] shrink-0 items-center border-r px-1.5"
+      class="flex min-w-0 max-w-[220px] shrink-0 items-center gap-1 border-r pr-1.5"
       class:active-tab={tab.id === tabStore.activeTabId}
       class:bg-background={tab.id === tabStore.activeTabId}
       class:text-muted-foreground={tab.id !== tabStore.activeTabId}
@@ -328,10 +359,18 @@
       class:ring-primary={dropTargetId === tab.id}
       class:cursor-grabbing={draggedId === tab.id}
       data-tab-id={tab.id}
+      onfocusin={(event) => {
+        const target = event.target;
+        if (target instanceof HTMLButtonElement && target.matches(":focus-visible"))
+          revealInBar(target);
+      }}
       onpointerdown={(event) => handlePointerDown(event, tab.id)}
       onpointermove={handlePointerMove}
       onpointerup={handlePointerUp}
-      onpointercancel={clearPointerState}
+      onpointercancel={(event) => {
+        if (pressed?.pointerId === event.pointerId) pressed = null;
+        if (pointerSession?.pointerId === event.pointerId) clearPointerState();
+      }}
       onlostpointercapture={() => {
         if (pointerSession?.id === tab.id) clearPointerState();
       }}
@@ -343,12 +382,14 @@
       aria-label={tab.title}
     >
       <button
-        class="flex h-full min-w-0 flex-1 cursor-grab items-center gap-1.5 px-1.5 text-left text-[13px] hover:text-heading"
+        class="flex h-full min-w-0 flex-1 cursor-grab items-center gap-1 px-0.5 text-left text-[13px] hover:text-heading"
         aria-current={tab.id === tabStore.activeTabId ? "page" : undefined}
         class:text-muted-foreground={tab.status === "deleted"}
         data-tab-drag-handle
         onkeydown={(event) => handleMenuKey(event, tab.id)}
-        onclick={() => activateTab(tab.id)}
+        onclick={(event) => {
+          if (acceptsClick(event)) activateTab(tab.id);
+        }}
         aria-label={tab.title}
         aria-describedby={location ? description : undefined}
       >
@@ -360,23 +401,30 @@
         <FileName name={tab.title} {path} />
       </button>
       <button
-        class="icon-button h-5 w-5 group-hover:opacity-100 group-focus-within:opacity-100"
-        class:opacity-0={!tab.pinned}
-        onclick={() => tabStore.togglePin(tab.id)}
+        class="icon-button tab-pin h-6 w-6"
+        class:pinned={tab.pinned}
+        onclick={(event) => {
+          if (!acceptsClick(event)) return;
+          tabStore.togglePin(tab.id);
+          if (event.detail === 0) void revealTab(tab.id, event.currentTarget);
+        }}
         aria-label={tab.pinned ? m.tabs.unpin : m.tabs.pin}
         title={tab.pinned ? m.tabs.unpin : m.tabs.pin}
       >
         {#if tab.pinned}
-          <PinOff size={12} class="text-foreground" />
+          <PinOff size={14} class="text-foreground" />
         {:else}
-          <Pin size={12} />
+          <Pin size={14} />
         {/if}
       </button>
       {#if !tab.pinned}
         <button
-          class="icon-button h-5 w-5"
-          onclick={() => tabStore.closeAndUnwatch(tab.id)}
+          class="icon-button h-6 w-6"
+          onclick={(event) => {
+            if (acceptsClick(event)) void tabStore.closeAndUnwatch(tab.id);
+          }}
           aria-label={m.tabs.close}
+          title={m.tabs.close}
         >
           <X size={14} />
         </button>
@@ -413,11 +461,43 @@
     .split .active-tab::after {
       inset: auto 0 0;
     }
+    /* 上下のペイン線・選択線を避け、左右は名前のための幅を保つ。 */
     [data-tab-drag-handle]:focus-visible {
-      outline-offset: -5px;
+      position: relative;
+      outline: none;
+    }
+    [data-tab-drag-handle]:focus-visible::after {
+      content: "";
+      position: absolute;
+      inset: 4px 0;
+      border: 2px solid hsl(var(--ring));
+      pointer-events: none;
+    }
+    [data-tab-id] .icon-button:focus-visible {
+      outline-offset: -4px;
+    }
+    .tab-pin {
+      position: relative;
+    }
+    .tab-pin.pinned {
+      background-color: hsl(var(--accent));
+    }
+    :global(.pane-active) [data-tab-id]:not(.active-tab) .tab-pin.pinned {
+      background-color: hsl(var(--background));
+    }
+    .tab-pin::before {
+      content: "";
+      position: absolute;
+      left: -2px;
+      height: 16px;
+      border-left: 1px solid currentColor;
+      pointer-events: none;
     }
   }
   @media screen and (forced-colors: active) {
+    [data-tab-drag-handle]:focus-visible::after {
+      border-color: Highlight;
+    }
     .active-tab::after {
       border-color: CanvasText;
     }
