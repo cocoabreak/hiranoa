@@ -23,6 +23,7 @@ struct MenuLabels {
     toggle_sidebar: &'static str,
     toggle_toc: &'static str,
     panel_widths: &'static str,
+    split_position: &'static str,
     command_palette: &'static str,
     help_menu: &'static str,
     about: &'static str,
@@ -47,6 +48,7 @@ const JA: MenuLabels = MenuLabels {
     toggle_sidebar: "サイドバーの表示/非表示",
     toggle_toc: "目次の表示/非表示",
     panel_widths: "パネル幅を調整…",
+    split_position: "左右の分割位置を調整…",
     command_palette: "コマンドパレット...",
     help_menu: "ヘルプ",
     about: "Hiranoaについて",
@@ -71,6 +73,7 @@ const EN: MenuLabels = MenuLabels {
     toggle_sidebar: "Toggle Sidebar",
     toggle_toc: "Toggle Table of Contents",
     panel_widths: "Adjust Panel Widths…",
+    split_position: "Adjust Split Position…",
     command_palette: "Command Palette...",
     help_menu: "Help",
     about: "About Hiranoa",
@@ -169,6 +172,9 @@ pub fn build_menu(app: &AppHandle, locale: &str) -> tauri::Result<Menu<Wry>> {
     let panel_widths = MenuItemBuilder::new(l.panel_widths)
         .id("panel.adjustWidths")
         .build(app)?;
+    let split_position = MenuItemBuilder::new(l.split_position)
+        .id("view.adjustSplit")
+        .build(app)?;
     let command_palette = MenuItemBuilder::new(l.command_palette)
         .id("commandPalette.open")
         .accelerator("CmdOrCtrl+Shift+P")
@@ -180,6 +186,7 @@ pub fn build_menu(app: &AppHandle, locale: &str) -> tauri::Result<Menu<Wry>> {
         .item(&toggle_sidebar)
         .item(&toggle_toc)
         .item(&panel_widths)
+        .item(&split_position)
         .build()?;
 
     let reopen_closed_tab = MenuItemBuilder::new(l.reopen_closed_tab)

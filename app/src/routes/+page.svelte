@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick, untrack } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -116,16 +116,6 @@
 
   function syncTocLayout(event: MediaQueryList | MediaQueryListEvent) {
     mediaCompactToc = event.matches;
-  }
-
-  async function closePanelWidths() {
-    uiStore.closePanelWidths();
-    await tick();
-    // 狭幅への移行で元の境界がなく、通常のフォーカス復帰先がない場合。
-    if (document.activeElement === document.body && !hasFocusTrap())
-      document
-        .querySelector<HTMLElement>(".titlebar [data-app-menu]")
-        ?.focus({ preventScroll: true });
   }
 
   function currentLinkGraphContext(): LinkGraphWindowContext | null {
@@ -511,7 +501,7 @@
     function handleMouseUp(e: MouseEvent) {
       if (e.button !== 3 && e.button !== 4) return;
       e.preventDefault();
-      if (lightboxStore.open || uiStore.panelWidthsOpen) return;
+      if (lightboxStore.open || uiStore.widthDialog) return;
       runCommand(e.button === 3 ? "nav.back" : "nav.forward");
     }
 
@@ -551,7 +541,7 @@
         return;
       }
       if (uiStore.workspaceDialogOpen || sessionRestorePromptStore.restoring) {
-        if ((uiStore.gitHistory || uiStore.panelWidthsOpen) && commandId) e.preventDefault();
+        if ((uiStore.gitHistory || uiStore.widthDialog) && commandId) e.preventDefault();
         if (e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r"))
           e.preventDefault();
         return;
@@ -775,9 +765,9 @@
   {/await}
 {/if}
 
-{#if uiStore.panelWidthsOpen}
+{#if uiStore.widthDialog === "panels"}
   {#await import("$lib/components/PanelWidthDialog.svelte") then dialog}
-    <dialog.default {limits} onclose={closePanelWidths} />
+    <dialog.default {limits} onclose={() => uiStore.closeWidthDialog()} />
   {/await}
 {/if}
 

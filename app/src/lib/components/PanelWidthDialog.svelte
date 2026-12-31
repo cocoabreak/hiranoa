@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { Minus, Plus, RotateCcw, X } from "@lucide/svelte";
-  import { focusTrap } from "$lib/actions/focus-trap";
+  import { Minus, Plus, RotateCcw } from "@lucide/svelte";
+  import WidthDialog from "./WidthDialog.svelte";
   import { panels } from "$lib/actions/panels.svelte";
   import { RESIZE_STEP } from "$lib/actions/resize-keyboard";
   import { i18n } from "$lib/i18n/index.svelte";
@@ -48,7 +48,7 @@
         {saved ? m.saved + " · " : ""}{m.range(MIN_PANEL_WIDTH, max)}
       {/if}
     </div>
-    <div class="actions mt-3 flex flex-wrap gap-2">
+    <div class="width-actions mt-3 flex flex-wrap gap-2">
       {#each [{ label: m.smaller, icon: Minus, next: smaller }, { label: m.larger, icon: Plus, next: larger }, { label: reset === defaultWidth ? m.reset : m.fit, icon: RotateCcw, next: reset }] as item}
         <button
           type="button"
@@ -63,63 +63,17 @@
   </fieldset>
 {/snippet}
 
-<!-- svelte-ignore a11y_click_events_have_key_events -->
-<div
-  role="presentation"
-  class="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-3 print:hidden"
-  onclick={(event) => {
-    if (event.target === event.currentTarget) onclose();
-  }}
->
-  <div
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="width-title"
-    tabindex="-1"
-    use:focusTrap={{ onEscape: onclose }}
-    class="max-h-full w-full max-w-sm overflow-y-auto rounded-lg border bg-background text-sm text-foreground shadow-xl"
-  >
-    <div class="flex items-center justify-between gap-2 py-2 pl-4 pr-2">
-      <h2 id="width-title" class="font-semibold">{m.title}</h2>
-      <button type="button" class="icon-button" aria-label={i18n.m.common.close} onclick={onclose}>
-        <X size={17} aria-hidden="true" />
-      </button>
-    </div>
-    {@render controls(
-      "sidebar",
-      settingsStore.settings.sidebarWidth,
-      DEFAULT_SIDEBAR_WIDTH,
-      panels.visible
-    )}
-    {@render controls(
-      "toc",
-      settingsStore.settings.tocWidth,
-      DEFAULT_TOC_WIDTH,
-      !!tabStore.activeTabId && panels.tocVisible
-    )}
-  </div>
-</div>
-
-<style>
-  .actions button {
-    display: inline-flex;
-    flex: 1 0 auto;
-    min-height: 44px;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-    padding: 0 9px;
-    border: 1px solid hsl(var(--border));
-    border-radius: 6px;
-    font-size: 13px;
-  }
-  .actions button[aria-disabled="true"] {
-    color: hsl(var(--muted-foreground));
-    background: hsl(var(--muted));
-    cursor: not-allowed;
-  }
-  .actions button:not([aria-disabled="true"]):hover {
-    color: hsl(var(--primary));
-    background: hsl(var(--accent));
-  }
-</style>
+<WidthDialog {onclose} titleId="width-title" title={m.title}>
+  {@render controls(
+    "sidebar",
+    settingsStore.settings.sidebarWidth,
+    DEFAULT_SIDEBAR_WIDTH,
+    panels.visible
+  )}
+  {@render controls(
+    "toc",
+    settingsStore.settings.tocWidth,
+    DEFAULT_TOC_WIDTH,
+    !!tabStore.activeTabId && panels.tocVisible
+  )}
+</WidthDialog>

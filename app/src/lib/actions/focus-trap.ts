@@ -135,7 +135,8 @@ export function focusTrap(node: HTMLElement, initial: FocusTrapOptions) {
     }
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
+    // 説明文や余白のクリックでダイアログ本体に移った場合も、背後に抜けない。
+    if (event.shiftKey && (document.activeElement === first || document.activeElement === node)) {
       event.preventDefault();
       last.focus();
     } else if (!event.shiftKey && document.activeElement === last) {

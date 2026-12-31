@@ -36,7 +36,11 @@ describe("focusTrap", () => {
 
     const [first, last] = dialog.querySelectorAll<HTMLButtonElement>("button");
     expect(document.activeElement).toBe(first);
-    last.focus();
+    dialog.focus();
+    dialog.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true })
+    );
+    expect(document.activeElement).toBe(last);
     last.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
     expect(document.activeElement).toBe(first);
     first.dispatchEvent(
