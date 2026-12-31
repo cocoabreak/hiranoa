@@ -7,6 +7,7 @@ function createUiStore() {
   let settingsPanelOpen = $state(false);
   let aboutDialogOpen = $state(false);
   let layoutsOpen = $state(false);
+  let panelWidthsOpen = $state(false);
   let temporarySidebar = $state(false);
   let sidebarActiveTab = $state<SidebarTab>("explorer");
 
@@ -19,6 +20,18 @@ function createUiStore() {
     },
     closeGitHistory() {
       gitHistory = null;
+    },
+    get workspaceDialogOpen() {
+      return layoutsOpen || panelWidthsOpen || !!gitHistory;
+    },
+    get panelWidthsOpen() {
+      return panelWidthsOpen;
+    },
+    openPanelWidths() {
+      panelWidthsOpen = true;
+    },
+    closePanelWidths() {
+      panelWidthsOpen = false;
     },
     get layoutsOpen() {
       return layoutsOpen;

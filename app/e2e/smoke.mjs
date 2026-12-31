@@ -25,6 +25,7 @@ import { verifyTabReorder } from "./tab-reorder.mjs";
 import { verifyDocumentFocus } from "./document-focus.mjs";
 import { verifyColorVisibility } from "./color-visibility.mjs";
 import { verifyReadingLayout, verifyReadingPosition } from "./reading-position.mjs";
+import { verifyPanelWidths } from "./panel-width.mjs";
 import { verifyWideTable } from "./wide-table-scroll.mjs";
 import { verifyTableHeaders } from "./table-headers.mjs";
 
@@ -724,6 +725,9 @@ try {
 
   await test("行間・文字間隔・本文幅を変えても閲覧位置とコード・数式・印刷の組版を保つ", () =>
     verifyReadingLayout(driver, workDir));
+
+  await test("パネル幅の限界で境界を失わず、キー・パレット・表示メニューから幅を戻せる", () =>
+    verifyPanelWidths(driver, workDir));
 
   await test("分割した表の最終列から次の段落へ進み、検索前の行にも戻れる", () =>
     verifyWideTable(driver, workDir));

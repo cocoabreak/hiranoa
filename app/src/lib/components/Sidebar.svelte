@@ -9,7 +9,6 @@
   import { panels } from "$lib/actions/panels.svelte";
   import { openRecent } from "$lib/actions/recent-actions";
   import RecentItems from "./RecentItems.svelte";
-  import { saveSettings } from "$lib/settings-store";
   import { parentDir } from "$lib/actions/security";
   import { isFileOutsideExplorerRoot } from "$lib/open-context";
   import { tabStore } from "$lib/stores/tab.svelte";
@@ -23,6 +22,7 @@
   import { i18n } from "$lib/i18n/index.svelte";
   import { nativeDocumentPath } from "$lib/document-sources";
 
+  let { maxWidth }: { maxWidth?: number | null } = $props();
   const m = $derived(i18n.m);
   const activeTab = $derived(tabStore.tabs.find((tab) => tab.id === tabStore.activeTabId));
   const activeNativePath = $derived(
@@ -139,12 +139,9 @@
     edge="right"
     size={width}
     min={MIN_PANEL_WIDTH}
-    max={MAX_PANEL_WIDTH}
+    max={maxWidth ?? MAX_PANEL_WIDTH}
     defaultSize={DEFAULT_SIDEBAR_WIDTH}
     onchange={(w) => (width = w)}
-    oncommit={(w) => {
-      settingsStore.setSidebarWidth(w);
-      saveSettings();
-    }}
+    oncommit={(w) => panels.setWidth("sidebar", w)}
   />
 {/if}

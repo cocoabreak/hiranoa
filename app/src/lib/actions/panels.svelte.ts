@@ -32,6 +32,16 @@ function show(tab: SidebarTab) {
 }
 
 export const panels = {
+  setWidth(panel: "sidebar" | "toc", width: number) {
+    if (panel === "sidebar") {
+      if (width === settingsStore.settings.sidebarWidth) return;
+      settingsStore.setSidebarWidth(width);
+    } else {
+      if (width === settingsStore.settings.tocWidth) return;
+      settingsStore.setTocWidth(width);
+    }
+    void saveSettings();
+  },
   get visible() {
     return visible;
   },

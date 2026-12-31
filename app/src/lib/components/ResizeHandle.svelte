@@ -29,6 +29,7 @@
     const next = resizeFromKey(edge, size, min, max, event.key, event.shiftKey);
     if (next === null) return;
     event.preventDefault();
+    if (dragging || next === size) return;
     onchange(next);
     oncommit(next);
   }
@@ -45,7 +46,7 @@
   aria-valuemax={Math.round(max)}
   aria-valuenow={Math.round(size)}
   onkeydown={handleKeydown}
-  class="group shrink-0 transition-colors {isVertical
+  class="group shrink-0 touch-none select-none transition-colors {isVertical
     ? 'h-1 w-full cursor-row-resize'
     : 'w-1 h-full cursor-col-resize'} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
   use:resizeDrag={{
