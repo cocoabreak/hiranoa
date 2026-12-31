@@ -208,13 +208,19 @@ registerCommand({
   label: () => i18n.m.commands.toggleSidebar,
   run: () => panels.toggleSidebar(),
 });
+function showWidthDialog(target: "panels" | "split") {
+  if (!sessionRestorePromptStore.restoring && !uiStore.workspaceDialogOpen && canShowPanel())
+    uiStore.openWidthDialog(target);
+}
 registerCommand({
   id: "panel.adjustWidths",
   label: () => i18n.m.panelWidths.command,
-  run: () => {
-    if (!sessionRestorePromptStore.restoring && !uiStore.workspaceDialogOpen && canShowPanel())
-      uiStore.openPanelWidths();
-  },
+  run: () => showWidthDialog("panels"),
+});
+registerCommand({
+  id: "view.adjustSplit",
+  label: () => (workspaceStore.paneIds.length === 2 ? i18n.m.split.command : null),
+  run: () => showWidthDialog("split"),
 });
 registerCommand({
   id: "panel.toggleToc",

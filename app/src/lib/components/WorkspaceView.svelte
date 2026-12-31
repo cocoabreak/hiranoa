@@ -2,7 +2,17 @@
   import { moveOtherPaneLabel } from "$lib/pane-labels";
 
   import { Columns2, ArrowRightLeft, X, History } from "@lucide/svelte";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
+  import { resizeDrag } from "$lib/actions/resize-drag";
+  import {
+    PANE_MIN_WIDTH,
+    SPLIT_HANDLE_WIDTH,
+    SPLIT_STEP,
+    nextSplitRatio,
+    splitPercentages,
+    sameRatio,
+    splitPosition,
+  } from "$lib/split-position";
   import { workspaceStore } from "$lib/stores/workspace.svelte";
   import { readingPositionStore } from "$lib/stores/reading-position.svelte";
   import { tabStore } from "$lib/stores/tab.svelte";
@@ -14,13 +24,31 @@
 
   let { ready }: { ready: boolean } = $props();
   let element: HTMLElement;
+  let separator = $state<HTMLDivElement>();
+  let switcher = $state<HTMLDivElement>();
   let width = $state(0);
   const split = $derived(workspaceStore.paneIds.length === 2);
-  const narrow = $derived(split && width > 0 && width < 566);
+  const position = $derived(split ? splitPosition(width, workspaceStore.splitRatio) : null);
+  const narrow = $derived(split && width > 0 && !position);
+  let dragging = $state(false);
+  let preview = $state<number | null>(null);
+  const ratio = $derived(preview ?? position?.ratio ?? workspaceStore.splitRatio);
   const m = $derived(i18n.m.split);
   onMount(() => {
     const observer = new ResizeObserver(([entry]) => {
+      // 本文の HTML に同じ属性があっても、アプリの操作部だけでフォーカスを受け渡す。
+      const focused = document.activeElement;
+      const moving = focused === separator || switcher?.contains(focused);
+      const previous = narrow;
       width = entry.contentRect.width;
+      if (moving && previous !== narrow) {
+        void tick().then(() => {
+          if (document.activeElement !== document.body) return;
+          const target =
+            separator ?? switcher?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+          target?.focus({ preventScroll: true });
+        });
+      }
     });
     observer.observe(element);
     return () => observer.disconnect();
@@ -31,28 +59,31 @@
     for (const id of workspaceStore.paneIds)
       if (readingPositionStore.active(id)?.mode !== "rendered") readingPositionStore.preserve(id);
   }
-  function resize(event: PointerEvent) {
-    if (event.button !== 0) return;
-    event.preventDefault();
+  function commitRatio(next: number) {
+    if (!position || sameRatio(next, position.ratio)) return;
     beforeResize();
-    const handle = event.currentTarget as HTMLElement;
-    handle.setPointerCapture(event.pointerId);
-    const move = (event: PointerEvent) => {
-      const rect = element.getBoundingClientRect();
-      workspaceStore.setRatio((event.clientX - rect.left) / rect.width);
-    };
-    const end = () => {
-      handle.removeEventListener("pointermove", move);
-      handle.removeEventListener("lostpointercapture", end);
-    };
-    handle.addEventListener("pointermove", move);
-    handle.addEventListener("lostpointercapture", end);
+    workspaceStore.setRatio(next);
+  }
+
+  function adjust(step: number) {
+    if (position && !dragging) commitRatio(nextSplitRatio(position, step));
+  }
+
+  function showPreview(next: number) {
+    if (!dragging || !position || (preview === null && next === position.ratio)) return;
+    if (preview === null) beforeResize();
+    preview = next;
   }
 </script>
 
 <div bind:this={element} class="print-expand flex min-w-0 flex-1 flex-col">
   {#if narrow}
-    <div class="flex gap-1 border-b px-2 py-1 print:hidden" role="group" aria-label={m.focus}>
+    <div
+      bind:this={switcher}
+      class="flex gap-1 border-b px-2 py-1 print:hidden"
+      role="group"
+      aria-label={m.focus}
+    >
       {#each workspaceStore.paneIds as id, index}
         <button
           class="rounded px-3 py-1 text-xs hover:bg-muted"
@@ -62,6 +93,11 @@
         >
       {/each}
     </div>
+  {/if}
+  {#if position}
+    <span id="split-ratio-hint" class="sr-only"
+      >{position.min === position.max ? m.fixed : m.ratioHint}</span
+    >
   {/if}
   <div class="print-expand flex min-h-0 flex-1">
     {#each workspaceStore.paneIds as paneId, index (paneId)}
@@ -77,11 +113,9 @@
         aria-describedby={isActivePane ? labelId : undefined}
         class="print-expand viewer-pane flex min-w-0 flex-col"
         class:pane-active={isActivePane}
-        style:min-width={split && !narrow ? "280px" : undefined}
+        style:min-width={split && !narrow ? `${PANE_MIN_WIDTH}px` : undefined}
         class:pane-hidden={narrow && paneId !== workspaceStore.activePaneId}
-        style:flex={split && !narrow
-          ? `${index === 0 ? workspaceStore.splitRatio : 1 - workspaceStore.splitRatio} 1 0%`
-          : "1 1 0%"}
+        style:flex={split && !narrow ? `${index === 0 ? ratio : 1 - ratio} 1 0%` : "1 1 0%"}
         onpointerdown={() => workspaceStore.activate(paneId)}
         onfocusin={() => workspaceStore.activate(paneId)}
       >
@@ -141,29 +175,46 @@
         {/if}
         <MarkdownViewer {paneId} />
       </section>
-      {#if split && index === 0 && !narrow}
+      {#if position && index === 0}
+        {@const percent = splitPercentages(position, ratio)}
         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
         <div
           role="separator"
           tabindex="0"
           aria-label={m.resize}
+          aria-describedby="split-ratio-hint"
           aria-orientation="vertical"
-          aria-valuemin={20}
-          aria-valuemax={80}
-          aria-valuenow={Math.round(workspaceStore.splitRatio * 100)}
-          class="w-1.5 shrink-0 cursor-col-resize touch-none bg-border hover:bg-primary/50 focus:bg-primary/50 print:hidden"
-          onpointerdown={resize}
-          ondblclick={() => {
-            beforeResize();
-            workspaceStore.setRatio(0.5);
+          bind:this={separator}
+          aria-valuemin={percent.min}
+          aria-valuemax={percent.max}
+          aria-valuenow={percent.left}
+          aria-valuetext={m.value(percent.left, percent.right)}
+          aria-disabled={position.min === position.max}
+          style:width={`${SPLIT_HANDLE_WIDTH}px`}
+          class="shrink-0 touch-none select-none bg-border focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring print:hidden {position.min ===
+          position.max
+            ? 'cursor-default'
+            : 'cursor-col-resize hover:bg-primary/50'}"
+          use:resizeDrag={{
+            edge: "right",
+            size: ratio,
+            min: position.min,
+            max: position.max,
+            ratioBase: position.available,
+            enabled: position.min !== position.max && !uiStore.widthDialog,
+            defaultSize: 0.5,
+            onchange: showPreview,
+            oncommit: commitRatio,
+            ondragchange: (active) => {
+              dragging = active;
+              preview = null;
+            },
           }}
           onkeydown={(event) => {
+            if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
             if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
               event.preventDefault();
-              beforeResize();
-              workspaceStore.setRatio(
-                workspaceStore.splitRatio + (event.key === "ArrowLeft" ? -0.02 : 0.02)
-              );
+              adjust(event.key === "ArrowLeft" ? -SPLIT_STEP : SPLIT_STEP);
             }
           }}
         ></div>
@@ -171,6 +222,17 @@
     {/each}
   </div>
 </div>
+
+{#if uiStore.widthDialog === "split"}
+  {#await import("./SplitPositionDialog.svelte") then dialog}
+    <dialog.default
+      {split}
+      {position}
+      onadjust={adjust}
+      onclose={() => uiStore.closeWidthDialog()}
+    />
+  {/await}
+{/if}
 
 <style>
   .viewer-pane {

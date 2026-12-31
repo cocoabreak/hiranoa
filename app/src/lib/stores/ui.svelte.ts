@@ -7,7 +7,7 @@ function createUiStore() {
   let settingsPanelOpen = $state(false);
   let aboutDialogOpen = $state(false);
   let layoutsOpen = $state(false);
-  let panelWidthsOpen = $state(false);
+  let widthDialog = $state<"panels" | "split" | null>(null);
   let temporarySidebar = $state(false);
   let sidebarActiveTab = $state<SidebarTab>("explorer");
 
@@ -22,16 +22,16 @@ function createUiStore() {
       gitHistory = null;
     },
     get workspaceDialogOpen() {
-      return layoutsOpen || panelWidthsOpen || !!gitHistory;
+      return layoutsOpen || !!widthDialog || !!gitHistory;
     },
-    get panelWidthsOpen() {
-      return panelWidthsOpen;
+    get widthDialog() {
+      return widthDialog;
     },
-    openPanelWidths() {
-      panelWidthsOpen = true;
+    openWidthDialog(target: "panels" | "split") {
+      widthDialog = target;
     },
-    closePanelWidths() {
-      panelWidthsOpen = false;
+    closeWidthDialog() {
+      widthDialog = null;
     },
     get layoutsOpen() {
       return layoutsOpen;

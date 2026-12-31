@@ -5,6 +5,8 @@ export interface ResizeDragOptions {
   max: number;
   defaultSize: number;
   enabled?: boolean;
+  /** 分割位置では、境界を除いた幅を基準にして小数の比率で扱う。 */
+  ratioBase?: number;
   onchange: (size: number) => void;
   oncommit: (size: number) => void;
   ondragchange?: (dragging: boolean) => void;
@@ -31,6 +33,10 @@ export function resizeDrag(node: HTMLElement, initial: ResizeDragOptions) {
     return Math.min(options.max, Math.max(options.min, value));
   }
 
+  function display(value: number) {
+    return options.ratioBase ? value : Math.round(value);
+  }
+
   function onPointerDown(event: PointerEvent) {
     if (
       drag ||
@@ -41,6 +47,7 @@ export function resizeDrag(node: HTMLElement, initial: ResizeDragOptions) {
     )
       return;
     node.setPointerCapture(event.pointerId);
+    node.focus({ preventScroll: true });
     drag = { id: event.pointerId, initial: options.size, size: options.size, point: point(event) };
     options.ondragchange?.(true);
   }
@@ -49,9 +56,9 @@ export function resizeDrag(node: HTMLElement, initial: ResizeDragOptions) {
     if (!drag || event.pointerId !== drag.id) return;
     // CSS px の差を使う。上限を越えた距離を持ち越さず、逆方向にはすぐ戻せる。
     const next = point(event);
-    drag.size = clamp(drag.size + next - drag.point);
+    drag.size = clamp(drag.size + (next - drag.point) / (options.ratioBase ?? 1));
     drag.point = next;
-    options.onchange(Math.round(drag.size));
+    options.onchange(display(drag.size));
   }
 
   function finishDrag(event?: PointerEvent) {
@@ -63,7 +70,7 @@ export function resizeDrag(node: HTMLElement, initial: ResizeDragOptions) {
       options.onchange(initial);
       return;
     }
-    const width = Math.round(clamp(size));
+    const width = display(clamp(size));
     options.onchange(width);
     if (width !== initial) options.oncommit(width);
   }
@@ -84,13 +91,18 @@ export function resizeDrag(node: HTMLElement, initial: ResizeDragOptions) {
 
   return {
     update(next: ResizeDragOptions) {
+      if (drag && (next.ratioBase !== options.ratioBase || next.enabled === false)) {
+        const id = drag.id;
+        finishDrag();
+        if (node.hasPointerCapture(id)) node.releasePointerCapture(id);
+      }
       options = next;
       if (!drag) return;
       // ドラッグ中にウィンドウが狭まったら、次の移動を待たずに表示を合わせる。
       const size = clamp(drag.size);
       if (size === drag.size) return;
       drag.size = size;
-      options.onchange(Math.round(size));
+      options.onchange(display(size));
     },
     destroy() {
       // 一時表示への切り替えでは、イベントが届かないまま境界だけが外れる。

@@ -26,6 +26,7 @@ import { verifyDocumentFocus } from "./document-focus.mjs";
 import { verifyColorVisibility } from "./color-visibility.mjs";
 import { verifyReadingLayout, verifyReadingPosition } from "./reading-position.mjs";
 import { verifyPanelWidths } from "./panel-width.mjs";
+import { verifySplitPosition } from "./split-position.mjs";
 import { verifyWideTable } from "./wide-table-scroll.mjs";
 import { verifyTableHeaders } from "./table-headers.mjs";
 
@@ -728,6 +729,9 @@ try {
 
   await test("パネル幅の限界で境界を失わず、キー・パレット・表示メニューから幅を戻せる", () =>
     verifyPanelWidths(driver, workDir));
+
+  await test("分割位置の実幅と境界値が一致し、狭幅で保存比率を失わずに調整できる", () =>
+    verifySplitPosition(driver, workDir));
 
   await test("分割した表の最終列から次の段落へ進み、検索前の行にも戻れる", () =>
     verifyWideTable(driver, workDir));

@@ -74,6 +74,27 @@ describe("resizeDrag", () => {
     expect(oncommit).not.toHaveBeenCalled();
   });
 
+  it("分割比率は小数を保ち、基準幅を変えた場合は確定しない", async () => {
+    const { node, action, options, onchange, oncommit } = setup({
+      ratioBase: 917,
+      size: 0.5,
+      min: 280 / 917,
+      max: 1 - 280 / 917,
+      defaultSize: 0.5,
+    });
+    node.hasPointerCapture = () => true;
+    node.releasePointerCapture = vi.fn();
+    await fireEvent.pointerDown(node, { button: 0, isPrimary: true, pointerId: 1, clientX: 100 });
+    await fireEvent.pointerMove(node, { pointerId: 1, clientX: 200 });
+    expect(onchange).toHaveBeenLastCalledWith(0.5 + 100 / 917);
+    action.update({ ...options, ratioBase: 577 });
+    await fireEvent.pointerUp(node, { pointerId: 1 });
+    expect(node.releasePointerCapture).toHaveBeenCalledWith(1);
+    expect(onchange).toHaveBeenLastCalledWith(0.5);
+    expect(oncommit).not.toHaveBeenCalled();
+    action.destroy();
+  });
+
   it("既定幅が現在の上限を超えていてもダブルクリックで常設を維持する", async () => {
     const { node, action, onchange, oncommit } = setup({ size: 165, max: 180 });
     await fireEvent.dblClick(node);
