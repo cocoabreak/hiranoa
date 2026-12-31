@@ -1,5 +1,7 @@
 import type { ResizeDragOptions } from "./resize-drag";
 
+export const RESIZE_STEP = 10;
+
 export function resizeFromKey(
   edge: ResizeDragOptions["edge"],
   size: number,
@@ -11,7 +13,7 @@ export function resizeFromKey(
   if (key === "Home") return min;
   if (key === "End") return max;
 
-  const step = shiftKey ? 50 : 10;
+  const step = shiftKey ? 50 : RESIZE_STEP;
   const increaseKey =
     edge === "right"
       ? "ArrowRight"

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount, untrack } from "svelte";
+  import { onDestroy, onMount, tick, untrack } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -49,6 +49,7 @@
   import { startLocalFonts } from "$lib/local-fonts/local-fonts.svelte";
   import "$lib/commands/builtin";
   import { TOC_DRAWER_MEDIA_QUERY } from "$lib/responsive-toc";
+  import { panelLayout } from "$lib/panel-width";
   import type { DocumentSourceInfo } from "$lib/types";
   import { i18n } from "$lib/i18n/index.svelte";
   import { updateCheckStore } from "$lib/stores/update-check.svelte";
@@ -91,20 +92,19 @@
   let startupComplete = $state(false);
   let mediaCompactToc = $state(false);
   let contentWidth = $state(0);
-  // 目次を開いた場合の本文幅で判断する。表示・非表示の切り替え自体では配置を変えない。
-  const compactToc = $derived(
-    mediaCompactToc ||
-      (contentWidth > 0 &&
-        contentWidth -
-          (panels.visible && !panels.compact ? settingsStore.settings.sidebarWidth : 0) -
-          settingsStore.settings.tocWidth <
-          (workspaceStore.paneIds.length === 2 ? 850 : 340))
+  const limits = $derived(
+    panelLayout({
+      contentWidth,
+      narrowToc: mediaCompactToc,
+      split: workspaceStore.paneIds.length === 2,
+      sidebarVisible: panels.visible,
+      tocVisible: !!tabStore.activeTabId && settingsStore.settings.tocVisible,
+      sidebarWidth: settingsStore.settings.sidebarWidth,
+      tocWidth: settingsStore.settings.tocWidth,
+    })
   );
   $effect(() => {
-    panels.layout(
-      contentWidth > 0 && contentWidth < Math.max(640, settingsStore.settings.sidebarWidth + 380),
-      compactToc
-    );
+    panels.layout(limits.sidebar.compact, limits.toc.compact);
   });
   $effect(() => {
     // 選択した文書をすぐ読めるように、一時表示中の一覧を閉じる。
@@ -116,6 +116,16 @@
 
   function syncTocLayout(event: MediaQueryList | MediaQueryListEvent) {
     mediaCompactToc = event.matches;
+  }
+
+  async function closePanelWidths() {
+    uiStore.closePanelWidths();
+    await tick();
+    // 狭幅への移行で元の境界がなく、通常のフォーカス復帰先がない場合。
+    if (document.activeElement === document.body && !hasFocusTrap())
+      document
+        .querySelector<HTMLElement>(".titlebar [data-app-menu]")
+        ?.focus({ preventScroll: true });
   }
 
   function currentLinkGraphContext(): LinkGraphWindowContext | null {
@@ -280,7 +290,7 @@
       });
 
     void listen<LinkGraphDocumentOpenRequest>(LINK_GRAPH_OPEN_DOCUMENT_EVENT, (event) => {
-      if (uiStore.layoutsOpen || uiStore.gitHistory || sessionRestorePromptStore.restoring) return;
+      if (uiStore.workspaceDialogOpen || sessionRestorePromptStore.restoring) return;
       const currentSnapshot = {
         ...latestLinkGraphSnapshot,
         context: currentLinkGraphContext(),
@@ -347,7 +357,7 @@
 
     // ドラッグ＆ドロップ対応
     void listen<{ paths: string[] }>("tauri://drag-drop", async (event) => {
-      if (uiStore.layoutsOpen || uiStore.gitHistory || sessionRestorePromptStore.restoring) return;
+      if (uiStore.workspaceDialogOpen || sessionRestorePromptStore.restoring) return;
       await processPaths(event.payload.paths);
     }).then((un) => {
       if (destroyed) un();
@@ -501,7 +511,7 @@
     function handleMouseUp(e: MouseEvent) {
       if (e.button !== 3 && e.button !== 4) return;
       e.preventDefault();
-      if (lightboxStore.open) return;
+      if (lightboxStore.open || uiStore.panelWidthsOpen) return;
       runCommand(e.button === 3 ? "nav.back" : "nav.forward");
     }
 
@@ -540,8 +550,8 @@
           e.preventDefault();
         return;
       }
-      if (uiStore.layoutsOpen || uiStore.gitHistory || sessionRestorePromptStore.restoring) {
-        if (uiStore.gitHistory && commandId) e.preventDefault();
+      if (uiStore.workspaceDialogOpen || sessionRestorePromptStore.restoring) {
+        if ((uiStore.gitHistory || uiStore.panelWidthsOpen) && commandId) e.preventDefault();
         if (e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r"))
           e.preventDefault();
         return;
@@ -692,8 +702,7 @@
       listen<string>("menu-action", (event) => {
         if (
           lightboxStore.open ||
-          uiStore.layoutsOpen ||
-          uiStore.gitHistory ||
+          uiStore.workspaceDialogOpen ||
           sessionRestorePromptStore.restoring
         )
           return;
@@ -740,11 +749,14 @@
             </div>
           {/key}
         {:else}
-          <Sidebar />
+          <Sidebar maxWidth={limits.sidebar.max} />
         {/if}
       {/if}
       <WorkspaceView ready={startupComplete} />
-      {#if tabStore.activeTabId}<TocPanel compact={compactToc} />{/if}
+      {#if tabStore.activeTabId}<TocPanel
+          compact={limits.toc.compact}
+          maxWidth={limits.toc.max}
+        />{/if}
     </div>
   </div>
 
@@ -760,6 +772,12 @@
 {#if uiStore.aboutDialogOpen}
   {#await import("$lib/components/AboutDialog.svelte") then dialog}
     <dialog.default onclose={() => uiStore.closeAbout()} />
+  {/await}
+{/if}
+
+{#if uiStore.panelWidthsOpen}
+  {#await import("$lib/components/PanelWidthDialog.svelte") then dialog}
+    <dialog.default {limits} onclose={closePanelWidths} />
   {/await}
 {/if}
 

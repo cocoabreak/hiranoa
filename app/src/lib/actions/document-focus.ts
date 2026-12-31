@@ -16,8 +16,7 @@ export function canFocusDocument() {
     !annotationViews.get(workspaceStore.activePaneId)?.editing &&
     !uiStore.settingsPanelOpen &&
     !uiStore.aboutDialogOpen &&
-    !uiStore.layoutsOpen &&
-    !uiStore.gitHistory &&
+    !uiStore.workspaceDialogOpen &&
     !lightboxStore.open &&
     !sessionRestorePromptStore.restoring
   );

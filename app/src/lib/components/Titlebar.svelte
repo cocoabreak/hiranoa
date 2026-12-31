@@ -78,6 +78,7 @@
 >
   <div data-tauri-drag-region class="flex h-full min-w-0 items-center">
     <button
+      data-app-menu
       class="icon-button mx-2.5"
       title={m.titlebar.menu}
       aria-label={m.titlebar.menu}

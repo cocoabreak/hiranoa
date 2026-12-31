@@ -19,6 +19,7 @@ import { settingsStore } from "$lib/stores/settings.svelte";
 import { uiStore } from "$lib/stores/ui.svelte";
 import { searchStore } from "$lib/stores/search.svelte";
 import { panels } from "$lib/actions/panels.svelte";
+import { canShowPanel } from "$lib/actions/focus-trap";
 import { saveSettings } from "$lib/settings-store";
 import { closeFolder } from "$lib/actions/explorer-actions";
 import { toggleActiveSourceView } from "$lib/actions/view-actions";
@@ -206,6 +207,14 @@ registerCommand({
   id: "panel.toggleSidebar",
   label: () => i18n.m.commands.toggleSidebar,
   run: () => panels.toggleSidebar(),
+});
+registerCommand({
+  id: "panel.adjustWidths",
+  label: () => i18n.m.panelWidths.command,
+  run: () => {
+    if (!sessionRestorePromptStore.restoring && !uiStore.workspaceDialogOpen && canShowPanel())
+      uiStore.openPanelWidths();
+  },
 });
 registerCommand({
   id: "panel.toggleToc",

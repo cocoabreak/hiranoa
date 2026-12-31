@@ -16,7 +16,7 @@
   import { workspaceStore } from "$lib/stores/workspace.svelte";
   import { annotationViews } from "$lib/stores/annotation-views";
 
-  let { compact }: { compact: boolean } = $props();
+  let { compact, maxWidth }: { compact: boolean; maxWidth?: number | null } = $props();
 
   const m = $derived(i18n.m);
   let width = $state(settingsStore.settings.tocWidth);
@@ -133,13 +133,10 @@
         edge="left"
         size={width}
         min={MIN_PANEL_WIDTH}
-        max={MAX_PANEL_WIDTH}
+        max={maxWidth ?? MAX_PANEL_WIDTH}
         defaultSize={DEFAULT_TOC_WIDTH}
         onchange={(next) => (width = next)}
-        oncommit={(next) => {
-          settingsStore.setTocWidth(next);
-          void saveSettings();
-        }}
+        oncommit={(next) => panels.setWidth("toc", next)}
       />
       <aside class="flex shrink-0 flex-col border-l bg-chrome" style="width: {width}px">
         {@render body()}
