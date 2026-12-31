@@ -8,6 +8,8 @@
 2. To highlight them, choose yellow, blue, or pink from the toolbar beside the selection. To leave a note, choose **Add note**, enter the text, and choose **Save**.
 3. Open **Annotations** on the right. Click a quote in the list to jump to its passage. Choose **Edit** to change the color or note.
 
+When the same quote appears in several places, the list shows the color name and heading. If the headings are ambiguous, look for nearby text or the quote’s position in the list. Select a quote and press `F6` to read the passage.
+
 Annotations are stored on your device. Sharing the original Markdown file or ZIP alone does not include them.
 
 ## When a note says “Review location”

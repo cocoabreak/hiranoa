@@ -11,6 +11,8 @@
 
 In a local file, `Alt+Left` also takes you back after a jump from the table of contents. During a search, press `F6` to read with the search term and highlights still visible.
 
+A frame marks the current match in the document, even when it overlaps a link or annotation. In the results list, look for `▶` before the selected line number.
+
 After visiting several matches, wait for scrolling to stop and press `Esc` to close the search. If you’re in a different place, press `Alt+Left` once to return to where you started the search, then `Alt+Right` to revisit the last place you read. If you’re already back where you started, the search adds no history entry.
 
 ### Find a phrase that spans bold text
@@ -56,6 +58,15 @@ Use `Tab` or `Shift+Tab` to focus a tab name and check its location. When tabs i
 4. Press `Ctrl+F` to search the document in the selected pane.
 
 To keep this pair for later, choose **Workspaces** on the left, enter a name, and choose **Save current layout**. To restore it, select the saved layout and choose **Apply**. This replaces the current tabs and pane arrangement.
+
+### Resize panels and panes
+
+Open the **View** menu or press `Ctrl+Shift+P` to open the command palette.
+
+- Choose **Adjust Panel Widths…** to change the saved width of the sidebar or the outline and notes panel. This leaves the width of temporary overlays unchanged. If the window is too narrow to fit a panel beside the document at any width, you can only reset its saved width.
+- Choose **Adjust Split Position…** to widen either pane. Choose **Equal widths** to give each pane half the space.
+
+Press `Esc` to close the adjustment dialog, then `F6` to resume reading. You can also press `Tab` to focus a divider and use the left and right arrow keys to move it directly.
 
 ## Compare an earlier version of the same document
 

@@ -2,6 +2,30 @@
 
 All notable changes to Hiranoa (formerly FeatherMD) are documented in this file.
 
+## [0.5.3] - 2026-12-31
+
+### Added
+
+- Choose **View → Adjust Panel Widths…** or **View → Adjust Split Position…** to resize panels and panes without dragging. Both commands are also available in the command palette.
+- When several annotations quote the same text, the list shows the color name and a location hint to help you pick the right passage.
+
+### Changed
+
+- In-page search frames the current match and marks the selected result with `▶`. Link underlines remain distinct from the frame, even where a match overlaps an annotation.
+- Pinning a tab is easier to distinguish from selecting it. The active tab’s close button stays visible in narrow split views.
+- Code theme settings identify high-contrast options for light and dark backgrounds.
+
+### Fixed
+
+- Keep your place when you resize a pane or zoom the document. If you zoom during a jump from the table of contents, the selected heading stays in view.
+- Keep destinations in view when a diagram above a heading, search match, or link target finishes rendering.
+- With the document focused, open Settings with `Ctrl+,`, change the code theme or line numbers, and close Settings. You can now use `PageDown` immediately from the same passage.
+- On narrow screens, `F6` returns to the most recently selected annotation.
+
+### Security
+
+- Updated the Linux D-Bus dependencies `zbus` and `zvariant`, and the development-only `minimatch` dependency chain.
+
 ## [0.5.2] - 2026-12-24
 
 ### Added
