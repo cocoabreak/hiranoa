@@ -83,7 +83,7 @@ export async function verifyTabActionTargets(driver, workDir) {
     await pointer(driver, client, close, "click");
     await driver.waitFor(`!document.querySelector('${row}') && ${selected} === '東岸.md'`);
 
-    // 列より長いタブを後方から先頭に移したときも、名前の末尾とピン全体を見せる。
+    // 長いタブを後方から先頭に移したときも、名前の末尾とピン全体を見せる。
     await open(west);
     await resize(620);
     await pointer(driver, client, '[data-tab-drag-handle][aria-label="東岸.md"]', "click");
@@ -100,7 +100,9 @@ export async function verifyTabActionTargets(driver, workDir) {
       const tab=b.closest('[data-tab-id]');
       const bounds=tab.parentElement.getBoundingClientRect(),rect=b.getBoundingClientRect();
       const label=tab.querySelector('[data-tab-drag-handle]').getBoundingClientRect();
-      return tab.offsetWidth>bounds.width && label.right>bounds.left &&
+      return tab.getBoundingClientRect().width<=bounds.width && label.left>=bounds.left-1 &&
+        label.right<=bounds.right && label.right>bounds.left &&
+        tab.querySelector('.truncate[data-full]')?.textContent.endsWith('西岸.md') &&
         rect.left>=bounds.left && rect.right<=bounds.right;
     })()`;
     await driver.waitFor(visiblePin);

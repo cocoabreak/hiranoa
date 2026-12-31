@@ -111,6 +111,51 @@
     else if (rect.right > bounds.right) bar.scrollLeft += Math.ceil(rect.right - bounds.right);
   }
 
+  function revealSelection() {
+    if (pointerSession || !bar.clientWidth) return;
+    // 選択せずに別の操作をたどっているときは、キーの移動先を優先する。
+    const focused = bar.querySelector("button:focus-visible");
+    const target = focused?.closest("[data-tab-id]") ?? focused ?? bar.querySelector(".active-tab");
+    if (target) revealInBar(target);
+  }
+
+  // 手動の横送りや本文の更新では選択タブに戻さない。
+  const activeIndex = $derived(
+    split ? tabStore.tabs.findIndex((tab) => tab.id === tabStore.activeTabId) : -1
+  );
+  let previousTabId: string | null = null;
+  $effect(() => {
+    const switched = previousTabId !== tabStore.activeTabId;
+    previousTabId = tabStore.activeTabId;
+    if (activeIndex < 0) return;
+    const tab = bar.querySelector<HTMLElement>(".active-tab");
+    if (!tab) return;
+
+    // 列内（＋を含む）からの切り替えだけを対象にし、移動元に操作を戻さない。
+    if (switched && bar.contains(document.activeElement)) {
+      const activePane = untrack(() => workspaceStore.activePaneId);
+      if (activePane !== paneId) {
+        workspaceStore.root(activePane)?.focus({ preventScroll: true });
+      } else if (!tab.contains(document.activeElement)) {
+        tab
+          .querySelector<HTMLButtonElement>("[data-tab-drag-handle]")
+          ?.focus({ preventScroll: true });
+      }
+    }
+    revealSelection();
+  });
+
+  // 順序だけの変更では監視を作り直さない。初回通知で並べ替え先を隠すのを防ぐ。
+  $effect(() => {
+    if (!split || !tabStore.activeTabId || typeof ResizeObserver === "undefined") return;
+    const tab = bar.querySelector<HTMLElement>(".active-tab");
+    if (!tab) return;
+    const observer = new ResizeObserver(revealSelection);
+    observer.observe(bar);
+    observer.observe(tab);
+    return () => observer.disconnect();
+  });
+
   type PointerSession = {
     id: string;
     pointerId: number;
@@ -242,7 +287,7 @@
     } else {
       // pointer capture中はWebView2が後続clickを内側のbuttonへ配送しない場合があるため、
       // ドラッグに移行しなかった操作はpointerup時点で確実にタブ切替として扱う。
-      tabStore.setActive(session.id);
+      activateTab(session.id);
     }
     if (typeof session.element.releasePointerCapture === "function") {
       try {
@@ -260,6 +305,8 @@
       return;
     }
     workspaceStore.activate(paneId);
+    // 手動で横に送った後、同じ名前を押し直しても選択 ID は変化しない。
+    if (split && id === tabStore.activeTabId) void revealTab(id, null);
     tabStore.setActive(id);
   }
 
@@ -362,7 +409,7 @@
       onfocusin={(event) => {
         const target = event.target;
         if (target instanceof HTMLButtonElement && target.matches(":focus-visible"))
-          revealInBar(target);
+          revealInBar(split ? event.currentTarget : target);
       }}
       onpointerdown={(event) => handlePointerDown(event, tab.id)}
       onpointermove={handlePointerMove}
@@ -396,7 +443,9 @@
         {#if tab.status === "deleted"}
           <X size={14} class="text-destructive" />
         {:else}
-          <FileText size={14} class={tab.id === tabStore.activeTabId ? "text-primary" : ""} />
+          <span class="file-icon">
+            <FileText size={14} class={tab.id === tabStore.activeTabId ? "text-primary" : ""} />
+          </span>
         {/if}
         <FileName name={tab.title} {path} />
       </button>
@@ -448,6 +497,31 @@
 
 <style>
   @media screen {
+    .split {
+      container: tab-bar / inline-size;
+    }
+    .split [data-tab-id] {
+      max-width: min(100%, 220px);
+    }
+    /* 狭い列では通常アイコンと間隔の 18px を先に縮め、名前の末尾を残す。 */
+    @container tab-bar (width < 220px) {
+      [data-tab-drag-handle]:has(.file-icon) {
+        gap: 0;
+      }
+      .file-icon {
+        container: file-icon / inline-size;
+        width: 18px;
+      }
+      .file-icon + :global(span) {
+        flex-shrink: 0;
+        max-width: 100%;
+      }
+    }
+    @container file-icon (width < 18px) {
+      .file-icon :global(svg) {
+        visibility: hidden;
+      }
+    }
     .active-tab {
       position: relative;
     }
