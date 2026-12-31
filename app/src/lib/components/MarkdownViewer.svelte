@@ -244,13 +244,15 @@
     measureSearchLinks?.();
   });
 
+  let previousZoom = untrack(() => contentZoom);
   // ペインの外寸が同じでも折り返しが変わる。旧 DOM で取得し、次のフレームで補正する。
   $effect.pre(() => {
     void readingLayout;
-    void contentZoom;
+    const zoomChanged = contentZoom !== previousZoom;
+    previousZoom = contentZoom;
     untrack(() => {
       const view = readingPositionStore.active(paneId);
-      if (view?.mode === "rendered") view.reflow();
+      if (view?.mode === "rendered") view.reflow(zoomChanged ? "zoom" : "layout");
     });
   });
 

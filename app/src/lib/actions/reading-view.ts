@@ -225,15 +225,16 @@ export function mountReadingView(options: ViewOptions) {
     });
   }
 
-  function finishJump(reason: "arrived" | "command" | "interrupt" = "interrupt") {
+  function finishJump(reason: "arrived" | "command" | "zoom" | "interrupt" = "interrupt") {
     if (reason !== "arrived") focus.cancel();
     if (!jump) return;
     const { from, start, element, drawer } = jump;
     clearTimeout(jumpStop);
     jump = undefined;
     if (reason !== "arrived") root.scrollTo?.({ top: root.scrollTop, behavior: "instant" });
-    // 本文への直接移動では、履歴を確定する前に最後の選択先まで進める。
-    const complete = reason === "command" && isHeadingAvailable(root, element);
+    // F6 と倍率変更は、途中の位置を記録する前に最後の選択先まで進める。
+    const immediate = reason === "command" || reason === "zoom";
+    const complete = immediate && isHeadingAvailable(root, element);
     if (complete) scrollToAnchorTarget(element, "instant");
     if (reason === "arrived" || complete) navigation.arrive("toc");
     else navigation.cancel("toc");
@@ -245,9 +246,10 @@ export function mountReadingView(options: ViewOptions) {
     }
     if (reason === "arrived" || complete) retainTarget(element);
     if (reason === "arrived") void focus.arrive(element, drawer);
-    if (reason === "command") record();
+    if (immediate) record();
     if (complete && focus.confirm(element)) {
-      keepArrival(element);
+      // 倍率変更では続くレイアウト補正が新しい高さで位置を合わせる。
+      if (reason === "command") keepArrival(element);
       return element;
     }
   }
@@ -355,7 +357,7 @@ export function mountReadingView(options: ViewOptions) {
   }
 
   // 倍率は変更直前の DOM、幅は ResizeObserver が届く前の確定位置を使う。
-  function reflow(before?: ReadingPosition) {
+  function restoreLayout(before?: ReadingPosition) {
     if (!visible() || initialFrame || jump || navigation.linkStart !== undefined) return;
     if (correction) {
       correction.refresh();
@@ -396,6 +398,8 @@ export function mountReadingView(options: ViewOptions) {
 
   function jumpTo(element: HTMLElement, drawer: boolean) {
     if (!visible() || workspaceStore.activePaneId !== paneId) return false;
+    // 倍率変更直後の再選択では、補正前の位置を次の履歴の起点にしない。
+    if (layout) correction?.flush();
     // 折りたたみの排他展開で位置が変わる前に、最初の出発地点を保存する。
     const from = jump?.from ?? location(positions.capture());
     const start = jump?.start ?? root.scrollTop;
@@ -462,7 +466,11 @@ export function mountReadingView(options: ViewOptions) {
     capture,
     saveSession,
     restore,
-    reflow,
+    reflow(change) {
+      // 一時パネルを開き直した場合も倍率キーは有効。フォーカスを移さず、旧倍率で到着させる。
+      if (change === "zoom" && jump && foreground()) finishJump("zoom");
+      restoreLayout();
+    },
     startSearch,
     scrollToMatch,
     stopSearchMove: search.stop,
@@ -546,7 +554,7 @@ export function mountReadingView(options: ViewOptions) {
         remember();
         return;
       }
-      reflow(last);
+      restoreLayout(last);
       // ResizeObserver では既に新しい幅で計測できる。描画前に適用する。
       if (layout) correction?.flush();
     } else if (correction) {

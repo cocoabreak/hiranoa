@@ -397,6 +397,55 @@ async function sourceSearchSpeech(driver, client, open) {
   await driver.waitFor("!document.querySelector('.find-panel')");
 }
 
+async function zoomDuringOutlineJump(driver, client, open) {
+  const previous = await zoom(driver, 100);
+  const title = "夕方の観察";
+  const body = "document.querySelector('.document-content')";
+  const heading = `${body}.querySelector("h2")`;
+  const plus = 'button[aria-label="表示を拡大"]';
+  const paragraph = "水深と桟橋の高さを記録する。".repeat(8) + "\n\n";
+  try {
+    await open(
+      "outline-zoom.md",
+      `# 水位\n\n${paragraph.repeat(64)}## ${title}\n\n${paragraph.repeat(16)}`
+    );
+    await driver.waitFor(
+      `!!document.querySelector('${outline(title)}') && ${body}.scrollTop === 0`
+    );
+    // 拡大を押した時点で移動中だったことを確かめる。到着後だけでは回帰を検出できない。
+    await driver.evaluate(`document.querySelector('${plus}').addEventListener('click', () => {
+      window.__zoomInTransit = ${body}.scrollTop > 0 &&
+        ${heading}.getBoundingClientRect().top > ${body}.getBoundingClientRect().bottom;
+    }, { once: true, capture: true })`);
+    await click(driver, client, outline(title));
+    await driver.waitFor(`${body}.scrollTop > 0`, { intervalMs: 10 });
+    await click(driver, client, plus);
+    assert.equal(await driver.evaluate("window.__zoomInTransit"), true);
+    await click(driver, client, plus);
+    await driver.waitFor(`${body}.style.fontSize === "120%"`);
+    await driver.evaluate(
+      "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+    );
+    assert.equal(await driver.evaluate(`document.activeElement.matches('${plus}')`), true);
+    assert.equal(
+      await driver.evaluate(`Math.abs(${heading}.getBoundingClientRect().top -
+      ${body}.getBoundingClientRect().top - parseFloat(getComputedStyle(${heading}).scrollMarginTop))
+      <= parseFloat(getComputedStyle(${body}).lineHeight)`),
+      true
+    );
+    await press(client, "F6", 117);
+    await driver.waitFor(
+      `document.activeElement === ${heading} && ${body}.hasAttribute('data-reading-focus')`
+    );
+    const top = await driver.evaluate(`${body}.scrollTop`);
+    await press(client, "PageDown", 34);
+    await driver.waitFor(`${body}.scrollTop > ${top} + ${body}.clientHeight / 2`);
+  } finally {
+    await driver.evaluate("delete window.__zoomInTransit");
+    await zoom(driver, previous);
+  }
+}
+
 async function splitHeadingReminder(driver, client, open) {
   await language(driver, "en");
   await viewport(client, 1480, 800);
@@ -462,6 +511,7 @@ export async function verifyAccessibleReading(driver, workDir) {
     assert.equal(await driver.evaluate("document.documentElement.lang"), "ja");
     await searchSpeech(driver, client);
     await outlineFocus(driver, client, open);
+    await zoomDuringOutlineJump(driver, client, open);
     await sourceSearchSpeech(driver, client, open);
     await splitHeadingReminder(driver, client, open);
   } finally {
