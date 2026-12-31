@@ -284,11 +284,77 @@ describe("TabBar", () => {
     expect(view.container.querySelector(".split")).toBeNull();
   });
 
+  describe("タブ名とピン留め・閉じるの境界", () => {
+    function renderPair() {
+      for (const id of ["a", "b"])
+        tabStore.addOrActivate({ id, path: "/" + id + ".md", title: id + ".md" });
+      const view = render(TabBar);
+      const [name, pin, close] = view.container.querySelectorAll<HTMLButtonElement>(
+        '[data-tab-id="a"] button'
+      );
+      vi.spyOn(name, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 96.5, 38));
+      vi.spyOn(pin, "getBoundingClientRect").mockReturnValue(new DOMRect(100.5, 7, 24, 24));
+      vi.spyOn(close, "getBoundingClientRect").mockReturnValue(new DOMRect(128.5, 7, 24, 24));
+      return { name, pin, close };
+    }
+
+    const touch = { pointerId: 4, pointerType: "touch", isPrimary: true, button: 0, clientY: 19 };
+    // WebView2 では押下が余白でも、click の座標はボタン内になる。
+    function click(button: HTMLElement, x: number) {
+      return fireEvent(
+        button,
+        new PointerEvent("click", { ...touch, bubbles: true, detail: 1, clientX: x })
+      );
+    }
+
+    it("余白へのタッチから補正された選択・固定・閉じるを抑止する", async () => {
+      const { name, pin, close } = renderPair();
+      for (const [button, x, adjusted] of [
+        [name, 97, 92],
+        [pin, 99, 104],
+        [pin, 124.5, 120],
+        [close, 126, 131],
+      ] as const) {
+        await fireEvent.pointerDown(button, { ...touch, clientX: x });
+        await fireEvent.pointerUp(button, { ...touch, clientX: x });
+        await click(button, adjusted);
+      }
+      expect(tabStore.tabs.map((t) => t.id)).toEqual(["a", "b"]);
+      expect(tabStore.tabs[0].pinned).toBeFalsy();
+      expect(tabStore.activeTabId).toBe("b");
+    });
+
+    it("押下後の中断・領域外での解放・別ボタンへの配送を除き、次のタッチと座標のない操作を受け付ける", async () => {
+      const { pin, close } = renderPair();
+      const center = { ...touch, clientX: 112 };
+      await fireEvent.pointerDown(pin, center);
+      await fireEvent.pointerCancel(pin, center);
+      await click(pin, 112);
+      await fireEvent.pointerDown(pin, center);
+      await fireEvent.pointerUp(pin, { ...center, clientY: 32 });
+      await click(pin, 112);
+      await fireEvent.pointerDown(pin, center);
+      await fireEvent.pointerUp(pin, center);
+      await click(close, 133);
+      expect(close).toBeInTheDocument();
+      await fireEvent.pointerDown(pin, center);
+      await fireEvent.pointerUp(pin, center);
+      await click(pin, 112);
+      expect(tabStore.tabs[0].pinned).toBe(true);
+      expect(close).not.toBeInTheDocument();
+      expect(tabStore.activeTabId).toBe("b");
+      await fireEvent.click(pin);
+      expect(tabStore.tabs[0].pinned).toBe(false);
+      expect(tabStore.activeTabId).toBe("b");
+    });
+  });
+
   it("ドラッグに移行しないpointer操作でタブを切り替える", async () => {
     tabStore.addOrActivate({ id: "a", path: "/a.md", title: "a.md" });
     tabStore.addOrActivate({ id: "b", path: "/b.md", title: "b.md" });
     const view = render(TabBar);
     const aHandle = view.getByRole("button", { name: "a.md" });
+    vi.spyOn(aHandle, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 96, 36));
     const aTab = aHandle.closest("[data-tab-id]") as HTMLElement;
     Object.defineProperty(aTab, "setPointerCapture", { value: vi.fn(), configurable: true });
     Object.defineProperty(aTab, "releasePointerCapture", { value: vi.fn(), configurable: true });
@@ -310,6 +376,7 @@ describe("TabBar", () => {
     tabStore.addOrActivate({ id: "b", path: "/b.md", title: "b.md" });
     const view = render(TabBar);
     const aHandle = view.getByRole("button", { name: "a.md" });
+    vi.spyOn(aHandle, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 96, 36));
     const aTab = aHandle.closest("[data-tab-id]") as HTMLElement;
     const bTab = view.getByRole("button", { name: "b.md" }).closest("[data-tab-id]") as HTMLElement;
     Object.defineProperty(aTab, "setPointerCapture", { value: vi.fn(), configurable: true });
