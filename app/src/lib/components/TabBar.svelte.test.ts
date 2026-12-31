@@ -284,6 +284,43 @@ describe("TabBar", () => {
     expect(view.container.querySelector(".split")).toBeNull();
   });
 
+  it("分割中の選択変更で列だけを必要な分送り、本文の更新では手動の横位置を保つ", async () => {
+    for (const id of ["a", "b"])
+      tabStore.addOrActivate({ id, path: "/" + id + ".md", title: id + ".md" });
+    const view = render(TabBar, { split: true });
+    const a = view.getByRole("button", { name: "a.md" });
+    const b = view.getByRole("button", { name: "b.md" });
+    const first = a.closest<HTMLElement>("[data-tab-id]")!;
+    const second = b.closest<HTMLElement>("[data-tab-id]")!;
+    const bar = first.parentElement!;
+    Object.defineProperty(bar, "clientWidth", { value: 189 });
+    vi.spyOn(bar, "getBoundingClientRect").mockReturnValue(new DOMRect(50, 0, 189, 38));
+    for (const [tab, offset] of [
+      [first, 0],
+      [second, 135],
+    ] as const) {
+      vi.spyOn(tab, "getBoundingClientRect").mockImplementation(
+        () => new DOMRect(50 + offset - bar.scrollLeft, 0, 135, 38)
+      );
+    }
+    bar.scrollLeft = 81;
+    second.querySelector<HTMLButtonElement>(".tab-pin")!.focus();
+    switchTab("prev");
+    await waitFor(() => expect(a).toHaveFocus());
+    expect(bar.scrollLeft).toBe(0);
+    switchTab("next");
+    await waitFor(() => expect(b).toHaveFocus());
+    expect(bar.scrollLeft).toBe(81);
+    bar.scrollLeft = 12;
+    tabStore.updateTab("b", { status: "deleted" });
+    await waitFor(() => expect(b.querySelector(".file-icon")).toBeNull());
+    expect(bar.scrollLeft).toBe(12);
+    await view.rerender({ split: false });
+    switchTab("prev");
+    await waitFor(() => expect(a).toHaveAttribute("aria-current", "page"));
+    expect(bar.scrollLeft).toBe(12);
+  });
+
   describe("タブ名とピン留め・閉じるの境界", () => {
     function renderPair() {
       for (const id of ["a", "b"])
