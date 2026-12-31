@@ -17,7 +17,7 @@ export interface ReadingView extends Identity {
   capture(): ReadingPosition;
   saveSession?(): void;
   restore(position: ReadingPosition): void;
-  reflow(): void;
+  reflow(change?: "zoom" | "layout"): void;
   jump(target: HTMLElement, drawer: boolean): boolean;
   trackAnchor(target: HTMLElement): void;
   startSearch(): void;

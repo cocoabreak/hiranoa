@@ -176,6 +176,155 @@ describe("本文の幅と倍率を変えても同じ箇所から読む", () => {
     expect(end).toHaveFocus();
   });
 
+  it.each([90, 370, 688])(
+    "目次移動中の倍率変更は位置 %i で見出しまで進み、フォーカスと履歴を保つ",
+    async (top) => {
+      const { root, end, paneId, reminder } = setup();
+      const view = store.active(paneId)!;
+      const first = root.querySelector("h2")!;
+      first.tabIndex = -1;
+      first.focus();
+      let y = 710;
+      end.getBoundingClientRect = () => new DOMRect(0, y - root.scrollTop, 400, 35);
+      end.scrollIntoView = vi.fn((options) => {
+        root.scrollTop = typeof options === "object" && options.behavior === "instant" ? 690 : top;
+      });
+      view.jump(end, false);
+      view.reflow("zoom");
+      expect(root.scrollTop).toBe(690);
+      y = 1020;
+      root.dispatchEvent(new Event("scrollend"));
+      vi.advanceTimersByTime(50);
+      expect(root.scrollTop).toBe(1000);
+      view.reflow("zoom");
+      y = 1250;
+      expect(first).toHaveFocus();
+      // 次の描画より先に届いた F6 でも、最終倍率の見出しを使う。
+      focusDocument();
+      expect(end).toHaveFocus();
+      expect(root.scrollTop).toBe(1230);
+      await vi.advanceTimersByTimeAsync(400);
+      expect(reminder).not.toHaveBeenCalled();
+      expect(tocStore.activeId).toBe("end");
+      expect(sessionUiStateStore.getScroll("a", "rendered")).toBe(1230);
+      expect(historyStore.entries).toHaveLength(2);
+      await navigateHistory(-1);
+      vi.advanceTimersByTime(100);
+      expect(root.scrollTop).toBe(90);
+      await navigateHistory(1);
+      vi.advanceTimersByTime(100);
+      expect(root.scrollTop).toBe(1230);
+    }
+  );
+
+  it("一時表示の目次を開き直して倍率を変えても、F6 までは目次にフォーカスを残す", async () => {
+    const { root, end, paneId, jumpTo } = setup();
+    jumpTo(370);
+    end.scrollIntoView = () => {
+      root.scrollTop = 690;
+    };
+    const panel = document.createElement("div");
+    const button = panel.appendChild(document.createElement("button"));
+    document.body.append(panel);
+    const trap = focusTrap(panel, {
+      panelDrawer: true,
+      onEscape() {
+        trap.destroy();
+        panel.remove();
+      },
+    });
+    try {
+      button.focus();
+      store.active(paneId)!.reflow("zoom");
+      end.getBoundingClientRect = () => new DOMRect(0, 1020 - root.scrollTop, 400, 35);
+      await vi.advanceTimersByTimeAsync(400);
+      expect(button).toHaveFocus();
+      expect(root.scrollTop).toBe(1000);
+      focusDocument();
+      expect(end).toHaveFocus();
+    } finally {
+      if (panel.isConnected) {
+        trap.destroy();
+        panel.remove();
+      }
+    }
+  });
+
+  it.each([true, false])(
+    "倍率変更の次の描画を待たずに再選択しても補正前の位置を履歴に残さない（同じ見出し %s）",
+    async (same) => {
+      const { root, end, paneId, jumpTo } = setup();
+      const view = store.active(paneId)!;
+      jumpTo(370);
+      end.scrollIntoView = () => {
+        root.scrollTop = 690;
+      };
+      view.reflow("zoom");
+      end.getBoundingClientRect = () => new DOMRect(0, 1020 - root.scrollTop, 400, 35);
+      const next = same ? end : root.querySelector("h2")!;
+      next.scrollIntoView = () => {
+        root.scrollTop = same ? 1000 : 90;
+      };
+      view.jump(next, false);
+      await vi.advanceTimersByTimeAsync(400);
+      expect(historyStore.entries).toHaveLength(same ? 2 : 3);
+      await navigateHistory(-1);
+      vi.advanceTimersByTime(100);
+      expect(root.scrollTop).toBe(same ? 90 : 1000);
+    }
+  );
+
+  it("通常のホイールは目次移動を中断し、Ctrl＋ホイールは最後の選択先を保つ", () => {
+    const { root, end, paneId, jumpTo, goTo } = setup();
+    const view = store.active(paneId)!;
+    jumpTo(290);
+    root.dispatchEvent(new WheelEvent("wheel"));
+    goTo(90);
+    view.reflow("zoom");
+    vi.advanceTimersByTime(80);
+    expect(root.scrollTop).toBe(90);
+    const first = root.querySelector("h2")!;
+    first.scrollIntoView = () => {
+      root.scrollTop = 100;
+    };
+    view.jump(first, false);
+    jumpTo(350);
+    end.scrollIntoView = () => {
+      root.scrollTop = 690;
+    };
+    root.dispatchEvent(new WheelEvent("wheel", { ctrlKey: true }));
+    view.reflow("zoom");
+    end.getBoundingClientRect = () => new DOMRect(0, 480 - root.scrollTop, 400, 30);
+    vi.advanceTimersByTime(80);
+    expect(root.scrollTop).toBe(460);
+    expect(end).not.toHaveFocus();
+    expect(tocStore.activeId).toBe("end");
+    root.dispatchEvent(new WheelEvent("wheel"));
+    goTo(530);
+    vi.advanceTimersByTime(400);
+    expect(root.scrollTop).toBe(530);
+  });
+
+  it.each(["layout", "wheel", "pointerdown", "touchstart", "pane", "hidden", "replace"])(
+    "%s で進行中の目次を倍率変更として早送りしない",
+    (kind) => {
+      const { root, paneId, end, jumpTo, replace } = setup();
+      const view = store.active(paneId)!;
+      jumpTo(320);
+      end.scrollIntoView = vi.fn();
+      if (kind === "pane") workspaceStore.activate(workspaceStore.addPane()!);
+      if (kind === "replace") replace();
+      if (kind === "hidden") end.hidden = true;
+      if (kind === "wheel" || kind === "pointerdown" || kind === "touchstart")
+        root.dispatchEvent(new Event(kind));
+      view.reflow(kind === "layout" ? "layout" : "zoom");
+      vi.advanceTimersByTime(60);
+      expect(end.scrollIntoView).not.toHaveBeenCalled();
+      expect(root.scrollTop).toBe(320);
+      expect(end).not.toHaveFocus();
+    }
+  );
+
   it("目次の到着直後に倍率を変えても最初の F6 で見出し名を補足する", async () => {
     const { root, end, paneId, jumpTo, reminder } = setup();
     jumpTo(690);

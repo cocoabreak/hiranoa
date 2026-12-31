@@ -591,9 +591,9 @@ describe("描画待ちの移動要求", () => {
     const view = readingPositionStore.active(workspaceStore.activePaneId)!;
     const reflow = view.reflow;
     const before: string[][] = [];
-    const spy = vi.spyOn(view, "reflow").mockImplementation(() => {
+    const spy = vi.spyOn(view, "reflow").mockImplementation((change) => {
       before.push([root.style.getPropertyValue("--reading-width"), root.style.fontSize]);
-      reflow();
+      reflow(change);
     });
     try {
       settingsStore.setReadingLayout({ lineHeight: 2.1, letterSpacing: 0.06, maxWidth: 640 });
@@ -610,6 +610,7 @@ describe("描画待ちの移動要求", () => {
       settingsStore.setContentZoom(120);
       await tick();
       expect(spy).toHaveBeenCalledTimes(2);
+      expect(spy.mock.calls).toEqual([["layout"], ["zoom"]]);
       expect(root.style.getPropertyValue("--reading-width")).toBe("640px");
       expect(root.querySelector("p")).toBe(paragraph);
       expect(historyStore.entries).toHaveLength(1);
