@@ -21,6 +21,7 @@
   let loading = $state(false);
   let loadError = $state<string | null>(null);
   let summary = $state("");
+  let spoken = $state("");
   let notice = $state("");
   let isCurrent = () => false;
   let dialog: ReturnType<typeof PickerDialog> | undefined;
@@ -43,6 +44,7 @@
     dialog?.beforeReload();
     items = [];
     summary = "";
+    spoken = "";
     notice = "";
     documents = new Map();
     loadError = null;
@@ -96,8 +98,15 @@
           ];
         });
         const skipped = failed ? " " + messages.skipped(failed) : "";
-        if (items.length) summary = messages.summary(items.length, examined) + skipped;
-        else loadError = messages.noClues + skipped;
+        const only = items.length === 1 ? describeCandidate(items[0]) : undefined;
+        const announcement = messages.announce(items.length, examined, only);
+        if (items.length) {
+          summary = messages.summary(items.length, examined) + skipped;
+          spoken = announcement + skipped;
+        } else {
+          loadError = messages.noClues + skipped;
+          spoken = announcement + " " + loadError;
+        }
       })
       .catch((error) => {
         if (!cancelled()) loadError = m.picker.loadFailed(error);
@@ -110,6 +119,10 @@
       disposed = true;
     };
   });
+
+  function describeCandidate(item: PickerItem): string {
+    return m.readingGuide.candidate(item.label, item.detail ?? "");
+  }
 
   async function openItem(item: PickerItem): Promise<void> {
     const document = documents.get(item.id);
@@ -133,8 +146,9 @@
   bind:this={dialog}
   title={guide ? m.readingGuide.title : m.picker.quickOpenTitle}
   placeholder={guide ? m.readingGuide.filter : m.picker.quickOpenPlaceholder}
-  summary={guide ? summary : undefined}
-  {notice}
+  guide={guide
+    ? { summary, notice, spoken: spoken || emptyMessage, describeCandidate, lang: i18n.locale }
+    : undefined}
   {items}
   {loading}
   loadingMessage={m.picker.loading}

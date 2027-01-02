@@ -51,6 +51,7 @@ describe("QuickOpen", () => {
     render(QuickOpen);
 
     expect(await screen.findByText("Guide.md")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).toBeNull();
     expect(invokeMock).toHaveBeenCalledWith("list_source_markdown_documents", {
       sourceId: source.id,
       showHiddenFiles: false,
@@ -96,6 +97,18 @@ describe("Reading Guide", () => {
 
   beforeEach(() => pickerStore.openReadingGuide());
 
+  it("announces how to start when no folder or archive is open", async () => {
+    explorerStore.clear();
+    render(QuickOpen, { guide: true });
+    const input = screen.getByRole("combobox");
+    expect(input).toHaveAccessibleDescription(i18n.m.picker.noExplorer);
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(i18n.m.picker.noExplorer)
+    );
+    expect(input).toHaveFocus();
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
   it("opens only a verified selection and exposes the reason and partial failure", async () => {
     invokeMock
       .mockResolvedValueOnce(listing([document, note, { sourceId: "elsewhere", path: "index.md" }]))
@@ -104,7 +117,10 @@ describe("Reading Guide", () => {
     render(QuickOpen, { guide: true });
     const option = await screen.findByRole("option", { name: /README.md.*最上位/ });
     expect(option).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("status")).toHaveTextContent("読み取れなかった 1 件");
+    expect(screen.getByRole("combobox")).toHaveAccessibleDescription(/読み取れなかった 1 件/);
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("読み取れなかった 1 件")
+    );
     expect(screen.getByRole("status")).not.toHaveTextContent("探索上限");
     expect(invokeMock).toHaveBeenCalledTimes(3);
     expect(invokeMock).toHaveBeenCalledWith("read_source_link_preview", {
@@ -116,6 +132,60 @@ describe("Reading Guide", () => {
     await fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
     expect(openSourceMarkdownMock).toHaveBeenCalledWith(document, source);
     expect(pickerStore.mode).toBeNull();
+  });
+
+  it("announces the only suggestion and the scan boundary, and repeats without a new read", async () => {
+    invokeMock.mockResolvedValueOnce(listing([document], 10000)).mockResolvedValueOnce(ready);
+    render(QuickOpen, { guide: true });
+    const input = screen.getByRole("combobox");
+    const status = screen.getByRole("status");
+    expect(status).toHaveAttribute("aria-live", "assertive");
+    expect(status).toHaveAttribute("aria-atomic", "true");
+    expect(status).toHaveAttribute("lang", "ja");
+    const full = /候補は1件.*README\.md.*最上位.*1文書の先頭.*10,000件.*一部/;
+    await waitFor(() => expect(status).toHaveTextContent(full));
+    expect(input).toHaveFocus();
+    expect(input).toHaveAttribute("aria-activedescendant", screen.getByRole("option").id);
+    await fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(status.textContent).toBe("");
+    await waitFor(() => expect(status).toHaveTextContent(full));
+    const row = screen.getByRole("option");
+    row.focus();
+    expect(row).toHaveAccessibleName(/README.md.*最上位/);
+    await waitFor(() => expect(status).toHaveTextContent(/^README.md。最上位にある README です$/));
+    await fireEvent.keyDown(row, { key: "ArrowUp" });
+    await waitFor(() => expect(status).toHaveTextContent(full));
+    expect(row).toHaveFocus();
+    input.focus();
+    await waitFor(() => expect(status.textContent).toBe(""));
+    await waitFor(() => expect(status).toHaveTextContent(full));
+    expect(invokeMock).toHaveBeenCalledTimes(2);
+    expect(openSourceMarkdownMock).not.toHaveBeenCalled();
+  });
+
+  it("announces the count once in English and does not repeat the scope on navigation", async () => {
+    i18n.setLocale("en");
+    const index = { ...document, path: "docs/index.md" };
+    invokeMock
+      .mockResolvedValueOnce(listing([document, index], null, true))
+      .mockResolvedValueOnce({ ...ready, rawPrefix: "# Welcome\n\n[Docs](docs/index.md)" })
+      .mockResolvedValueOnce({ ...ready, path: index.path, rawPrefix: "# Getting started" });
+    render(QuickOpen, { guide: true });
+    const status = screen.getByRole("status");
+    await waitFor(() =>
+      expect(status).toHaveTextContent(/2 suggestions.*2 documents.*Some entries/)
+    );
+    expect(status).toHaveAttribute("lang", "en");
+    expect(status).not.toHaveTextContent(/README|index\.md|10,000/);
+    const input = screen.getByRole("combobox");
+    await fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(input).toHaveAttribute("aria-activedescendant", "picker-result-1");
+    expect(status.textContent).toBe("");
+    await fireEvent.input(input, { target: { value: "README" } });
+    await fireEvent.keyDown(input, { key: "ArrowUp" });
+    await waitFor(() => expect(status).toHaveTextContent(/README.md.*top level/));
+    expect(status).not.toHaveTextContent(/suggestion|Some entries/);
+    expect(input).toHaveAccessibleDescription(/Some entries/);
   });
 
   it("keeps the scan limit in the accessible description while filtering", async () => {
@@ -131,7 +201,8 @@ describe("Reading Guide", () => {
     const filter = screen.getByRole("combobox");
     expect(filter).toHaveAccessibleDescription(/1 文書の先頭を確認.*探索上限（10,000件）/);
     await fireEvent.input(filter, { target: { value: "zzzz" } });
-    expect(screen.getByRole("status")).toHaveTextContent(i18n.m.picker.noResults);
+    expect(filter).toHaveAccessibleDescription(new RegExp(i18n.m.picker.noResults));
+    expect(screen.getByRole("status").textContent).toBe("");
     expect(filter).toHaveAccessibleDescription(/探索上限（10,000件）/);
     await fireEvent.input(filter, { target: { value: "" } });
     await fireEvent.keyDown(filter, { key: "Enter" });
@@ -143,8 +214,10 @@ describe("Reading Guide", () => {
     render(QuickOpen, { guide: true });
     await screen.findByText(i18n.m.readingGuide.noScannedDocuments);
     const status = screen.getByRole("status");
-    expect(status).toHaveTextContent(
-      limit ? "探索上限（10,000件）" : i18n.m.readingGuide.incomplete
+    await waitFor(() =>
+      expect(status).toHaveTextContent(
+        limit ? "探索上限（10,000件）" : i18n.m.readingGuide.incomplete
+      )
     );
     if (!limit) expect(status).not.toHaveTextContent("探索上限");
     expect(invokeMock).toHaveBeenCalledTimes(1);
@@ -245,7 +318,16 @@ describe("Reading Guide", () => {
     await screen.findByText(
       kind === "missing" ? i18n.m.readingGuide.failed : i18n.m.readingGuide.noClues
     );
-    expect(screen.getByRole("status")).toHaveTextContent("10,000 entries");
+    const status = screen.getByRole("status");
+    await waitFor(() => expect(status).toHaveTextContent("10,000 entries"));
+    if (kind === "missing") {
+      expect(status).toHaveTextContent(i18n.m.readingGuide.failed);
+      expect(status).not.toHaveTextContent("Checked the start");
+    } else {
+      expect(status).toHaveTextContent(
+        /0 suggestions.*Checked the start of 1 document.*No clear starting point.*10,000 entries/
+      );
+    }
     expect(screen.queryByRole("option")).toBeNull();
   });
 });

@@ -6,8 +6,7 @@
 
   let {
     title,
-    summary,
-    notice,
+    guide,
     placeholder,
     items,
     loading = false,
@@ -19,8 +18,13 @@
     restoreFocus,
   }: {
     title: string;
-    summary?: string;
-    notice?: string;
+    guide?: {
+      summary: string;
+      notice: string;
+      spoken: string;
+      describeCandidate: (item: PickerItem) => string;
+      lang: string;
+    };
     placeholder: string;
     items: PickerItem[];
     loading?: boolean;
@@ -36,8 +40,8 @@
   let selectedIndex = $state(0);
   let filterInput: HTMLInputElement;
   let resultList: HTMLDivElement | undefined;
-  const matches = $derived(rankPickerItems(items, query));
-  const described = $derived(summary !== undefined);
+  const matches = $derived(guide && loading ? [] : rankPickerItems(items, query));
+  const described = $derived(guide !== undefined);
   const message = $derived(
     loading
       ? loadingMessage
@@ -45,10 +49,66 @@
         ? emptyMessage
         : matches.length === 0
           ? noResultsMessage
-          : summary
+          : guide?.summary
   );
 
+  // 読書案内の表示とキー操作は待たせず、発話だけをまとめる。
+  const GUIDE_NOTIFY_MS = 150;
+  let announcement = $state("");
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  let interacted = false;
+
+  function silence() {
+    clearTimeout(pending);
+    announcement = "";
+  }
+
+  function interrupt() {
+    interacted = true;
+    silence();
+  }
+
+  function announce(text: string) {
+    silence();
+    pending = setTimeout(() => {
+      if (
+        document.hasFocus() &&
+        (document.activeElement === filterInput || resultList?.contains(document.activeElement))
+      ) {
+        announcement = text;
+      }
+    }, GUIDE_NOTIFY_MS);
+  }
+
+  const report = $derived(guide ? [guide.spoken, guide.notice].filter(Boolean).join(" ") : "");
+  $effect(() => {
+    if (!guide || loading) return;
+    if (!interacted) announce(report);
+    return silence;
+  });
+
+  function returnToFilter(event: FocusEvent) {
+    if (
+      guide &&
+      !loading &&
+      event.relatedTarget instanceof Node &&
+      resultList?.contains(event.relatedTarget)
+    ) {
+      announce(query ? [message, guide.notice].filter(Boolean).join(" ") : report);
+    }
+  }
+
+  function focusCandidate(event: FocusEvent, index: number) {
+    if (!guide) return;
+    selectedIndex = index;
+    // 入力欄から同じ 1 件に Tab で移ると、選択変更の発話がないことがある。
+    if (event.relatedTarget === filterInput && matches.length === 1) {
+      announce(guide.describeCandidate(matches[index].item));
+    }
+  }
+
   // ZIP の再読み込みなどで候補が消える前に、Esc を受け取れる位置へ戻す。
+  // 通知の取り消しは上の $effect の後始末に任せ、対象未指定時の初回通知を残す。
   export function beforeReload() {
     if (resultList?.contains(document.activeElement)) filterInput.focus();
   }
@@ -66,6 +126,7 @@
   }
 
   function handleInput(event: Event): void {
+    if (guide) interrupt();
     query = (event.currentTarget as HTMLInputElement).value;
     // 最上位が無効でも、Enter で別の候補を誤実行しないよう先頭に戻す。
     selectedIndex = 0;
@@ -89,10 +150,15 @@
   }
 
   function handleKeydown(event: KeyboardEvent): void {
+    // Tab は focusout で取り消す。循環時は既に移動先の通知が予約されている。
+    if (guide && event.key !== "Tab") interrupt();
     if (event.isComposing) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       moveSelection(event.key === "ArrowDown" ? 1 : -1);
+      if (guide && matches.length === 1 && !event.repeat) {
+        announce(query ? guide.describeCandidate(matches[0].item) : report);
+      }
     } else if (event.key === "Enter") {
       event.preventDefault();
       select(matches[selectedIndex]?.item);
@@ -112,6 +178,7 @@
     aria-modal="true"
     aria-label={title}
     tabindex="-1"
+    onfocusout={guide ? interrupt : undefined}
     use:focusTrap={{ onEscape: onclose, restoreFocus }}
   >
     <header>{title}</header>
@@ -127,21 +194,28 @@
         aria-describedby={described ? "guide-summary" : undefined}
         aria-expanded="true"
         aria-controls="picker-results"
-        aria-activedescendant={matches.length > 0 ? `picker-result-${selectedIndex}` : undefined}
+        aria-activedescendant={matches[selectedIndex]
+          ? `picker-result-${selectedIndex}`
+          : undefined}
         autocomplete="off"
         spellcheck="false"
         oninput={handleInput}
+        oncompositionstart={guide ? interrupt : undefined}
+        onfocus={returnToFilter}
         onkeydown={handleKeydown}
       />
     </label>
 
-    {#if described}
-      <div id="guide-summary" role="status" class="guide-summary">
+    {#if guide}
+      <div id="guide-summary" class="guide-summary" aria-live={query ? "polite" : "off"}>
         {message}
-        {#if notice && !loading}
-          <span class="guide-notice">{notice}</span>
+        {#if guide.notice && !loading}
+          <span class="guide-notice">{guide.notice}</span>
         {/if}
       </div>
+      <span role="status" aria-live="assertive" aria-atomic="true" lang={guide.lang} class="sr-only"
+        >{announcement}</span
+      >
     {/if}
     <div
       id="picker-results"
@@ -162,9 +236,7 @@
             role="option"
             aria-selected={index === selectedIndex && !match.item.disabled}
             data-picker-index={index}
-            onfocus={() => {
-              if (described) selectedIndex = index;
-            }}
+            onfocus={(event) => focusCandidate(event, index)}
             onkeydown={(event) => {
               if (!described || event.isComposing || !["ArrowUp", "ArrowDown"].includes(event.key))
                 return;
