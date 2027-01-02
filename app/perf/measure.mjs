@@ -6,6 +6,9 @@ import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { WebView2Driver, findFreePort } from "../scripts/webview2-driver.mjs";
 import {
+  newActiveTabExpression,
+  startPlainRenderObservation,
+  takePlainRenderObservation,
   startFixtureReplacementObservation,
   waitForFixtureReplacement,
   waitForPerformanceFixture,
@@ -123,16 +126,42 @@ export function calculateStartupTimings(milestones) {
   };
 }
 
+// The three processes share the Windows wall clock. Reject clock jumps rather
+// than reporting the difference as app work. Allow for rounding at both endpoints.
+const WALL_CLOCK_TOLERANCE_MS = 5;
+
+function plainTimingError(code) {
+  return Object.assign(new Error(code), { code });
+}
+
+export function calculatePlainRenderTimings(
+  { requestedAt, dispatchAt, tabAt, domAt, confirmedAt },
+  totalMs
+) {
+  const times = [requestedAt, dispatchAt, tabAt, domAt, confirmedAt];
+  if (!times.every((t) => Number.isSafeInteger(t) && t > 0)) {
+    throw plainTimingError("PLAIN_RENDER_INVALID_MILESTONE");
+  }
+  if (times.some((t, i) => i > 0 && t < times[i - 1])) {
+    throw plainTimingError("PLAIN_RENDER_OUT_OF_ORDER");
+  }
+  if (
+    !Number.isFinite(totalMs) ||
+    totalMs < 0 ||
+    Math.abs(confirmedAt - requestedAt - totalMs) > WALL_CLOCK_TOLERANCE_MS
+  ) {
+    throw plainTimingError("PLAIN_RENDER_CLOCK_MISMATCH");
+  }
+  return {
+    requestToDispatchMs: dispatchAt - requestedAt,
+    dispatchToTabMs: tabAt - dispatchAt,
+    tabToDomMs: domAt - tabAt,
+    domToConfirmMs: confirmedAt - domAt,
+  };
+}
+
 async function waitForNewActiveTab(driver, previousTabId, expectedTitle) {
-  await driver.waitFor(
-    `(() => {
-      const active = document.querySelector("[data-tab-id].bg-background");
-      const title = active?.querySelector("[data-tab-drag-handle]")?.textContent.trim();
-      return active?.dataset.tabId !== ${JSON.stringify(previousTabId)} &&
-        title === ${JSON.stringify(expectedTitle)};
-    })()`,
-    { timeoutMs: 30_000 }
-  );
+  await driver.waitFor(newActiveTabExpression(previousTabId, expectedTitle), { timeoutMs: 30_000 });
   await driver.evaluate(
     "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))"
   );
@@ -389,7 +418,11 @@ export async function measurePerformanceWorkspaceStartup(
   return result;
 }
 
-export async function verifyPerformanceLaunch({ fixtureId = "plain-v1" } = {}) {
+export async function verifyPerformanceLaunch({
+  fixtureId = "plain-v1",
+  plainPhases = false,
+} = {}) {
+  if (plainPhases) assert.equal(fixtureId, "plain-v1", "render diagnostics require plain-v1");
   const fixture = validatePerformanceFixtures().find((candidate) => candidate.id === fixtureId);
   assert.ok(fixture, `performance fixture is unavailable: ${fixtureId}`);
   const port = await findFreePort();
@@ -424,6 +457,8 @@ export async function verifyPerformanceLaunch({ fixtureId = "plain-v1" } = {}) {
     } = launch;
 
     assertBackgroundCondition();
+    if (plainPhases) await startPlainRenderObservation(productionDriver, firstFixture);
+    const requestedAt = plainPhases ? Date.now() : undefined;
     const firstRequestedAt = performance.now();
     const firstFixtureLease = await job.openFixture(firstFixture);
     fixtureLeases.push(firstFixtureLease);
@@ -434,6 +469,22 @@ export async function verifyPerformanceLaunch({ fixtureId = "plain-v1" } = {}) {
     );
     await waitForPerformanceFixture(productionDriver, firstFixture);
     const firstRenderedAt = performance.now();
+    const confirmedAt = plainPhases ? Date.now() : undefined;
+    const firstRenderMs = elapsedMs(firstRequestedAt, firstRenderedAt);
+    let phases;
+    if (plainPhases) {
+      const marks = await takePlainRenderObservation(productionDriver);
+      phases = calculatePlainRenderTimings(
+        {
+          requestedAt,
+          dispatchAt: firstFixtureLease.dispatchUnixMs,
+          tabAt: marks?.tabAt,
+          domAt: marks?.domAt,
+          confirmedAt,
+        },
+        firstRenderMs
+      );
+    }
     assertFixtureLeaseProtection(firstFixture.path, workspace.runDir);
 
     assertBackgroundCondition();
@@ -479,7 +530,8 @@ export async function verifyPerformanceLaunch({ fixtureId = "plain-v1" } = {}) {
         startupDocumentMs: startupTimings.startupDocumentMs,
         startupInteractiveMs: startupTimings.startupInteractiveMs,
         readyToFixtureRequestMs: elapsedMs(startupReadyAt, firstRequestedAt),
-        firstRenderMs: elapsedMs(firstRequestedAt, firstRenderedAt),
+        firstRenderMs,
+        ...phases,
         repeatRenderMs: elapsedMs(repeatRequestedAt, repeatRenderedAt),
       },
     };

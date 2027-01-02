@@ -19,7 +19,7 @@ $lease = [PerformanceJobHost]::OpenFixtureAndHold(
   $ExpectedSha256,
   $ExpectedByteSize)
 try {
-  Write-Output '{"opened":true}'
+  Write-Output ('{"opened":true,"dispatchUnixMs":' + $lease.DispatchUnixMs + '}')
   [Console]::Out.Flush()
   [Console]::In.ReadLine() | Out-Null
 } finally {

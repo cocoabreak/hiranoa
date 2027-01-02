@@ -152,8 +152,9 @@ export async function openPerformanceFixture(workspace, jobName, fixture, spawnP
   host.stderr.on("data", (chunk) => {
     stderr = `${stderr}${chunk}`.slice(-16_384);
   });
+  let dispatchUnixMs;
   try {
-    await new Promise((resolve, reject) => {
+    dispatchUnixMs = await new Promise((resolve, reject) => {
       let stdout = "";
       const timer = globalThis.setTimeout(() => {
         finish(reject, new Error("performance fixture sender startup timed out"));
@@ -172,7 +173,7 @@ export async function openPerformanceFixture(workspace, jobName, fixture, spawnP
         try {
           const response = JSON.parse(stdout.slice(0, newline).trim());
           if (response.opened !== true) throw new Error("not opened");
-          finish(resolve);
+          finish(resolve, response.dispatchUnixMs);
         } catch (error) {
           finish(
             reject,
@@ -209,6 +210,7 @@ export async function openPerformanceFixture(workspace, jobName, fixture, spawnP
 
   let released = false;
   return {
+    dispatchUnixMs,
     async release() {
       if (released) return;
       released = true;

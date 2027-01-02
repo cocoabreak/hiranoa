@@ -35,6 +35,53 @@ export function fixtureCompletionExpression(fixture) {
   return expression;
 }
 
+export function newActiveTabExpression(previousTabId, expectedTitle) {
+  return `(() => {
+      const active = document.querySelector("[data-tab-id].bg-background");
+      const title = active?.querySelector("[data-tab-drag-handle]")?.textContent.trim();
+      return active?.dataset.tabId !== ${JSON.stringify(previousTabId)} &&
+        title === ${JSON.stringify(expectedTitle)};
+    })()`;
+}
+
+// The session starts without a tab. Observe only the first plain document, before
+// the sender starts, so polling latency and animation frames stay outside the DOM milestone.
+const PLAIN_OBSERVATION = "__hiranoaPerformancePlainRender";
+
+export async function startPlainRenderObservation(driver, fixture) {
+  const complete = fixtureCompletionExpression(fixture);
+  if (fixture.id !== "plain-v1") throw new Error("plain render observation requires plain-v1");
+  const active = newActiveTabExpression(null, fixture.fileName);
+  await driver.evaluate(`(() => {
+    const key = ${JSON.stringify(PLAIN_OBSERVATION)};
+    globalThis[key]?.observer.disconnect();
+    const marks = {};
+    const observer = new MutationObserver(() => {
+      if (!${active}) return;
+      marks.tabAt ??= Date.now();
+      if (!${complete}) return;
+      marks.domAt = Date.now();
+      observer.disconnect();
+    });
+    globalThis[key] = { observer, marks };
+    observer.observe(document.body, {
+      childList: true, subtree: true, characterData: true,
+      attributes: true, attributeFilter: ["class", "data-tab-id", "data-tab-drag-handle"]
+    });
+    return true;
+  })()`);
+}
+
+export async function takePlainRenderObservation(driver) {
+  return driver.evaluate(`(() => {
+    const key = ${JSON.stringify(PLAIN_OBSERVATION)};
+    const observation = globalThis[key];
+    observation?.observer.disconnect();
+    delete globalThis[key];
+    return observation?.marks ?? null;
+  })()`);
+}
+
 export async function waitForPerformanceFixture(driver, fixture, { timeoutMs = 30_000 } = {}) {
   const completionExpression = fixtureCompletionExpression(fixture);
   try {
