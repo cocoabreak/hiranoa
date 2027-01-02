@@ -249,6 +249,9 @@ export const en: typeof ja = {
     filter: "Filter suggestions (optional)",
     summary: (count: number, examined: number) =>
       `Suggested starting points: ${count} · Document openings checked: ${examined}`,
+    announce: (count: number, examined: number, only?: string) =>
+      `${count} ${count === 1 ? "suggestion" : "suggestions"}. ${only ? only + ". " : ""}Checked the start of ${examined} ${examined === 1 ? "document" : "documents"}.`,
+    candidate: (path: string, reason: string) => `${path}. ${reason}`,
     skipped: (count: number) => `Skipped unreadable documents: ${count}`,
     noClues: "No clear starting point found. Try Quick Open (Ctrl+P) to find a document.",
     failed: "Could not check the documents. Reopen the reading guide to try again.",

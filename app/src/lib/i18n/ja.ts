@@ -252,6 +252,9 @@ export const ja = {
     noScannedDocuments: "探索した範囲に Markdown ファイルはありません。",
     summary: (count: number, examined: number) =>
       `最初に読む候補 ${count} 件 · ${examined} 文書の先頭を確認`,
+    announce: (count: number, examined: number, only?: string) =>
+      `候補は${count}件です。${only ? only + "。" : ""}${examined}文書の先頭を確認しました。`,
+    candidate: (path: string, reason: string) => `${path}。${reason}`,
     skipped: (count: number) => `読み取れなかった ${count} 件を除外しました`,
     noClues: "手掛かりが見つかりません。クイックオープン（Ctrl+P）で文書を探せます。",
     failed: "文書を確認できませんでした。読書案内を開き直してください。",
