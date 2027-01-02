@@ -1,11 +1,13 @@
-import postcss from "postcss";
-import prefixSelector from "postcss-prefix-selector";
-
 const CONTENT_SCOPE = ".markdown-body";
 
 /** ユーザーCSSを検証し、アプリUIへ漏れないようコンテンツ領域へスコープする */
 export async function prepareCustomCss(css: string): Promise<(scope?: string) => string> {
-  const { default: selectorParser } = await import("postcss-selector-parser");
+  const [{ default: postcss }, { default: prefixSelector }, { default: selectorParser }] =
+    await Promise.all([
+      import("postcss"),
+      import("postcss-prefix-selector"),
+      import("postcss-selector-parser"),
+    ]);
   const rejectUnsupported = {
     postcssPlugin: "reject-unsupported-custom-css",
     AtRule(atRule: { name: string; error: (message: string) => Error }) {

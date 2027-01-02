@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMarkdownRenderSession, renderMarkdown } from "./engine";
 import * as highlighter from "./highlighter";
+import * as mathStyles from "$lib/styles/katex";
 import katex from "$lib/plugins/katex";
 import { collectEmbeddedLanguages } from "./embedded-languages";
 
@@ -23,6 +24,27 @@ describe("文書ごとのレンダラー選択", () => {
     expect((await renderMarkdown("$$\nx^2\n$$", options)).html).toContain("katex-block");
     expect((await renderMarkdown("$x$", disabled)).html).not.toContain("katex");
     expect(extend).toHaveBeenCalledTimes(1);
+  });
+
+  it("組版は実際に数式がある場合に準備し、埋め込み済みの数式も扱う", async () => {
+    const prepare = vi.spyOn(mathStyles, "ensureKatexStyles").mockResolvedValue(undefined);
+    await renderMarkdown('katex の説明と `$x$`、`<span class="katex">`', options);
+    await renderMarkdown("$x$", { ...options, renderers: { katex: false } });
+    expect(prepare).not.toHaveBeenCalled();
+    const { html } = await renderMarkdown("$x$", options);
+    expect(html).toContain("<math");
+    expect(prepare).toHaveBeenCalledOnce();
+    await renderMarkdown("<span class='embedded katex'>x</span>", options);
+    expect(prepare).toHaveBeenCalledTimes(2);
+  });
+
+  it("数式スタイルを待つ間に取り消された文書を表示しない", async () => {
+    const session = createMarkdownRenderSession();
+    vi.spyOn(mathStyles, "ensureKatexStyles").mockImplementationOnce(async () => {
+      session.cancel();
+    });
+    expect((await session.render("$x$", options)).html).toBe("");
+    expect((await session.render("新しい本文", options)).html).toContain("新しい本文");
   });
 
   it("文章・インラインコード・有効なMermaidだけならShikiを準備しない", async () => {

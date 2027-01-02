@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EXTERNAL_IMAGES_BLOCKED_EVENT } from "$lib/markdown/external-images";
 import { lightboxStore } from "$lib/stores/lightbox.svelte";
+import * as mathStyles from "$lib/styles/katex";
 import { setupLazyMermaid } from "./post";
 import { renderAllPending, renderForExport } from "./bulk";
 
@@ -80,6 +81,28 @@ describe("Mermaid post renderer", () => {
     expect(diagram.querySelector("svg")).toHaveAttribute("id", renderId);
     expect(diagram.querySelector("svg")).toHaveTextContent("Diagram");
     expect(diagram.querySelector(".lightbox-trigger-button")).toBeInTheDocument();
+  });
+
+  it("通常の図では数式用 CSS を要求せず、数式ラベルは描画前に準備する", async () => {
+    const prepare = vi.spyOn(mathStyles, "ensureKatexStyles").mockResolvedValue(undefined);
+    try {
+      renderMock.mockResolvedValue({ svg: "<svg></svg>" });
+      const container = document.createElement("main");
+      for (const label of ["plain", "Price $$", "$$x$$"]) {
+        const diagram = document.createElement("div");
+        diagram.className = "mermaid-pending";
+        diagram.dataset.code = encodeURIComponent(`flowchart LR\nA["${label}"]`);
+        container.append(diagram);
+        await renderAllPending(container, "ja");
+        expect(diagram).toHaveClass("mermaid-rendered");
+        expect(prepare).toHaveBeenCalledTimes(label === "$$x$$" ? 1 : 0);
+      }
+      expect(prepare.mock.invocationCallOrder[0]).toBeLessThan(
+        renderMock.mock.invocationCallOrder[2]
+      );
+    } finally {
+      prepare.mockRestore();
+    }
   });
 
   it.each([

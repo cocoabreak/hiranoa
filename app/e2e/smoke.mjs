@@ -86,6 +86,13 @@ try {
   diagnostics = await driver.observeDiagnostics();
   await driver.waitFor("window.__e2e?.getState().hydrated", { timeoutMs: 30_000 });
 
+  await test("起動時は数式フォントを登録しない", async () => {
+    assert.equal(
+      await driver.evaluate("[...document.fonts].some(font => font.family.includes('KaTeX'))"),
+      false
+    );
+  });
+
   await test("起動時の復元と破棄を先にたどり、通常の操作にも移れる", () =>
     verifyRestorePrompt(driver, fixtures.basic));
 

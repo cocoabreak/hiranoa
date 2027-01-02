@@ -11,6 +11,7 @@ import { sanitizeHtml } from "./sanitize";
 import { LONG_DOCUMENT_LENGTH, renderSimpleDocument } from "./long-document";
 import { extractFrontmatter } from "./frontmatter";
 import { collectEmbeddedLanguages } from "./embedded-languages";
+import { ensureKatexStyles, hasKatexMarkup } from "$lib/styles/katex";
 
 export interface RenderOptions {
   /** プラグインname→有効フラグ（settings.renderers） */
@@ -182,8 +183,12 @@ export function createMarkdownRenderSession() {
         }
         if (version !== currentRenderVersion) return { html: "", frontmatter: null };
       }
-      const html = md.renderer.render(tokens, md.options, env);
-      return { html: sanitizeHtml(html), frontmatter };
+      const html = sanitizeHtml(md.renderer.render(tokens, md.options, env));
+      if (hasKatexMarkup(html)) {
+        await ensureKatexStyles();
+        if (version !== currentRenderVersion) return { html: "", frontmatter: null };
+      }
+      return { html, frontmatter };
     } catch (e) {
       console.error("markdown-it render error:", e);
       throw e;
