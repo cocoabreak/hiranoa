@@ -1,4 +1,4 @@
-export type PickerMode = "quickOpen" | "commandPalette";
+export type PickerMode = "quickOpen" | "commandPalette" | "readingGuide";
 
 function createPickerStore() {
   let mode = $state<PickerMode | null>(null);
@@ -9,6 +9,9 @@ function createPickerStore() {
     },
     openQuickOpen() {
       mode = "quickOpen";
+    },
+    openReadingGuide() {
+      mode = "readingGuide";
     },
     openCommandPalette() {
       mode = "commandPalette";

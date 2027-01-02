@@ -27,14 +27,18 @@ pub(crate) fn walk_entries(
         let roots = roots.clone();
         let rules = Mutex::new(WalkRules::new());
         builder.filter_entry(move |entry| {
-            rules.lock().unwrap().includes(
-                entry.path(),
-                entry.file_type().is_some_and(|kind| kind.is_dir()),
-                !show_hidden && is_hidden(entry),
-                show_hidden,
-                |dir| roots.resolve_opened_path(dir.to_owned()).is_ok(),
-                |path| open_rule_path(&roots, path),
-            )
+            rules
+                .lock()
+                .unwrap()
+                .includes(
+                    entry.path(),
+                    entry.file_type().is_some_and(|kind| kind.is_dir()),
+                    !show_hidden && is_hidden(entry),
+                    show_hidden,
+                    |dir| roots.resolve_opened_path(dir.to_owned()).is_ok(),
+                    |path| open_rule_path(&roots, path),
+                )
+                .unwrap_or(false)
         });
     }
     builder.build()
@@ -43,16 +47,23 @@ pub(crate) fn walk_entries(
 pub(super) struct WalkRules {
     directories: Vec<(PathBuf, DirectoryRules)>,
     global: Gitignore,
+    remaining_loads: usize,
 }
 
 impl WalkRules {
     pub(super) fn new() -> Self {
+        Self::with_load_limit(usize::MAX)
+    }
+
+    pub(super) fn with_load_limit(remaining_loads: usize) -> Self {
         Self {
             directories: Vec::new(),
             global: global_rules(),
+            remaining_loads,
         }
     }
 
+    // None は規則の読み込み上限。祖先の規則が揃わない状態で判定しない。
     pub(super) fn includes(
         &mut self,
         path: &Path,
@@ -61,9 +72,9 @@ impl WalkRules {
         show_hidden: bool,
         allowed: impl Fn(&Path) -> bool,
         open: impl Fn(&Path) -> Option<File>,
-    ) -> bool {
+    ) -> Option<bool> {
         let Some(parent) = path.parent() else {
-            return true;
+            return Some(true);
         };
         while self
             .directories
@@ -80,16 +91,17 @@ impl WalkRules {
             }
             new_dirs.push(dir);
         }
+        self.remaining_loads = self.remaining_loads.checked_sub(new_dirs.len())?;
         for dir in new_dirs.into_iter().rev() {
             self.directories
                 .push((dir.to_owned(), DirectoryRules::load(dir, &open)));
         }
 
-        match self.matched(path, is_dir) {
+        Some(match self.matched(path, is_dir) {
             Match::Ignore(_) => false,
             Match::Whitelist(_) => true,
             Match::None => show_hidden || !hidden,
-        }
+        })
     }
 
     fn matched(&self, path: &Path, is_dir: bool) -> Match<&Glob> {

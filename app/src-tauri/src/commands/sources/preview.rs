@@ -6,7 +6,7 @@ use super::paths::{
 };
 use super::{DocumentRef, NativeSource, SourceBackend, SourceRegistry};
 use crate::commands::{
-    file::AllowedRoots,
+    file::{AllowedRoots, MAX_MARKDOWN_BYTES},
     window::{LinkGraphWindowState, LINK_GRAPH_WINDOW_LABEL, MAIN_WINDOW_LABEL},
 };
 use serde::Serialize;
@@ -153,6 +153,7 @@ fn validate_preview_origin(
 pub fn read_source_link_preview(
     current: DocumentRef,
     target: DocumentRef,
+    reading_guide: Option<bool>,
     window: WebviewWindow,
     graph_state: State<'_, LinkGraphWindowState>,
     roots: State<'_, AllowedRoots>,
@@ -169,7 +170,45 @@ pub fn read_source_link_preview(
     ensure_same_preview_source(&current, &target)?;
     let (backend, source_generation) = registry.get_with_generation(&current.source_id)?;
     validate_preview_origin(backend.as_ref(), &current, &roots)?;
+    if reading_guide == Some(true) {
+        if current.path != target.path {
+            return Ok(LinkPreviewReadResponse::Excluded { source_generation });
+        }
+        return read_guide_preview(&backend, &target, &roots, source_generation);
+    }
     read_resolved_link_preview(&backend, target, &roots, source_generation)
+}
+
+// 読書案内は列挙済みの文書そのものだけを調べる。通常のリンクプレビューでは
+// 開けない大容量文書も先頭を確認できるため、この上限を案内に限定する。
+fn read_guide_preview(
+    backend: &SourceBackend,
+    target: &DocumentRef,
+    roots: &AllowedRoots,
+    source_generation: u64,
+) -> Result<LinkPreviewReadResponse, String> {
+    let excluded = LinkPreviewReadResponse::Excluded { source_generation };
+    match backend {
+        SourceBackend::Native(source) => {
+            let response = read_native_link_preview(source, target, roots, source_generation)?;
+            if matches!(response, LinkPreviewReadResponse::Ready { byte_size, .. } if byte_size > MAX_MARKDOWN_BYTES)
+            {
+                return Ok(excluded);
+            }
+            Ok(response)
+        }
+        SourceBackend::Zip(source) => {
+            // 展開後の先頭だけでなく、展開に必要な圧縮入力にも上限を設ける。
+            if source.compressed_size(&target.path) > MAX_MARKDOWN_BYTES
+                || source
+                    .uncompressed_size(&target.path)
+                    .is_none_or(|size| size > MAX_MARKDOWN_BYTES)
+            {
+                return Ok(excluded);
+            }
+            read_zip_link_preview(source, target, source_generation)
+        }
+    }
 }
 
 pub(super) fn read_resolved_link_preview(

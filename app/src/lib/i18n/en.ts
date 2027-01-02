@@ -240,6 +240,30 @@ export const en: typeof ja = {
       `${count} external image${count === 1 ? " was" : "s were"} blocked to protect your privacy.`,
     loadExternalImages: "Load images for this document",
   },
+  readingGuide: {
+    scanLimit: (limit: number) =>
+      `Only part of the folder was scanned. The limit is ${limit.toLocaleString("en-US")} entries.`,
+    incomplete: "Some entries could not be scanned.",
+    noScannedDocuments: "No Markdown files found in the part of the folder scanned.",
+    title: "Reading Guide",
+    filter: "Filter suggestions (optional)",
+    summary: (count: number, examined: number) =>
+      `Suggested starting points: ${count} · Document openings checked: ${examined}`,
+    skipped: (count: number) => `Skipped unreadable documents: ${count}`,
+    noClues: "No clear starting point found. Try Quick Open (Ctrl+P) to find a document.",
+    failed: "Could not check the documents. Reopen the reading guide to try again.",
+    reasons: {
+      rootReadme: "The README at the top level",
+      readme: "A README, often used to introduce a folder",
+      readmeIndex: "Linked from the README and points to several documents",
+      introLink: "Linked from an introductory section",
+      index: "Links to several documents",
+      title: "The title suggests an introduction or overview",
+      name: "The file name suggests an introduction or overview",
+      indexName: "The file name is often used for a table of contents",
+      heading: "Has an introductory or overview heading",
+    },
+  },
   picker: {
     quickOpenTitle: "Quick Open",
     quickOpenPlaceholder: "Type a file name or path",
@@ -253,6 +277,7 @@ export const en: typeof ja = {
   },
   commands: {
     quickOpen: "Quick Open",
+    readingGuide: "Reading Guide (where to start)",
     commandPalette: "Show Command Palette",
     openFile: "Open File",
     openFolder: "Open Folder",

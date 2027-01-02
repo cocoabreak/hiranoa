@@ -3,6 +3,25 @@ use super::super::test_helpers::create_zip;
 use super::*;
 
 #[test]
+fn listed_markdown_path_preserves_components_without_lossy_conversion() {
+    assert_eq!(
+        listed_markdown_path(&Path::new("docs").join("案内.md")).as_deref(),
+        Some("docs/案内.md")
+    );
+    assert_eq!(listed_markdown_path(Path::new("docs/../other.md")), None);
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt;
+        let invalid = std::ffi::OsString::from_wide(&[0xd800, 46, 109, 100]);
+        assert_eq!(listed_markdown_path(Path::new(&invalid)), None);
+    }
+    #[cfg(unix)]
+    {
+        assert_eq!(listed_markdown_path(Path::new(r"docs\.private.md")), None);
+    }
+}
+
+#[test]
 fn missing_directory_identity_disables_scans_without_disabling_known_files() {
     let folder = tempfile::tempdir().unwrap();
     std::fs::write(folder.path().join("note.md"), "# Known document").unwrap();
@@ -15,6 +34,7 @@ fn missing_directory_identity_disables_scans_without_disabling_known_files() {
     assert!(open_native_source_file(&source, "note.md", &roots).is_ok());
     let backend = SourceBackend::Native(source);
     assert!(source_markdown_documents(&backend, "no-identity", true, true, &roots).is_err());
+    assert!(reading_guide_listing(&backend, "no-identity", true, true, &roots, 10).is_err());
 }
 
 #[test]
@@ -70,6 +90,98 @@ fn native_markdown_collection_reports_entry_limit() {
 }
 
 #[test]
+fn reading_guide_finishes_each_level_before_visiting_deeper_directories() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    std::fs::create_dir_all(root.join("a/deep")).unwrap();
+    std::fs::create_dir(root.join("b")).unwrap();
+    for file in [
+        "a/index.md",
+        "b/start.md",
+        "README.md",
+        "a/deep/one.md",
+        "a/deep/two.txt",
+    ] {
+        std::fs::write(root.join(file), "").unwrap();
+    }
+    let roots = AllowedRoots::new();
+    roots.register(&root.to_string_lossy()).unwrap();
+    let backend = SourceBackend::Native(NativeSource::from_fixture(root, &roots));
+    let list = |limit| {
+        serde_json::to_value(
+            reading_guide_listing(&backend, "guide", false, false, &roots, limit).unwrap(),
+        )
+        .unwrap()
+    };
+    // ルート 1 件、直下 3 件、その次の階層 3 件。各階層の列挙順には依存しない。
+    assert_eq!(
+        list(4)["documents"],
+        serde_json::json!([{"sourceId":"guide","path":"README.md"}])
+    );
+    assert_eq!(
+        list(7),
+        serde_json::json!({
+            "documents":[
+                {"sourceId":"guide","path":"a/index.md"},
+                {"sourceId":"guide","path":"b/start.md"},
+                {"sourceId":"guide","path":"README.md"}
+            ],
+            "entryLimit":7,
+            "incomplete":false
+        })
+    );
+    assert_eq!(list(8)["entryLimit"], 8);
+    assert!(list(9)["entryLimit"].is_null());
+    assert_eq!(list(9)["documents"].as_array().unwrap().len(), 4);
+}
+
+#[test]
+fn reading_guide_counts_only_included_entries_and_preserves_per_directory_rules() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    for folder in ["a/deep", "b/deep", ".git", "ignored"] {
+        std::fs::create_dir_all(root.join(folder)).unwrap();
+    }
+    for file in [
+        "a/deep/doc.md",
+        "b/deep/doc.md",
+        "ignored/other.md",
+        ".hidden.md",
+    ] {
+        std::fs::write(root.join(file), "").unwrap();
+    }
+    std::fs::write(root.join(".gitignore"), "ignored/\n").unwrap();
+    std::fs::write(root.join("a/.gitignore"), "doc.md\n").unwrap();
+    let roots = AllowedRoots::new();
+    roots.register(&root.to_string_lossy()).unwrap();
+    let backend = SourceBackend::Native(NativeSource::from_fixture(root, &roots));
+    let list = |hidden, ignore, limit| {
+        serde_json::to_value(
+            reading_guide_listing(&backend, "guide", hidden, ignore, &roots, limit).unwrap(),
+        )
+        .unwrap()
+    };
+    let exact = list(false, true, 6);
+    assert_eq!(
+        exact["documents"],
+        serde_json::json!([{"sourceId":"guide","path":"b/deep/doc.md"}])
+    );
+    assert!(exact["entryLimit"].is_null());
+    assert_eq!(list(false, true, 5)["entryLimit"], 5);
+    assert_eq!(
+        list(false, false, 20)["documents"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    assert_eq!(
+        list(true, true, 20)["documents"].as_array().unwrap().len(),
+        2
+    );
+}
+
+#[test]
 fn zip_markdown_collection_respects_hidden_file_setting() {
     let directory = tempfile::tempdir().unwrap();
     let archive_path = directory.path().join("hidden.zip");
@@ -96,6 +208,15 @@ fn zip_markdown_collection_respects_hidden_file_setting() {
     assert_eq!(visible_only, vec!["visible.md"]);
     let with_hidden = collect_source_markdown_paths(&backend, true, false, &roots).unwrap();
     assert_eq!(with_hidden.len(), 2);
+    let guide = reading_guide_listing(&backend, "zip", false, true, &roots, 1).unwrap();
+    assert_eq!(
+        serde_json::to_value(guide).unwrap(),
+        serde_json::json!({
+            "documents":[{"sourceId":"zip","path":"visible.md"}],
+            "entryLimit":null,
+            "incomplete":false
+        })
+    );
 }
 
 #[test]

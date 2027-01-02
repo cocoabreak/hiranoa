@@ -15,7 +15,12 @@ use crate::commands::file::{
     AllowedRoots, MarkdownFileContent, MAX_IMAGE_BYTES, MAX_MARKDOWN_BYTES,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
-use std::{fs::File, io::Read, path::Path};
+use serde::Serialize;
+use std::{
+    fs::File,
+    io::Read,
+    path::{Path, PathBuf},
+};
 use tauri::State;
 
 fn list_native_entries(
@@ -154,6 +159,23 @@ pub(super) fn collect_source_markdown_paths(
     .map(|(paths, _)| paths)
 }
 
+// 不正な文字の置換や名前中の区切り文字で別の文書を示さない。
+fn listed_markdown_path(path: &Path) -> Option<String> {
+    let relative = path.to_str()?.replace(std::path::MAIN_SEPARATOR, "/");
+    let normalized = normalize_virtual_path(&relative).ok()?;
+    (Path::new(&normalized) == path).then_some(normalized)
+}
+
+fn listed_paths(paths: Vec<PathBuf>) -> (Vec<String>, bool) {
+    let count = paths.len();
+    let paths: Vec<_> = paths
+        .into_iter()
+        .filter_map(|path| listed_markdown_path(&path))
+        .collect();
+    let omitted = paths.len() != count;
+    (paths, omitted)
+}
+
 pub(super) fn collect_source_markdown_paths_with_status(
     backend: &SourceBackend,
     show_hidden_files: bool,
@@ -172,11 +194,8 @@ pub(super) fn collect_source_markdown_paths_with_status(
                     entry_limit,
                     SubdirectoryErrors::Report,
                 )?;
-            let paths = paths
-                .into_iter()
-                .map(|path| path.to_string_lossy().replace('\\', "/"))
-                .collect();
-            Ok((paths, truncated))
+            let (paths, omitted) = listed_paths(paths);
+            Ok((paths, truncated || omitted))
         }
         SourceBackend::Zip(source) => Ok((source.markdown_paths(show_hidden_files), false)),
     }
@@ -189,20 +208,63 @@ fn source_markdown_documents(
     respect_gitignore: bool,
     roots: &AllowedRoots,
 ) -> Result<Vec<DocumentRef>, String> {
-    let mut paths = collect_source_markdown_paths(
+    let paths = collect_source_markdown_paths(
         backend,
         show_hidden_files,
         respect_gitignore && backend.capabilities().respect_gitignore,
         roots,
     )?;
+    Ok(document_refs(paths, source_id))
+}
+
+fn document_refs(mut paths: Vec<String>, source_id: &str) -> Vec<DocumentRef> {
     paths.sort_by_key(|path| path.to_lowercase());
-    Ok(paths
+    paths
         .into_iter()
         .map(|path| DocumentRef {
             source_id: source_id.to_string(),
             path,
         })
-        .collect())
+        .collect()
+}
+
+// 呼び出し元が指定しない場合はクイックオープンの従来の配列を返す。
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum MarkdownListing {
+    Documents(Vec<DocumentRef>),
+    Guide {
+        documents: Vec<DocumentRef>,
+        #[serde(rename = "entryLimit")]
+        entry_limit: Option<usize>,
+        incomplete: bool,
+    },
+}
+
+fn reading_guide_listing(
+    backend: &SourceBackend,
+    source_id: &str,
+    show_hidden: bool,
+    respect_gitignore: bool,
+    roots: &AllowedRoots,
+    limit: usize,
+) -> Result<MarkdownListing, String> {
+    let (paths, entry_limit, incomplete) = match backend {
+        SourceBackend::Native(source) => {
+            let scan = source
+                .scan_directory()?
+                .open_verified(&source.root, roots)?
+                .guide_markdown_paths(show_hidden, respect_gitignore, limit)?;
+            let (paths, omitted) = listed_paths(scan.paths);
+            (paths, scan.entry_limit, scan.incomplete || omitted)
+        }
+        SourceBackend::Zip(source) => (source.markdown_paths(show_hidden), None, false),
+    };
+    Ok(MarkdownListing::Guide {
+        documents: document_refs(paths, source_id),
+        entry_limit,
+        incomplete,
+    })
 }
 
 #[tauri::command(async)]
@@ -210,13 +272,24 @@ pub async fn list_source_markdown_documents(
     source_id: String,
     show_hidden_files: bool,
     respect_gitignore: bool,
+    reading_guide: Option<bool>,
     roots: State<'_, AllowedRoots>,
     registry: State<'_, SourceRegistry>,
-) -> Result<Vec<DocumentRef>, String> {
+) -> Result<MarkdownListing, String> {
     let roots = roots.inner().clone();
     let registry = registry.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let backend = registry.get(&source_id)?;
+        if reading_guide == Some(true) {
+            return reading_guide_listing(
+                &backend,
+                &source_id,
+                show_hidden_files,
+                respect_gitignore,
+                &roots,
+                MAX_ARCHIVE_ENTRIES,
+            );
+        }
         source_markdown_documents(
             &backend,
             &source_id,
@@ -224,6 +297,7 @@ pub async fn list_source_markdown_documents(
             respect_gitignore,
             &roots,
         )
+        .map(MarkdownListing::Documents)
     })
     .await
     .map_err(|error| format!("Markdown一覧の取得に失敗しました: {error}"))?
