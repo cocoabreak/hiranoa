@@ -1,6 +1,7 @@
 import type { MermaidLayoutPolicy } from "$lib/types";
 import type { Locale } from "$lib/i18n/index.svelte";
 import { EXTERNAL_IMAGES_BLOCKED_EVENT } from "$lib/markdown/external-images";
+import { ensureKatexStyles, hasKatexMarkup } from "$lib/styles/katex";
 
 // プラグイン自己完結の実行時文言（コアの辞書には載せない）
 const MESSAGES = {
@@ -95,6 +96,14 @@ async function drawDiagram(
       blockDiagram();
       return;
     }
+    // 本文の KaTeX が無効でも、図の数式を表示する親画面では組版が必要。
+    const delimiter = "$$";
+    const opening = code.indexOf(delimiter);
+    const mathLabel = opening !== -1 && code.includes(delimiter, opening + delimiter.length);
+    if (mathLabel) {
+      await ensureKatexStyles();
+      if (!isCurrent()) return;
+    }
     const render = restricted
       ? await (await import("./restricted")).getRestrictedRenderer()
       : (await import("./renderer")).renderMermaid;
@@ -121,6 +130,7 @@ async function drawDiagram(
       blockDiagram();
       return;
     }
+    if (!mathLabel && hasKatexMarkup(svg)) await ensureKatexStyles();
     const scope = viewRoot?.dataset.viewScope;
     const svgTools = scope ? await import("$lib/markdown/view-svg") : null;
     const lightbox = viewRoot ? await import("./lightbox") : null;

@@ -1,6 +1,5 @@
 <script lang="ts">
   import "../app.css";
-  import "$lib/styles/katex.scss";
   import type { Snippet } from "svelte";
   import { i18n } from "$lib/i18n/index.svelte";
   import { settingsStore } from "$lib/stores/settings.svelte";
