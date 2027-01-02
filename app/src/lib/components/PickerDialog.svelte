@@ -6,6 +6,8 @@
 
   let {
     title,
+    summary,
+    notice,
     placeholder,
     items,
     loading = false,
@@ -17,6 +19,8 @@
     restoreFocus,
   }: {
     title: string;
+    summary?: string;
+    notice?: string;
     placeholder: string;
     items: PickerItem[];
     loading?: boolean;
@@ -30,8 +34,24 @@
 
   let query = $state("");
   let selectedIndex = $state(0);
+  let filterInput: HTMLInputElement;
   let resultList: HTMLDivElement | undefined;
   const matches = $derived(rankPickerItems(items, query));
+  const described = $derived(summary !== undefined);
+  const message = $derived(
+    loading
+      ? loadingMessage
+      : items.length === 0
+        ? emptyMessage
+        : matches.length === 0
+          ? noResultsMessage
+          : summary
+  );
+
+  // ZIP の再読み込みなどで候補が消える前に、Esc を受け取れる位置へ戻す。
+  export function beforeReload() {
+    if (resultList?.contains(document.activeElement)) filterInput.focus();
+  }
 
   $effect(() => {
     if (matches.length === 0) selectedIndex = 0;
@@ -87,6 +107,7 @@
 <div class="picker-backdrop" role="presentation" onclick={handleBackdropClick}>
   <div
     class="picker-dialog"
+    class:described
     role="dialog"
     aria-modal="true"
     aria-label={title}
@@ -97,10 +118,13 @@
     <label class="picker-input">
       <Search size={16} aria-hidden="true" />
       <input
+        bind:this={filterInput}
         type="text"
         value={query}
         {placeholder}
         role="combobox"
+        aria-label={described ? placeholder : undefined}
+        aria-describedby={described ? "guide-summary" : undefined}
         aria-expanded="true"
         aria-controls="picker-results"
         aria-activedescendant={matches.length > 0 ? `picker-result-${selectedIndex}` : undefined}
@@ -111,14 +135,24 @@
       />
     </label>
 
-    <div id="picker-results" class="picker-results" role="listbox" bind:this={resultList}>
-      {#if loading}
-        <p class="picker-status">{loadingMessage}</p>
-      {:else if items.length === 0}
-        <p class="picker-status">{emptyMessage}</p>
-      {:else if matches.length === 0}
-        <p class="picker-status">{noResultsMessage}</p>
-      {:else}
+    {#if described}
+      <div id="guide-summary" role="status" class="guide-summary">
+        {message}
+        {#if notice && !loading}
+          <span class="guide-notice">{notice}</span>
+        {/if}
+      </div>
+    {/if}
+    <div
+      id="picker-results"
+      class="picker-results"
+      role="listbox"
+      aria-label={described ? title : undefined}
+      bind:this={resultList}
+    >
+      {#if !described && message}
+        <p class="picker-status">{message}</p>
+      {:else if !loading}
         {#each matches as match, index (match.item.id)}
           <button
             type="button"
@@ -128,7 +162,21 @@
             role="option"
             aria-selected={index === selectedIndex && !match.item.disabled}
             data-picker-index={index}
-            onmouseenter={() => (selectedIndex = index)}
+            onfocus={() => {
+              if (described) selectedIndex = index;
+            }}
+            onkeydown={(event) => {
+              if (!described || event.isComposing || !["ArrowUp", "ArrowDown"].includes(event.key))
+                return;
+              handleKeydown(event);
+              resultList
+                ?.querySelector<HTMLElement>(`[data-picker-index="${selectedIndex}"]`)
+                ?.focus();
+            }}
+            onmouseenter={() => {
+              if (!described || !resultList?.contains(document.activeElement))
+                selectedIndex = index;
+            }}
             onclick={() => select(match.item)}
           >
             <span class="picker-result-text">
@@ -204,6 +252,41 @@
     border-top: 1px solid hsl(var(--border));
     padding: 0.625rem;
   }
+  .described {
+    display: flex;
+    flex-direction: column;
+    max-height: 84vh;
+    overflow-y: auto;
+  }
+  .guide-summary {
+    padding: 0 1rem 0.75rem;
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
+  }
+  .guide-notice {
+    display: block;
+    margin-top: 0.25rem;
+  }
+  .described .picker-results:empty {
+    display: none;
+  }
+  .described .picker-result-text {
+    display: grid;
+    gap: 0.25rem;
+  }
+  .described .picker-result-label,
+  .described .picker-result-detail {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+  }
+  .described .picker-result[aria-selected="true"] {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: -2px;
+  }
+  .described .picker-result[aria-selected="true"] .picker-result-detail {
+    color: inherit;
+  }
   .picker-result {
     display: flex;
     width: 100%;
@@ -225,7 +308,8 @@
     .picker-result:disabled {
       opacity: 1;
     }
-    .picker-result[aria-selected="true"] {
+    .picker-result[aria-selected="true"],
+    .described .picker-result[aria-selected="true"] {
       outline: 2px solid Highlight;
       outline-offset: -2px;
     }

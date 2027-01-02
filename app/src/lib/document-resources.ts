@@ -112,6 +112,11 @@ export async function withRegisteredArchive<T>(
 ): Promise<T> {
   const { source, release } = await queue.enqueue(archiveQueueKey, async () => {
     const source = await registerZipSource(path);
+    // 旧 ID の履歴を開き直す経路でも、同じ ZIP の再登録で世代が進む。
+    const current = explorerStore.source;
+    if (current?.id === source.id && (current.generation ?? 0) < (source.generation ?? 0)) {
+      explorerStore.updateSource(source);
+    }
     return { source, release: retainWatch({ path: source.nativePath, archive: source }) };
   });
   try {

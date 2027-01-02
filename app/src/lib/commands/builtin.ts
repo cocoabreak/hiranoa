@@ -77,6 +77,11 @@ registerCommand({
   label: () => i18n.m.commands.quickOpen,
   run: () => pickerStore.openQuickOpen(),
 });
+registerCommand({
+  id: "readingGuide.open",
+  label: () => i18n.m.commands.readingGuide,
+  run: () => pickerStore.openReadingGuide(),
+});
 
 registerDocumentReferenceCommand(
   "reference.copyWiki",

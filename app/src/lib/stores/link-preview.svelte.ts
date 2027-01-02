@@ -49,11 +49,16 @@ interface CachedPreview {
   truncated: boolean;
 }
 
-function defaultReader(
+export function readSourceLinkPreview(
   current: DocumentRef,
-  target: DocumentRef
+  target: DocumentRef,
+  options?: { readingGuide: true }
 ): Promise<LinkPreviewReadResponse> {
-  return invoke<LinkPreviewReadResponse>("read_source_link_preview", { current, target });
+  return invoke<LinkPreviewReadResponse>("read_source_link_preview", {
+    current,
+    target,
+    ...options,
+  });
 }
 
 function cacheKey(target: LinkPreviewTarget): string {
@@ -90,7 +95,7 @@ export class LinkPreviewStore {
   private describedOrigin: HTMLElement | null = null;
   private cache = new Map<string, CachedPreview>();
 
-  constructor(private readonly reader: PreviewReader = defaultReader) {}
+  constructor(private readonly reader: PreviewReader = readSourceLinkPreview) {}
 
   get visible(): boolean {
     return this.status !== "idle" && this.status !== "waiting";

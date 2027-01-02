@@ -238,14 +238,22 @@ export async function listSourceEntries(
   return invoke("list_source_entries", { document, respectGitignore });
 }
 
+interface MarkdownListing {
+  documents: DocumentRef[];
+  entryLimit: number | null;
+  incomplete: boolean;
+}
+
 export async function listSourceMarkdownDocuments(
   sourceId: string,
   showHiddenFiles: boolean,
-  respectGitignore: boolean
-): Promise<DocumentRef[]> {
-  return invoke("list_source_markdown_documents", {
-    sourceId,
-    showHiddenFiles,
-    respectGitignore,
-  });
+  respectGitignore: boolean,
+  readingGuide = false
+): Promise<MarkdownListing> {
+  const args = { sourceId, showHiddenFiles, respectGitignore };
+  if (readingGuide) {
+    return invoke("list_source_markdown_documents", { ...args, readingGuide: true });
+  }
+  const documents = await invoke<DocumentRef[]>("list_source_markdown_documents", args);
+  return { documents, entryLimit: null, incomplete: false };
 }

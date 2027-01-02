@@ -31,6 +31,7 @@ import { verifyPanelWidths } from "./panel-width.mjs";
 import { verifySplitPosition } from "./split-position.mjs";
 import { verifyWideTable } from "./wide-table-scroll.mjs";
 import { verifyTableHeaders } from "./table-headers.mjs";
+import { verifyReadingGuide } from "./reading-guide.mjs";
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const artifactsDir = path.join(appDir, "e2e", "artifacts");
@@ -753,6 +754,9 @@ try {
 
   await test("通常幅と分割表示で列名と値を照合し、検索・リンク・履歴で同じ行に戻れる", () =>
     verifyTableHeaders(driver, workDir));
+
+  await test("読書案内でフォルダーと ZIP の候補と理由が一致し、元のタブにも戻れる", () =>
+    verifyReadingGuide(driver, workDir));
 
   await test("左右同一文書のIDと表示状態を分離し、片側クローズ後も本文を残す", async () => {
     await driver.evaluate("window.__e2e.resetSession()");

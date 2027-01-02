@@ -793,6 +793,8 @@
 
 {#if pickerStore.mode === "quickOpen"}
   <QuickOpen />
+{:else if pickerStore.mode === "readingGuide"}
+  <QuickOpen guide />
 {:else if pickerStore.mode === "commandPalette"}
   <CommandPalette />
 {/if}

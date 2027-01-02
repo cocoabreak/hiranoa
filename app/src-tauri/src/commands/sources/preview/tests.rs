@@ -3,6 +3,66 @@ use super::super::test_helpers::create_zip;
 use super::*;
 
 #[test]
+fn reading_guide_excludes_documents_above_the_open_limit_only() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("README.md");
+    let file = std::fs::File::create(&path).unwrap();
+    let roots = AllowedRoots::new();
+    roots.register(&directory.path().to_string_lossy()).unwrap();
+    let backend = SourceBackend::Native(NativeSource::from_fixture(directory.path(), &roots));
+    let doc = DocumentRef {
+        source_id: "native".into(),
+        path: "README.md".into(),
+    };
+    file.set_len(MAX_MARKDOWN_BYTES).unwrap();
+    assert!(matches!(
+        read_guide_preview(&backend, &doc, &roots, 1).unwrap(),
+        LinkPreviewReadResponse::Ready {
+            truncated: true,
+            ..
+        }
+    ));
+    file.set_len(MAX_MARKDOWN_BYTES + 1).unwrap();
+    assert_eq!(
+        read_guide_preview(&backend, &doc, &roots, 1).unwrap(),
+        LinkPreviewReadResponse::Excluded {
+            source_generation: 1
+        }
+    );
+    assert!(matches!(
+        read_resolved_link_preview(&backend, doc, &roots, 1).unwrap(),
+        LinkPreviewReadResponse::Ready { .. }
+    ));
+}
+
+#[test]
+fn reading_guide_limits_zip_entry_before_reading_its_prefix() {
+    let directory = tempfile::tempdir().unwrap();
+    let archive = directory.path().join("guide.zip");
+    create_zip(
+        &archive,
+        &[("README.md", &vec![0xff; MAX_MARKDOWN_BYTES as usize + 1])],
+    );
+    let roots = AllowedRoots::new();
+    roots.register_zip_file(&archive.to_string_lossy()).unwrap();
+    let backend = SourceBackend::Zip(
+        build_zip_source(roots.resolve(&archive.to_string_lossy()).unwrap(), &roots).unwrap(),
+    );
+    for path in ["README.md", "./README.md"] {
+        let doc = DocumentRef {
+            source_id: "zip".into(),
+            path: path.into(),
+        };
+        assert_eq!(
+            read_guide_preview(&backend, &doc, &roots, 3).unwrap(),
+            LinkPreviewReadResponse::Excluded {
+                source_generation: 3
+            }
+        );
+    }
+}
+
+#[test]
 fn native_link_preview_distinguishes_ready_missing_and_source_mismatch() {
     let directory = tempfile::tempdir().unwrap();
     std::fs::write(directory.path().join("current.md"), "# Current").unwrap();

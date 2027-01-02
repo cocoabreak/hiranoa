@@ -243,6 +243,30 @@ export const ja = {
       `この文書の外部画像 ${count}件をプライバシー保護のためブロックしました。`,
     loadExternalImages: "この文書の画像を読み込む",
   },
+  readingGuide: {
+    title: "読書案内",
+    filter: "候補を絞り込む（入力は任意）",
+    scanLimit: (limit: number) =>
+      `探索上限（${limit.toLocaleString("ja-JP")}件）に達したため、フォルダーの一部のみを確認しました。`,
+    incomplete: "一部の項目を探索できませんでした。",
+    noScannedDocuments: "探索した範囲に Markdown ファイルはありません。",
+    summary: (count: number, examined: number) =>
+      `最初に読む候補 ${count} 件 · ${examined} 文書の先頭を確認`,
+    skipped: (count: number) => `読み取れなかった ${count} 件を除外しました`,
+    noClues: "手掛かりが見つかりません。クイックオープン（Ctrl+P）で文書を探せます。",
+    failed: "文書を確認できませんでした。読書案内を開き直してください。",
+    reasons: {
+      rootReadme: "最上位にある README です",
+      readme: "フォルダーの案内に使われる README です",
+      readmeIndex: "README から参照され、複数の文書にリンクしています",
+      introLink: "「はじめに」などの導入部分から参照されています",
+      index: "複数の文書にリンクしています",
+      title: "タイトルが入門や概要を示しています",
+      name: "ファイル名が入門や概要を示しています",
+      indexName: "目次によく使われるファイル名です",
+      heading: "入門や概要を示す見出しがあります",
+    },
+  },
   picker: {
     quickOpenTitle: "クイックオープン",
     quickOpenPlaceholder: "ファイル名またはパスを入力",
@@ -256,6 +280,7 @@ export const ja = {
   },
   commands: {
     quickOpen: "クイックオープン",
+    readingGuide: "読書案内（最初に読む文書）",
     commandPalette: "コマンドパレットを表示",
     openFile: "ファイルを開く",
     openFolder: "フォルダーを開く",

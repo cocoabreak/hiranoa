@@ -14,20 +14,36 @@
   import type { DocumentRef } from "$lib/types";
   import { basename } from "$lib/utils";
 
+  let { guide = false }: { guide?: boolean } = $props();
   const m = $derived(i18n.m);
   let items = $state<PickerItem[]>([]);
   let documents = new Map<string, DocumentRef>();
   let loading = $state(false);
   let loadError = $state<string | null>(null);
+  let summary = $state("");
+  let notice = $state("");
+  let isCurrent = () => false;
+  let dialog: ReturnType<typeof PickerDialog> | undefined;
 
   $effect(() => {
     const source = explorerStore.source;
-    void source?.generation;
+    const generation = source?.generation ?? 0;
+    const locale = i18n.locale;
     const showHiddenFiles = settingsStore.settings.showHiddenFiles;
     const respectGitignore = settingsStore.settings.respectGitignore;
     let disposed = false;
+    const cancelled = () =>
+      disposed ||
+      source !== explorerStore.source ||
+      generation !== (source?.generation ?? 0) ||
+      showHiddenFiles !== settingsStore.settings.showHiddenFiles ||
+      respectGitignore !== settingsStore.settings.respectGitignore;
+    isCurrent = () => !cancelled();
 
+    dialog?.beforeReload();
     items = [];
+    summary = "";
+    notice = "";
     documents = new Map();
     loadError = null;
     if (!source) {
@@ -36,24 +52,55 @@
     }
 
     loading = true;
-    void listSourceMarkdownDocuments(source.id, showHiddenFiles, respectGitignore)
-      .then((result) => {
-        if (disposed) return;
-        const nextDocuments = new Map<string, DocumentRef>();
-        const nextItems = result.map((document) => {
-          const id = documentKey(document);
-          nextDocuments.set(id, document);
-          return {
+    void listSourceMarkdownDocuments(source.id, showHiddenFiles, respectGitignore, guide)
+      .then(async ({ documents: result, entryLimit, incomplete }) => {
+        if (cancelled()) return;
+        const messages = m.readingGuide;
+        if (entryLimit !== null) notice = messages.scanLimit(entryLimit);
+        else if (incomplete) notice = messages.incomplete;
+        const listed = new Map<string, DocumentRef>();
+        for (const document of result) {
+          if (document.sourceId === source.id) listed.set(documentKey(document), document);
+        }
+        if (!guide || !listed.size) {
+          if (guide && notice) loadError = messages.noScannedDocuments;
+          documents = listed;
+          items = Array.from(listed, ([id, document]) => ({
             id,
             label: basename(document.path),
             detail: document.path,
-          };
+          }));
+          return;
+        }
+
+        const { collectGuide, guidePathLabel } = await import("$lib/reading-guide/guide");
+        if (cancelled()) return;
+        const report = await collectGuide(listed, generation, locale, cancelled);
+        if (cancelled()) return;
+        if (!report?.examined) {
+          loadError = messages.failed;
+          return;
+        }
+        const { suggestions, examined, failed } = report;
+        items = suggestions.flatMap(({ id, reason }) => {
+          const document = listed.get(id);
+          if (!document) return [];
+          documents.set(id, document);
+          return [
+            {
+              id,
+              label: guidePathLabel(document.path),
+              keywords: [document.path],
+              detail: messages.reasons[reason],
+            },
+          ];
         });
-        documents = nextDocuments;
-        items = nextItems;
+        const skipped = failed ? " " + messages.skipped(failed) : "";
+        if (items.length) summary = messages.summary(items.length, examined) + skipped;
+        else loadError = messages.noClues + skipped;
       })
       .catch((error) => {
-        if (!disposed) loadError = m.picker.loadFailed(error);
+        if (!cancelled()) loadError = m.picker.loadFailed(error);
       })
       .finally(() => {
         if (!disposed) loading = false;
@@ -67,7 +114,7 @@
   async function openItem(item: PickerItem): Promise<void> {
     const document = documents.get(item.id);
     const source = explorerStore.source;
-    if (!document || !source || document.sourceId !== source.id) return;
+    if (!isCurrent() || !document || !source || document.sourceId !== source.id) return;
 
     pickerStore.close();
     try {
@@ -83,8 +130,11 @@
 </script>
 
 <PickerDialog
-  title={m.picker.quickOpenTitle}
-  placeholder={m.picker.quickOpenPlaceholder}
+  bind:this={dialog}
+  title={guide ? m.readingGuide.title : m.picker.quickOpenTitle}
+  placeholder={guide ? m.readingGuide.filter : m.picker.quickOpenPlaceholder}
+  summary={guide ? summary : undefined}
+  {notice}
   {items}
   {loading}
   loadingMessage={m.picker.loading}
