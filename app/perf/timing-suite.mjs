@@ -27,6 +27,15 @@ const FIXTURE_SCENARIOS = {
   ],
 };
 
+// Separate from the release scenarios: this run installs a DOM observer.
+const PLAIN_PHASE_FIELDS = [
+  ["plain-request-to-dispatch", "requestToDispatchMs"],
+  ["plain-dispatch-to-tab", "dispatchToTabMs"],
+  ["plain-tab-to-dom", "tabToDomMs"],
+  ["plain-dom-to-confirm", "domToConfirmMs"],
+  ["plain-diagnostic-total", "firstRenderMs"],
+];
+
 const STARTUP_PHASE_FIELDS = [
   ["process", "startupProcessMs"],
   ["cdp-listener", "startupCdpListenerMs"],
@@ -113,18 +122,26 @@ export async function runFixtureTimingSuite({
   fixtureId,
   trialCount = DEFAULT_TIMING_TRIALS,
   includeColdStartup = false,
+  plainPhases = false,
   measureTrial = verifyPerformanceLaunch,
   signal,
 } = {}) {
   assertTrialCount(trialCount);
-  const mappings = scenarioMappings(fixtureId, includeColdStartup);
+  if (plainPhases) assert.equal(fixtureId, "plain-v1", "render diagnostics require plain-v1");
+  const mappings = plainPhases
+    ? PLAIN_PHASE_FIELDS
+    : scenarioMappings(fixtureId, includeColdStartup);
   const results = [];
   const trials = [];
   let continuationSafe = true;
   for (let index = 0; index < trialCount && !signal?.aborted; index += 1) {
     try {
-      const result = await measureTrial({ fixtureId });
+      const result = await measureTrial({ fixtureId, plainPhases });
       assertTrialResult(result, fixtureId, index + 1);
+      if (plainPhases) {
+        for (const [scenario, field] of mappings)
+          assertTimingValue(result.timings[field], scenario);
+      }
       results.push(result);
       trials.push({ trial: index + 1, status: "measured" });
     } catch (error) {
@@ -325,14 +342,22 @@ async function runCli() {
   process.once("SIGINT", onInterrupt);
   process.once("SIGTERM", onTerminate);
   try {
-    const result = await runTimingSuites({ signal: controller.signal });
+    const plainPhases = process.argv[2] === "--plain-phases";
+    const result = plainPhases
+      ? await runFixtureTimingSuite({
+          fixtureId: "plain-v1",
+          plainPhases,
+          signal: controller.signal,
+        })
+      : await runTimingSuites({ signal: controller.signal });
+    const suites = plainPhases ? [result] : result.suites;
     process.stdout.write(`${JSON.stringify(result)}\n`);
     if (result.interrupted) process.exitCode = signalExitCode || 1;
     else if (
       !result.continuationSafe ||
-      result.suites.some(
+      suites.some(
         (suite) =>
-          suite.trials.length < result.trialCount ||
+          suite.trials.length < suite.expectedTrials ||
           suite.timings.some((timing) => timing.status !== "measured")
       )
     ) {

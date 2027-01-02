@@ -30,6 +30,7 @@
     "perf:build-app": "node perf/build-app.mjs",
     "perf:verify-app": "node perf/measure.mjs",
     "perf:verify-timings": "node perf/timing-suite.mjs",
+    "perf:diagnose-plain": "node perf/timing-suite.mjs --plain-phases",
     "perf:verify-memory": "node perf/memory-suite.mjs",
     "perf:compose": "node perf/compose-result.mjs",
     "perf:report": "node perf/report.mjs",

@@ -73,7 +73,14 @@ test("native fixture lease holds a read-only shared handle until release", () =>
   assert.match(source, /FILE_FLAG_BACKUP_SEMANTICS/);
   assert.match(source, /GetFinalPathNameByHandle/);
   const script = readFileSync(new URL("./windows-job-open.ps1", import.meta.url), "utf8");
-  assert.match(script, /Write-Output '\{"opened":true\}'[\s\S]*ReadLine[\s\S]*lease\.Dispose/);
+  assert.match(
+    source,
+    /long dispatchUnixMs = DateTimeOffset\.UtcNow\.ToUnixTimeMilliseconds\(\);\s+if \(ResumeThread/
+  );
+  assert.match(
+    script,
+    /Write-Output \('\{"opened":true,"dispatchUnixMs":' \+ \$lease\.DispatchUnixMs \+ '\}'\)[\s\S]*ReadLine[\s\S]*lease\.Dispose/
+  );
 });
 
 test("native workspace lease holds all non-reparse directories until release", () => {

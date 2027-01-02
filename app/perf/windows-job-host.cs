@@ -13,8 +13,11 @@ public sealed class PerformanceFixtureLease : IDisposable
     private FileStream stream;
     private SafeFileHandle directoryHandle;
 
-    public PerformanceFixtureLease(FileStream stream, SafeFileHandle directoryHandle)
+    public long DispatchUnixMs { get; private set; }
+
+    public PerformanceFixtureLease(FileStream stream, SafeFileHandle directoryHandle, long dispatchUnixMs)
     {
+        DispatchUnixMs = dispatchUnixMs;
         this.stream = stream;
         this.directoryHandle = directoryHandle;
     }
@@ -628,6 +631,7 @@ public static class PerformanceJobHost
                 throw assignmentError;
             }
             assigned = true;
+            long dispatchUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             if (ResumeThread(process.hThread) == uint.MaxValue)
             {
                 throw Error("ResumeThread failed");
@@ -642,7 +646,7 @@ public static class PerformanceJobHost
             {
                 throw new Win32Exception(unchecked((int)exitCode), "fixture sender failed");
             }
-            var lease = new PerformanceFixtureLease(fixtureStream, directoryHandle);
+            var lease = new PerformanceFixtureLease(fixtureStream, directoryHandle, dispatchUnixMs);
             fixtureStream = null;
             directoryHandle = null;
             return lease;
