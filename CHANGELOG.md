@@ -2,6 +2,12 @@
 
 All notable changes to Hiranoa (formerly FeatherMD) are documented in this file.
 
+## [0.5.4] - 2027-01-02
+
+### Security
+
+- Updated the Linux D-Bus dependency `zbus` to 5.19.3 to address [RUSTSEC-2026-0752](https://rustsec.org/advisories/RUSTSEC-2026-0752.html). Under certain conditions, a deadlock could prevent a D-Bus service from responding until restarted.
+
 ## [0.5.3] - 2026-12-31
 
 ### Added
